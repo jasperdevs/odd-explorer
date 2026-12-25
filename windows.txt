@@ -1,22 +1,16 @@
-20261225-142411
-click 437 466
-click 967 519
-wait 1200
-shell gci Clash -file | % { $_.Name + ':' + (gc $_) }
-key Ctrl+Z
-wait 1200
-shell gci Clash | % { $_.Name + ':' + (gc $_) }
+20261225-142557
+wait 500
+key Home
+key Delete
+wait 1000
+shell (gci Target -force).Name
 key Ctrl+V
-wait 1000
-key Escape
-wait 1000
-shell gci Clash | % { $_.Name + ':' + (gc $_) }
-key Alt+Up
-wait 300
-click 480 617
-key Ctrl+C
-double 480 553
 wait 400
+click 1255 665
+wait 600
+shell (gci Target -force).Name
 key Ctrl+V
-wait 700
-shell gci Target -force | out-string
+wait 100
+key Escape
+wait 500
+shell (gci Target -force).Name

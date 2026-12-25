@@ -1,10 +1,26 @@
-20261225-132030
-key F5
-wait 700
+20261225-132100
+shell cat ~/.local/share/OddExplorer/*.log 2>/dev/null | tail -c 400; ls -la ~/.local/share/OddExplorer ~/.config/OddExplorer | cut -c30-100
+shell kill $(pidof OddExplorer); sleep 1; pidof OddExplorer
+start
+wait 2500
 key Ctrl+L
+type /home/runner/Files/Mixed
+key Enter
+wait 900
+key Alt+F4
 wait 500
-click 700 500
+start
+wait 1500
+key Down
 wait 300
-key Ctrl+L
+key Ctrl+,
+wait 900
+move 1270 465
+click 1270 465
+wait 300
+key Alt+F4
 wait 500
-shell python3 /dev/null; xdotool getwindowfocus; xdotool getactivewindow; for w in 12583048 12583051; do xdotool getwindowname $w; xdotool getwindowgeometry $w | tr '\n' ' '; done
+start
+wait 1500
+key Down
+wait 500

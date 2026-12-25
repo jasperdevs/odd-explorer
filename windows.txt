@@ -1,13 +1,10 @@
-20261225-121720
-key Esc
-key Ctrl+L
-type C:\Users\runneradmin\Files\Mixed
-key Enter
-click 1139 130
-click 1180 235
-wait 1200
-wheel 700 500 5 Ctrl
-wait 1200
-wheel 700 500 -30
-wait 300
+20261225-121751
+wheel 700 500 -40
 wait 1500
+key End
+click 1174 130
+click 1190 152
+wait 400
+click 1174 130
+move 1190 187
+wait 700

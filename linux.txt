@@ -1,28 +1,23 @@
-20261225-170203
+20261225-170626
+shell mkdir -p Mv /dev/shm/in Job; cp -r Photos Mv/pics; (cd Mv/pics; md5sum *) | md5sum
 key Ctrl+L
-type /home/runner/Files/Big/src
+type /home/runner/Files/Mv
 key Enter
-wait 800
-key Ctrl+A
-key Ctrl+C
-key Ctrl+L
-type /home/runner/Files/Big/dst
-key Enter
-wait 600
-key Ctrl+V
 wait 700
-shell pkill -9 -x OddExplorer; ls -lA Big/dst | head -5
-wait 1000
-start
-wait 2500
-shell ls -lA Big/dst | head -4
-click 967 734
-wait 1500
-key Alt+F4
-wait 3000
-shell pgrep -x OddExplorer | wc -l; ls -lA Big/dst | head -4; ls -A Big/dst | wc -l
-wait 8000
+key Ctrl+A
+key Ctrl+X
+key Ctrl+L
+type /dev/shm/in
+key Enter
+wait 700
+key Ctrl+V
+shell pkill -9 -x OddExplorer; echo src $(ls Mv/pics | wc -l) dst $(ls /dev/shm/in/pics | wc -l) names $( (ls Mv/pics; ls /dev/shm/in/pics) | sort -u | wc -l); ls -A Mv /dev/shm/in
 start
 wait 2000
-shell ls -lA Big/dst | head -4; ls -A Big/dst | wc -l; for i in $(seq 200); do echo small $i | cmp - Big/dst/s$i.txt; done; cmp Big/src/movie.bin Big/dst/movie.bin && echo SAME
+click 967 734
+wait 5000
+shell echo src $(ls Mv/pics | wc -l) dst $(ls /dev/shm/in/pics | wc -l); ls -A Mv /dev/shm/in; (cd /dev/shm/in/pics; md5sum *) | md5sum
+key Ctrl+Z
+wait 4000
+shell echo src $(ls Mv/pics | wc -l) dst $(ls /dev/shm/in/pics | wc -l); ls -A Mv /dev/shm/in; (cd Mv/pics; md5sum *) | md5sum
 wait 1

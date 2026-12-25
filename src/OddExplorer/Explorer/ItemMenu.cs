@@ -24,6 +24,7 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         var menu = new ContextMenu();
         menu.SetResourceReference(FrameworkElement.StyleProperty, "HistoryActionsMenuStyle");
         FileTip.StayAwayFrom(menu);
+        AppsKey.Keep(menu);
         return menu;
     }
 

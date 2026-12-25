@@ -65,6 +65,20 @@ public class KeyboardTests
     });
 
     [Fact]
+    public void AMenuStaysWhenTheMenuKeyComesUp() => With("Documents/Letters", (window, _) =>
+    {
+        var menu = ItemMenu.New();
+        menu.Items.Add(new MenuItem { Header = "One" });
+        menu.PlacementTarget = window.Active;
+        menu.IsOpen = true;
+        AppThread.Settle();
+        AppThread.LetGo(menu, Key.Apps);
+        Assert.True(menu.IsOpen, "It was closed by the key that opened it.");
+        menu.IsOpen = false;
+        AppThread.Settle();
+    });
+
+    [Fact]
     public void OnlyOneThingHasTheFrameOfTheKeyboard() => With("Documents/Letters", (window, _) =>
     {
         var items = window.Active.Items;

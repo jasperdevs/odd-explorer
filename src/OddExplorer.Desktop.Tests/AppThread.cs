@@ -128,6 +128,15 @@ internal static class AppThread
         Settle();
     }
 
+    /// <summary>A key comes up again over this.</summary>
+    public static void LetGo(UIElement over, System.Windows.Input.Key key)
+    {
+        var before = new System.Windows.Input.KeyEventArgs(key, false) { RoutedEvent = UIElement.PreviewKeyUpEvent };
+        over.RaiseEvent(before);
+        over.RaiseEvent(new System.Windows.Input.KeyEventArgs(key, false) { RoutedEvent = UIElement.KeyUpEvent, Handled = before.Handled });
+        Settle();
+    }
+
     /// <summary>What a window looks like now, in the folder of ODDEXPLORER_TEST_PICTURES. Without that, only whether it can be drawn.</summary>
     public static void Save(Window window, string name)
     {

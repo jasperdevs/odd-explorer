@@ -1,16 +1,14 @@
-20261225-164852
+20261225-164932
+click 823 481
+wait 600
+shell Stop-Process -Name OddExplorer -Force; sleep 1; ls -force Big/dst | select -first 4 | % { $_.Name + ' ' + $_.Length }; $a=[IO.File]::OpenRead("$pwd/Big/dst/movie.bin"); $b=[IO.File]::OpenRead("$pwd/Big/src/movie.bin"); $x=[byte[]]::new(1MB);$y=[byte[]]::new(1MB); $bad=0; foreach($i in 0..60){ $a.Position=$b.Position=$i*100MB; [void]$a.Read($x,0,1MB);[void]$b.Read($y,0,1MB); if([Convert]::ToHexString([Security.Cryptography.SHA1]::HashData($x)) -ne [Convert]::ToHexString([Security.Cryptography.SHA1]::HashData($y))){$bad++} }; "differing samples $bad"; $a.Close();$b.Close()
+start
+wait 2500
 click 967 714
-wait 1500
-click 1241 131
-wait 700
-click 1241 131
-wait 700
-click 1241 131
-wait 700
-click 1241 131
-wait 700
-click 967 714
-wait 1500
-shell ls -force Big/dst | select -first 4 | % { $_.Name + ' ' + $_.Length }; cat $HOME/hash.txt
-wait 4000
-wait 1
+wait 1200
+wait 1000
+wait 3000
+wait 6000
+wait 10000
+shell ls -force Big/dst | select -first 4 | % { $_.Name + ' ' + $_.Length }; (ls -force Big/dst).Count; $a=[IO.File]::OpenRead("$pwd/Big/dst/movie.bin"); $b=[IO.File]::OpenRead("$pwd/Big/src/movie.bin"); $x=[byte[]]::new(1MB);$y=[byte[]]::new(1MB); $bad=0; foreach($i in 0..60){ $a.Position=$b.Position=$i*100MB; [void]$a.Read($x,0,1MB);[void]$b.Read($y,0,1MB); if([Convert]::ToHexString([Security.Cryptography.SHA1]::HashData($x)) -ne [Convert]::ToHexString([Security.Cryptography.SHA1]::HashData($y))){$bad++} }; "differing samples $bad"; $a.Close();$b.Close()
+wait 500

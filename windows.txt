@@ -1,15 +1,22 @@
-20261225-171637
+20261225-171719
+key Escape
+key Ctrl+W
+key Ctrl+W
+key Ctrl+W
 key Win+Shift+F
-type photo 1500
+type beach 15
 wait 900
 key Ctrl+Enter
 wait 1500
-wait 2000
-key Down
-key Ctrl+,
+key Ctrl+W
+key Win+Shift+F
+type beach 15
 wait 900
-click 1760 390
-wait 700
-click 410 383
+key Ctrl+Enter
+wait 1500
+key Ctrl+Shift+T
+wait 600
+key Ctrl+Tab
+wait 300
+key Alt+Enter
 wait 900
-wait 1

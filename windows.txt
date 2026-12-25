@@ -1,16 +1,15 @@
-20261225-181119
-shell Get-Process OddExplorer | Stop-Process -Force; Start-Sleep 1; foreach ($f in "$env:APPDATA\OddExplorer","$env:LOCALAPPDATA\OddExplorer") { if (Test-Path "$f") { Get-ChildItem $f | Select-Object -Expand Name; Remove-Item "$f\settings*" -Force -Recurse; Remove-Item "$f\*index*" -Force -Recurse } }; Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class M { [DllImport("ntdll")] public static extern int NtSetSystemInformation(int c, ref int v, int l); [DllImport("advapi32")] static extern bool OpenProcessToken(IntPtr p, int a, out IntPtr t); [StructLayout(LayoutKind.Sequential, Pack=4)] struct T { public int n; public long l; public int a; } [DllImport("advapi32", CharSet=CharSet.Unicode)] static extern bool LookupPrivilegeValue(string s, string n, out long l); [DllImport("advapi32")] static extern bool AdjustTokenPrivileges(IntPtr t, bool d, ref T n, int l, IntPtr p, IntPtr r); public static int Clear() { IntPtr t; OpenProcessToken(System.Diagnostics.Process.GetCurrentProcess().Handle, 0x28, out t); T v = new T(); v.n = 1; v.a = 2; LookupPrivilegeValue(null, "SeProfileSingleProcessPrivilege", out v.l); AdjustTokenPrivileges(t, false, ref v, 0, IntPtr.Zero, IntPtr.Zero); int c = 4; return NtSetSystemInformation(80, ref c, 4); } }'; [M]::Clear()
-start
-wait 3000
-click 900 675
-wait 1000
-click 900 675
-wait 300
-wait 300
-wait 300
-wait 300
-wait 500
-wait 500
+20261225-185306
+click 900 665
+wait 1500
+click 900 665
 wait 1000
 wait 1000
+wait 1000
+wait 1000
+wait 1000
+wait 1000
+wait 1000
+wait 1000
+wait 1500
 wait 2000
+wait 3000

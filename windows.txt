@@ -1,8 +1,9 @@
-20261225-122442
-key Esc
-wait 300
-key Ctrl+,
-wait 700
-click 1276 130
-click 1190 655
-wait 1200
+20261225-122509
+wheel 800 500 -30
+click 400 303
+wheel 800 500 -30
+click 400 342
+wheel 800 500 -30
+click 400 382
+wheel 800 500 -30
+click 400 438

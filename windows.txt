@@ -1,27 +1,39 @@
-20261225-172220
-shell Stop-Process -Name OddExplorer -Force; Start-Sleep 1
-start
-wait 2500
+20261225-172324
+key Escape
+drag 420 361 1078 88
+wait 1000
+key Ctrl+Z
+wait 500
+click 420 393
+click 420 425 Ctrl
+right 420 425
+wait 500
+key Escape
 key Ctrl+L
-type C:\Users\runneradmin\Files\Kinds
+type C:\Users\runneradmin\Files\Mixed
 key Enter
-key Ctrl+T
+wait 500
+right 1000 780
+key Escape
+right 937 169
+wait 400
+key Escape
+drag 920 169 700 169
 wait 300
+key Alt+F4
+wait 700
+start
+wait 2000
+key Ctrl+L
+type C:\Users\runneradmin\Files\Kinds\i pack.zip
+key Enter
+wait 700
+click 420 264
+key Ctrl+C
 key Ctrl+L
 type C:\Users\runneradmin\Files\Job
 key Enter
 wait 500
-key Ctrl+Shift+Tab
-wait 500
-click 420 361
-drag 420 361 800 700
-wait 300
-right 420 393
-wait 500
-key Escape
-key Ctrl+,
+key Ctrl+V
 wait 1200
-click 410 344
-wait 700
-click 410 384
-wait 700
+shell ls -r Job | % { $_.Name + ' ' + $_.Length }; (Get-FileHash 'Job/b notes.txt' -ea 0).Hash -eq (Get-FileHash 'Kinds/b notes.txt').Hash

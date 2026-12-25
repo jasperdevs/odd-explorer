@@ -12,6 +12,7 @@ public class ZipTests
     {
         AppThread.UseLook(AppThread.Looks[0], dark: true);
         using var files = new MadeUpFiles();
+        files.Space.Explorer.FoldersFirst = true; // a Mac has them among the files
         string zip = files.PathOf("Documents/Trip.zip");
         using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
         {

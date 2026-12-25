@@ -1,13 +1,11 @@
-20261225-151235
-drag 799 300 500 300
+20261225-151326
+drag 623 300 760 300
 wait 700
-drag 500 452 500 300
+drag 762 300 830 300
 wait 700
-key Ctrl+Comma
-wait 900
-key Escape
-wait 400
-key Alt+F10
+drag 833 300 900 300
 wait 700
-key Super+Up
-wait 900
+key Alt+F4
+wait 700
+start
+wait 1800

@@ -1,22 +1,16 @@
-20261225-142345
-click 433 537
-click 630 583
-wait 1200
-shell cd Clash; grep -r . .
-key Ctrl+Z
-wait 1200
-shell cd Clash; grep -r . .; ls -a ../../.local/share/Trash/files
+20261225-142526
+wait 500
+key Home
+key Delete
+wait 1000
+shell ls -la Target
 key Ctrl+V
-wait 1000
-key Escape
-wait 1000
-shell cd Clash; grep -r . .
-key Alt+Up
-wait 300
-click 520 648
-key Ctrl+C
-double 520 584
 wait 400
+click 1255 689
+wait 600
+shell ls -la Target
 key Ctrl+V
-wait 700
+wait 100
+key Escape
+wait 500
 shell ls -la Target

@@ -1,7 +1,7 @@
-20261225-124017
-key Ctrl+Q
+20261225-124042
+click 763 204
 wait 1500
-click 800 600
+click 800 650
 key Ctrl+L
 type /home/runner/Files/Try
 key Enter

@@ -1,6 +1,6 @@
-20261225-133257
-shell rm -rf /tmp/old; cp -r $(dirname $(find /home/runner/work -maxdepth 3 -name app -type d | head -1)) /tmp/old && cd /tmp/old && rm -rf app camera && git apply -R /tmp/mine.patch && git status --short | wc -l && (setsid bash -c 'dotnet publish src/OddExplorer.Desktop -c Release -r linux-x64 --self-contained -o app > /tmp/old.log 2>&1; echo finished >> /tmp/old.log' > /dev/null 2>&1 &) ; echo building
-shell kill $(pidof OddExplorer); sleep 1; (setsid $(find /home/runner/work -maxdepth 3 -name app -type d | head -1)/OddExplorer > /tmp/app.log 2>&1 &); echo started
+20261225-133441
+shell for i in $(seq 1 11); do grep -q finished /tmp/old.log && break; sleep 5; done; tail -c 300 /tmp/old.log; ls -la /tmp/old/app/OddExplorer
+shell kill $(pidof OddExplorer); sleep 1; (setsid /tmp/old/app/OddExplorer > /tmp/app.log 2>&1 &); echo started
 wait 3000
 key Ctrl+L
 type /home/runner/Files/Mixed
@@ -21,7 +21,7 @@ release 800 450
 wait 500
 key Alt+F4
 wait 500
-shell (setsid $(find /home/runner/work -maxdepth 3 -name app -type d | head -1)/OddExplorer > /tmp/app2.log 2>&1 &); sleep 2
+shell (setsid /tmp/old/app/OddExplorer > /tmp/app2.log 2>&1 &); sleep 2
 wait 500
 key Down
 wait 500

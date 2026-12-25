@@ -58,6 +58,7 @@ internal static unsafe class WindowsClipboard
 
     internal static byte[]? Get(Com data, string name)
     {
+        if (data.IsNull) return null; // another program has it open right now
         var format = FormatOf(name);
         Medium medium;
         if (((delegate* unmanaged<nint, Format*, Medium*, int>)data[3])(data.Pointer, &format, &medium) < 0) return null;

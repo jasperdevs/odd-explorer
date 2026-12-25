@@ -44,8 +44,12 @@ jobs:
         run: dotnet build tools/film -c Release -o camera
       - name: Film
         shell: pwsh
+        env:
+          ONLY: ${{ inputs.only }}
         run: |
-          camera/film.exe app/OddExplorer.exe film --size 1920x1080 --percent ${{ matrix.percent }} --only '${{ inputs.only }}'
+          $only = $env:ONLY
+          if (!$only -and (git log -1 --format=%B | Out-String) -match '\[only ([0-9a-z,-]*)\]') { $only = $Matches[1] }
+          camera/film.exe app/OddExplorer.exe film --size 1920x1080 --percent ${{ matrix.percent }} --only "$only"
           if (Test-Path film/times.md) { Get-Content film/times.md -Encoding utf8 | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
       - uses: actions/upload-artifact@v4
         if: always()

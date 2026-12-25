@@ -27,6 +27,7 @@ internal sealed unsafe class Recorder(IScreen screen)
 
     /// <summary>The longest time between two pictures. What was quicker than that can have been missed.</summary>
     public double LongestGap { get; private set; }
+    public bool IsRunning => _thread is { IsAlive: true };
     public bool IsFull => _memory > MostMemory;
 
     public static double Milliseconds(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;

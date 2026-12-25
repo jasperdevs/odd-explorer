@@ -19,7 +19,9 @@ internal sealed class Scenes(string program, string files, string result, Record
         [
             ("01-first-start", FirstStart), ("02-opening", Opening), ("03-large-folder", LargeFolder), ("04-pictures", Pictures), ("05-views", Views), ("06-thirty-folders", ThirtyFolders),
             ("07-search", Search), ("08-quick-preview", QuickPreview), ("09-new-folder", NewFolder), ("10-copy", Copy), ("11-delete-undo", DeleteUndo), ("12-another-program", AnotherProgram),
-            ("13-menus", Menus), ("14-tabs", Tabs), ("15-two-sides", TwoSides), ("16-resize", Resize), ("17-settings", Settings), ("18-dark-light", DarkLight), ("19-quick-clicks", QuickClicks)
+            ("13-menus", Menus), ("14-tabs", Tabs), ("15-two-sides", TwoSides), ("16-resize", Resize), ("17-settings", Settings), ("18-dark-light", DarkLight), ("19-quick-clicks", QuickClicks),
+            ("20-slow-click", SlowClick), ("21-wheel-and-bar", WheelAndBar), ("22-back-menu", BackMenu), ("23-tree", Tree), ("24-filter", Filter), ("25-groups", Groups),
+            ("26-boxes", Boxes), ("27-tab-torn-off", TornOff), ("28-columns-by-keys", ColumnsByKeys)
         ];
         hands.SetDark(!OnWindows); // one system dark, the other light: both are looked at
         foreach (var (name, play) in all)
@@ -153,7 +155,10 @@ internal sealed class Scenes(string program, string files, string result, Record
             Thread.Sleep(700);
         }
 
-        film.Begin();
+        if (film.IsRunning)
+            Mark($"opened again: {folder}");
+        else
+            film.Begin();
         Thread.Sleep(300);
     }
 
@@ -231,8 +236,10 @@ internal sealed class Scenes(string program, string files, string result, Record
         }
     }
 
-    private void Drag(double fromX, double fromY, double toX, double toY, int milliseconds)
+    private void Drag(double fromX, double fromY, double toX, double toY, int milliseconds, bool press = false)
     {
+        if (press)
+            Go(fromX, fromY);
         hands.Button(1, true);
         Thread.Sleep(60);
         hands.Move(X(toX), Y(toY), milliseconds);
@@ -275,13 +282,11 @@ internal sealed class Scenes(string program, string files, string result, Record
         Find("OddExplorer");
         Calm(6000, 1200);
         Find("OddExplorer");
-        Click("Next, to the files", -80, -40);
+        Click("Next", -80, -40);
         Calm();
         Click("Back", -184, -40);
         Calm();
-        Click("Next", -80, -40);
-        Calm();
-        Click("Next, to the end", -80, -40);
+        Click("Next again", -80, -40);
         Calm();
         Click("Get started", -80, -40);
         Find("- OddExplorer");
@@ -743,6 +748,245 @@ internal sealed class Scenes(string program, string files, string result, Record
         Mark("on and off, quickly");
         Keys("F9", 8, 120);
         Calm();
+    }
+
+    // What hands are used to from other explorers.
+
+    private void SlowClick()
+    {
+        Open("Mixed");
+        Click("a folder chosen", InFiles - 40, FirstRow + 4 * Row);
+        Calm(4000, 1200);
+        Mark("a second, slow click on its name");
+        hands.Click();
+        Calm(4000, 1000);
+        Mark("another name typed");
+        Type("Slowly clicked", 50);
+        Calm();
+        Key("Enter", "Return");
+        Calm();
+        Key("undone", "ctrl+z");
+        Calm();
+        Click("one click beside the names", 700, FirstRow + 6 * Row);
+        Calm(4000, 1200);
+        Mark("a second there: nothing to rename");
+        hands.Click();
+        Calm(4000, 1000);
+    }
+
+    private void WheelAndBar()
+    {
+        Open("Mixed");
+        Go(InFiles + 200, 400);
+        Mark("Ctrl and the wheel, larger");
+        hands.Hold("ctrl", true);
+        Wheel(5, 250);
+        hands.Hold("ctrl", false);
+        Calm(5000, 800);
+        Mark("and smaller again");
+        hands.Hold("ctrl", true);
+        Wheel(-5, 250);
+        hands.Hold("ctrl", false);
+        Calm(5000, 800);
+        Click("the first tab again", TabsAt + 60, 24);
+        Go(-9, 145);
+        Calm();
+        Mark("the handle of the scroll bar, down");
+        hands.Button(1, true);
+        hands.Move(X(-9), Y(500), 900);
+        Calm();
+        Mark("and up, with the mouse a bit beside it");
+        hands.Move(X(-60), Y(200), 700);
+        hands.Button(1, false);
+        Calm();
+        Click("a click under the handle", -9, 560);
+        Calm();
+        Open("Large");
+        Go(-9, 145);
+        Mark("the same with 50,000 files");
+        hands.Button(1, true);
+        hands.Move(X(-9), Y(600), 1200);
+        hands.Button(1, false);
+        Calm();
+    }
+
+    private void BackMenu()
+    {
+        Open("Mixed");
+        GoTo("another folder", "Photos");
+        Calm(5000, 800);
+        GoTo("and another", "Looks");
+        Calm();
+        Click("right click on Back", BackAt, 64, 3);
+        Calm();
+        Click("the last one in it", BackAt + 40, 64 + 28 + 32);
+        Calm(5000, 800);
+        Click("right click on Forward", BackAt + 34, 64, 3);
+        Calm();
+        Key("closed", "Escape");
+        Calm();
+    }
+
+    private void Tree()
+    {
+        Open(Path.Combine("Deep", "Level 01", "Level 02"));
+        Key("the open folder among the places", "ctrl+shift+e");
+        Calm(6000, 900);
+        GoTo("another folder", "Mixed");
+        Calm(6000, 900);
+        Key("and again", "ctrl+shift+e");
+        Calm(6000, 900);
+        Mark("the wheel over it");
+        Go(110, 400);
+        Wheel(-6, 60);
+        Calm();
+        Mark("the mouse through it, quickly");
+        Go(110, 160);
+        hands.Move(X(110), Y(600), 500);
+        Calm();
+        hands.Move(X(200), Y(400));
+        hands.Click();
+        Mark("a click in it");
+        Calm(6000, 900);
+        Mark("Up, Down, Left, Right");
+        foreach (string key in (string[])["Up", "Up", "Right", "Down", "Left", "Left"])
+        {
+            hands.Key(key);
+            Thread.Sleep(250);
+        }
+
+        Calm();
+    }
+
+    private void Filter()
+    {
+        Open("Mixed");
+        Key("the filter", "ctrl+shift+f");
+        Calm();
+        Mark("typed: garden");
+        Type("garden", 90);
+        Calm();
+        Mark("three letters taken away");
+        Keys("BackSpace", 3, 90);
+        Calm();
+        Key("Down, into the files", "Down");
+        Calm();
+        Key("Escape", "Escape");
+        Calm();
+        Key("Escape again", "Escape");
+        Calm();
+        Key("in a large folder", "ctrl+l");
+        hands.Key("Escape");
+        GoTo("the large folder", "Large");
+        Calm(6000, 900);
+        hands.Key("ctrl+shift+f");
+        Calm();
+        Mark("typed there: harbor");
+        Type("harbor", 90);
+        Calm(6000, 900);
+        Key("Escape there", "Escape");
+        Calm();
+    }
+
+    private void Groups()
+    {
+        // 4 is the kind: see ViewSettings.
+        Open("Mixed", With("Standard", new { Group = 4 }));
+        Click("the arrow of the first group", InFiles - 330 + (OnWindows ? 242 : 246), FirstRow + 2);
+        Calm();
+        Click("and opened again", InFiles - 330 + (OnWindows ? 242 : 246), FirstRow + 2);
+        Calm();
+        Mark("double click on its name");
+        Go(InFiles - 40, FirstRow + 2);
+        hands.Click();
+        Thread.Sleep(60);
+        hands.Click();
+        Calm();
+        Click("right click on it", InFiles - 40, FirstRow + 2, 3);
+        Calm();
+        Key("closed", "Escape");
+        Calm();
+    }
+
+    private void Boxes()
+    {
+        Open("Mixed", With("ShowCheckBoxes", true));
+        for (int i = 1; i < 5; i++)
+        {
+            Click($"box {i}", OnWindows ? 246 : 250, FirstRow + i * 2 * Row);
+            Calm(2000, 300);
+        }
+
+        Click("one of them off again", OnWindows ? 246 : 250, FirstRow + 4 * Row);
+        Calm();
+        Open("Mixed", With("SmallRows", true));
+        Click("small rows, one chosen", InFiles, FirstRow + 100);
+        Calm();
+        Keys("Down", 8, 60);
+        Calm();
+        Open("Mixed", With("OpenWithOneClick", true));
+        Go(InFiles, FirstRow + 2 * Row);
+        Mark("held over a folder, opened with one click");
+        Calm(3000, 900);
+        hands.Click();
+        Calm(5000, 800);
+    }
+
+    private void TornOff()
+    {
+        Open("Mixed");
+        Key("new tab", "ctrl+t");
+        Calm();
+        GoTo("a folder in it", "Photos");
+        Calm(5000, 800);
+        int before = hands.Windows().Count(window => window.Title.Contains("- OddExplorer", StringComparison.Ordinal));
+        Mark("the first tab pulled out of the row");
+        Drag(TabsAt + 60, 24, TabsAt + 160, 330, 900, press: true);
+        Calm(6000, 1200);
+        if (hands.Windows().Count(window => window.Title.Contains("- OddExplorer", StringComparison.Ordinal)) <= before)
+            _wrong = "There is no second window";
+        Find("- OddExplorer");
+        Mark("the new window moved");
+        Go(700, 20);
+        Drag(700, 20, 760, 90, 500);
+        Calm();
+        Key("closed", "ctrl+w");
+        Calm();
+    }
+
+    private void ColumnsByKeys()
+    {
+        Open("Deep");
+        Key("columns", ViewKey(4));
+        Calm(5000, 800);
+        Key("the first", "Home");
+        Calm();
+        foreach (string key in (string[])["Right", "Right", "Right", "Left", "Down", "Right"])
+        {
+            Key(key, key);
+            Calm(3000, 400);
+        }
+
+        Mark("eight levels in, quickly");
+        for (int i = 0; i < 8; i++)
+        {
+            hands.Key("Home");
+            Thread.Sleep(40);
+            hands.Key("Right");
+            Thread.Sleep(120);
+        }
+
+        Calm(5000, 800);
+        Mark("and back, quickly");
+        Keys("Left", 8, 90);
+        Calm(5000, 800);
+    }
+
+    /// <summary>As the app starts for the scenes, with one more setting.</summary>
+    private Dictionary<string, object> With(string setting, object value)
+    {
+        double scale = Scale();
+        return new() { ["Width"] = Math.Min(1160, film.Width / scale - 60), ["Height"] = Math.Min(720, film.Height / scale - 60), ["Tabs"] = Array.Empty<object>(), ["CurrentTab"] = 0, [setting] = value };
     }
 
     private int InMixed() => Directory.GetFileSystemEntries(Path.Combine(files, "Mixed")).Length;

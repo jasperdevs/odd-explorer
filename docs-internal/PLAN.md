@@ -8,7 +8,7 @@ like OddSnap, never loses a file, only true claims. It never replaces the explor
 | Part | State |
 | --- | --- |
 | Research | Done: [RESEARCH.md](RESEARCH.md) |
-| Logo and wordmark | Done: `assets/logo`, drawn by `draw.py`. A folder in the burst of the family, `#0B2FB8` and white |
+| Logo and wordmark | Done: `assets/logo`, made from `logo.json`. A folder in the burst of the family, teal `#067A94` and white |
 | Explorer window | Works: tabs, two sides, four views, search, preview, jobs, undo, renaming many, settings |
 | Copying, moving, deleting, undo | Works, also when it is stopped at any step. How: [FILES-NOTES.md](FILES-NOTES.md) |
 | Quick preview | Works on Windows and Linux. Playing on a Mac is tested in Actions |

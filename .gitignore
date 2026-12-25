@@ -7,5 +7,4 @@ node_modules/
 .vs/
 /site/tsconfig.tsbuildinfo
 /Releases/
-/assets/logo/compare*.png
 __pycache__/

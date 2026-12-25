@@ -1,12 +1,19 @@
-20261225-123406
+20261225-123426
+key Alt+Up
+key Ctrl+Shift+N
+type Undo
+key Enter
 key Esc
-wait 700
+wait 2500
+key Delete
+click 210 257
+wait 600
 key Down
-wait 200
 key Ctrl+Z
-wait 700
-click 800 700
 wait 200
-key Ctrl+Z
-wait 700
-shell ls Target
+wait 1500
+key Alt+Left
+click 427 456
+key Space
+wait 400
+wait 100

@@ -1,18 +1,16 @@
-20261225-123107
-key Shift+F10
-wait 700
-key Esc
+20261225-123130
 key Ctrl+,
 wait 500
-click 985 507
+click 985 570
 key Ctrl+Alt+K
 wait 500
 key Esc
 key Ctrl+Alt+K
 wait 1200
 type letter
-wait 700
+wait 500
 key Down
 wait 500
 key Esc
 key Esc
+wait 300

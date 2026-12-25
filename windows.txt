@@ -1,11 +1,20 @@
-20261225-150959
-shell sp HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize AppsUseLightTheme 0; $t=Add-Type -PassThru -Name W -Namespace N -MemberDefinition '[DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h,uint m,IntPtr w,string l,uint f,uint t,out IntPtr r);'; $r=[IntPtr]::Zero; $t::SendMessageTimeout([IntPtr]0xffff,0x1A,[IntPtr]::Zero,'ImmersiveColorSet',2,3000,[ref]$r)
-wait 2500
-key Ctrl+T
+20261225-151103
+key Ctrl+L
+type C:\Users\runneradmin\Files\Looks
+key Enter
+wait 600
+drag 1299 783 420 330
 wait 900
 key Ctrl+Comma
 wait 900
 key Escape
-wait 300
-key Ctrl+W
-wait 300
+wait 400
+double 600 82
+wait 1200
+key F9
+wait 800
+key F9
+key Alt+P
+key Home
+key Down
+wait 900

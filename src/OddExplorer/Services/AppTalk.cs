@@ -26,6 +26,9 @@ internal static class AppTalk
 {
     private const int MostLetters = 4 * 1024 * 1024;
 
+    /// <summary>How long an answer can take. All that is asked takes a moment, except to bring a new version.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+
     /// <summary>Another data folder is another OddExplorer.</summary>
     internal static string NameFor(string dataFolder)
     {
@@ -68,10 +71,22 @@ internal static class AppTalk
         }
 
         byte[] line = [.. JsonSerializer.SerializeToUtf8Bytes(message, AppTalkJson.Default.AppMessage), (byte)'\n'];
-        await pipe.WriteAsync(line, stop).ConfigureAwait(false);
-        await pipe.FlushAsync(stop).ConfigureAwait(false);
-        using var reader = new StreamReader(pipe, new UTF8Encoding(false), false, 1024, leaveOpen: true);
-        string? answer = await reader.ReadLineAsync(stop).ConfigureAwait(false);
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        if (message.What != "update")
+            patience.CancelAfter(Patience);
+        string? answer = null;
+        try
+        {
+            await pipe.WriteAsync(line, patience.Token).ConfigureAwait(false);
+            await pipe.FlushAsync(patience.Token).ConfigureAwait(false);
+            using var reader = new StreamReader(pipe, new UTF8Encoding(false), false, 1024, leaveOpen: true);
+            answer = await reader.ReadLineAsync(patience.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested)
+        {
+            // It is said below, as when the app ended meanwhile.
+        }
+
         return answer is null ? throw new IOException("OddExplorer is open, but it doesn't answer.") : JsonSerializer.Deserialize(answer, AppTalkJson.Default.AppReply);
     }
 

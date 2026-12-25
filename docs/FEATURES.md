@@ -61,7 +61,7 @@ setting of the window is not here, and when a command here does not exist.
 | `Put the date in front` | `rename-many FILE --date` |
 | The list of the new names, before anything happens | `rename-many FILE --dry-run` |
 | `Delete`, `Delete forever`, and Shift+Delete | `delete FILE`, `delete FILE --forever` |
-| `Replace`, `Skip`, `Keep both`, `Merge`, only if newer | `copy --if-exists replace`, `skip`, `keep-both`, `newer`. `--yes` replaces, and puts folders together |
+| `Replace`, `Skip`, `Keep both`, `Merge`, only if newer | `copy --if-exists replace`, `skip`, `keep-both`, `newer`. `--yes` replaces, and puts folders together. A file, a folder, and a link to a folder never replace each other |
 | `Download`, for a file that is only online | `copy --yes` |
 | `Leave it there`, when a drive has no Recycle Bin | what `delete` does. Only `delete --forever` deletes it for good |
 | `Pause`, `Go on` | not here: Ctrl+C stops, and `unfinished go-on` does the rest |
@@ -123,5 +123,6 @@ setting of the window is not here, and when a command here does not exist.
 | `Use in the terminal` | `settings terminal on` |
 | `Website`, `GitHub`, `Discord`, `Ko-fi`, `PayPal` | `about` |
 | `Uninstall OddExplorer` | not here: the command would have to remove itself while it runs. The settings of the system do it as well |
+| `Leave this PC`, `Leave`, in a portable copy | `settings start-with-computer off`, `settings open-folders-here off`, `settings terminal off` |
 | `Quit` | `quit` |
 | The questions of the first start | not needed: `folders add FOLDER` and `index build` work without them |

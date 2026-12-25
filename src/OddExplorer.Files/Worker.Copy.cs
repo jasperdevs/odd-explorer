@@ -181,7 +181,8 @@ internal sealed partial class Worker
             if (choice == null)
             {
                 var reply = job.Ask(new Question(folders ? QuestionKind.FolderExists : QuestionKind.Exists, entry, source, there.Entry, target,
-                    folders ? null : Same(source, entry, target, there.Entry), Math.Max(0, folders ? _folderConflicts : _fileConflicts)));
+                    folders ? null : Same(source, entry, target, there.Entry), Math.Max(0, folders ? _folderConflicts : _fileConflicts))
+                    { IsOurs = ours || IsOurs(target), KindsDiffer = KindsDiffer(entry, there.Entry) });
                 choice = reply.Choice;
                 newName = reply.NewName;
                 if (reply.ForAll) { if (folders) _forFolders = choice; else _forFiles = choice; }
@@ -206,6 +207,12 @@ internal sealed partial class Worker
             }
         }
     }
+
+    /// <summary>For the person who is asked: also what an earlier run of this job has brought, or the same Undo a moment ago.</summary>
+    private bool IsOurs(string target) => job.Arrived.Contains(target)
+        || job.Step != null && Actions.Any(a => a.What is Did.Restored or Did.Moved or Did.Renamed or Did.Carried && a.Other is { } other && Paths.Fold(other) == Paths.Fold(target));
+
+    private static bool KindsDiffer(Entry entry, Entry there) => entry.IsFolder != there.IsFolder || there.IsFolder && (there.IsLink || entry.IsLink);
 
     /// <summary>An earlier run of this job made the folder, or was allowed to merge into it.</summary>
     private bool WasAccepted(string target)

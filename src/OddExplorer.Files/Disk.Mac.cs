@@ -12,6 +12,7 @@ internal static unsafe partial class MacCalls
         [FieldOffset(4)] public ushort Mode;
         [FieldOffset(6)] public ushort Links;
         [FieldOffset(8)] public ulong Id;
+        [FieldOffset(16)] public uint Owner;
         [FieldOffset(32)] public long Accessed; [FieldOffset(40)] public long AccessedNs;
         [FieldOffset(48)] public long Modified; [FieldOffset(56)] public long ModifiedNs;
         [FieldOffset(64)] public long Changed; [FieldOffset(72)] public long ChangedNs;
@@ -90,7 +91,7 @@ internal sealed unsafe class MacDisk : UnixDisk
     {
         stat = new UnixStat
         {
-            Mode = x.Mode, Links = x.Links, Flags = x.Flags, Device = (uint)x.Device, Id = x.Id, Size = x.Size, Blocks = x.Blocks,
+            Mode = x.Mode, Links = x.Links, Owner = x.Owner, Flags = x.Flags, Device = (uint)x.Device, Id = x.Id, Size = x.Size, Blocks = x.Blocks,
             Accessed = x.Accessed, AccessedNs = x.AccessedNs, Modified = x.Modified, ModifiedNs = x.ModifiedNs,
             Changed = x.Changed, ChangedNs = x.ChangedNs, Born = x.Born, BornNs = x.BornNs,
         };

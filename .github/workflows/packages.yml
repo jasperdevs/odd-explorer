@@ -94,11 +94,11 @@ jobs:
       - name: Try it on Linux
         if: runner.os == 'Linux'
         run: |
-          bash scripts/apt.sh xvfb openbox imagemagick tesseract-ocr dbus-x11 x11-xserver-utils adwaita-icon-theme-full libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info libpoppler-glib8 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav fonts-cantarell fonts-noto-core fonts-noto-cjk
+          bash scripts/apt.sh xvfb openbox xdotool imagemagick tesseract-ocr dbus-x11 x11-xserver-utils adwaita-icon-theme-full libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info libpoppler-glib8 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav fonts-cantarell fonts-noto-core fonts-noto-cjk
           chmod +x dist/*.AppImage
           # Unpacked, because there is no FUSE. Every start uses the same folder, so none may delete it at its end.
           export APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1
-          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -c 'openbox & sleep 1; xsetroot -solid "#4a6fa5"; bash scripts/try.sh dist/App-OddExplorer-Linux-*.AppImage pictures'
+          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -c 'openbox & sleep 1; xsetroot -solid "#4a6fa5"; bash scripts/try.sh dist/App-OddExplorer-Linux-*.AppImage pictures dist/*-full.nupkg'
       - name: Try it on macOS
         if: runner.os == 'macOS'
         run: |
@@ -106,7 +106,7 @@ jobs:
           cp -R image/OddExplorer.app /Applications/
           hdiutil detach image
           codesign --verify --deep --strict --verbose=2 /Applications/OddExplorer.app
-          bash scripts/try.sh /Applications/OddExplorer.app/Contents/MacOS/OddExplorer pictures
+          bash scripts/try.sh /Applications/OddExplorer.app/Contents/MacOS/OddExplorer pictures dist/*-full.nupkg
       - uses: actions/upload-artifact@v4
         if: always()
         with:

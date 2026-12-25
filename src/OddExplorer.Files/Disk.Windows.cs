@@ -101,9 +101,13 @@ internal sealed unsafe class WindowsDisk : Disk
             (data->Attributes & ReparsePoint) != 0 ? Paths.Join(folder, name) : "");
     }
 
+    /// <summary>FindFirstFile would take such a name for a question about many, and answer with another file. No file has one of these letters.</summary>
+    private static bool IsPattern(string path) => Paths.Name(path).AsSpan().IndexOfAny("*?<>\"") >= 0;
+
     public override Entry? Get(string path)
     {
         if (Paths.IsRoot(path)) return Look(path)?.Entry;
+        if (IsPattern(path)) return null;
         FindData data;
         nint handle = FindFirstFileEx(Paths.Raw(path), 1, &data, 0, null, 0);
         if (handle != -1)
@@ -123,7 +127,7 @@ internal sealed unsafe class WindowsDisk : Disk
         if (!file.IsInvalid) return InfoOf(file, path);
         int code = Marshal.GetLastPInvokeError();
         if (code is 2 or 3 or 267) return null;
-        if (code is 5 or 32 && !Paths.IsRoot(path))
+        if (code is 5 or 32 && !Paths.IsRoot(path) && !IsPattern(path))
         {
             // Some files of the system do not even say who they are, but their folder does.
             FindData data;

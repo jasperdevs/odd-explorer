@@ -54,6 +54,10 @@ public enum Choice { Replace, KeepBoth, Skip, Merge, ReplaceOlder, Continue, Can
 public sealed record Question(QuestionKind Kind, Entry Source, string SourcePath, Entry? Target, string? TargetPath, bool? SameContent, int MoreLikeThis)
 {
     public long Bytes { get; init; }
+    /// <summary>The name was taken by something that this same job has brought: replacing would undo a part of what was just asked for.</summary>
+    public bool IsOurs { get; init; }
+    /// <summary>One is a folder and the other a file, or one of them is a link to a folder. "Replace" would put away something of another kind.</summary>
+    public bool KindsDiffer { get; init; }
     internal ManualResetEventSlim Answered { get; } = new();
     internal (Choice Choice, bool ForAll, string? NewName) Reply { get; private set; }
 
@@ -103,6 +107,8 @@ public sealed class Job
     public JobKind Kind { get; }
     /// <summary>The full paths it was started with. For New what it makes, for Restore the paths in the trash; Undo and Redo have none.</summary>
     public IReadOnlyList<string> Sources { get; }
+    /// <summary>Undo and Redo, when they have ended: the step they worked on, if something of it was really taken back (or done again). null: nothing was.</summary>
+    public UndoStep? TakenBack { get; internal set; }
     public string? ToFolder { get; internal set; }
     public string? FromFolder { get; internal set; }
 

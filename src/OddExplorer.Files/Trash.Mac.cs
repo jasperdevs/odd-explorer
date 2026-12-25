@@ -54,7 +54,12 @@ internal sealed unsafe partial class MacTrash : ITrash
     private static List<string> Folders()
     {
         var list = new List<string> { Home };
-        try { Disk.List("/Volumes", e => { if (e.IsRealFolder) list.Add($"/Volumes/{e.Name}/.Trashes/{Libc.getuid()}"); }); } catch (DiskException) { }
+        try { Disk.List("/Volumes", e =>
+        {
+            // On somebody's stick these could be links to anything, and emptying the trash would empty that.
+            string trashes = $"/Volumes/{e.Name}/.Trashes", mine = $"{trashes}/{Libc.getuid()}";
+            try { if (e.IsRealFolder && Disk.Look(trashes) is { Entry.IsRealFolder: true } && Disk.Look(mine) is { Entry.IsRealFolder: true } there && there.Owner == Libc.getuid()) list.Add(mine); } catch (DiskException) { }
+        }); } catch (DiskException) { }
         return list;
     }
 

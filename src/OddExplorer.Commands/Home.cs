@@ -48,10 +48,13 @@ internal sealed record Home(string Data, string Index)
 
     public FileJobs Jobs() => new(new FileJobsOptions { JournalFolder = Journal, Trash = Trash ?? Files.Trash.System });
 
-    /// <summary>The settings as they are saved. Whoever changes them saves them again.</summary>
-    public SettingsService ReadSettings()
+    /// <summary>The settings as they are saved.</summary>
+    /// <param name="toChange">Others who want to change them wait until this one is disposed of.</param>
+    public SettingsService ReadSettings(bool toChange = false)
     {
         var service = new SettingsService(Settings);
+        if (toChange)
+            service.TakeTurn();
         service.Load();
         return service;
     }

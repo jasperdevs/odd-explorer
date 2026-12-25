@@ -41,6 +41,9 @@ internal static class Working
 
     public static Entry? Look(string path)
     {
+        // Windows takes these for a pattern and answers with the first file that fits.
+        if (OperatingSystem.IsWindows() && path.AsSpan((Path.GetPathRoot(path) ?? "").Length).IndexOfAny("*?<>\"|") >= 0)
+            return null;
         try
         {
             return Folder.Get(path);
@@ -88,9 +91,12 @@ internal static class Working
     /// Follows a job to its end. What it may do was asked before it began, so a question here is about something that came up since:
     /// then the file stays as it is, and that is said.
     /// </summary>
-    /// <param name="ifExists">For what goes back to a place that is taken by now, when somebody said yes.</param>
-    public static async Task FollowAsync(Run run, Job job, bool forever = false, Choice? ifExists = null)
+    /// <param name="ifExists">What was chosen for names that are taken.</param>
+    /// <param name="isBack">It takes something back or does it again. Whether a name is taken there is only known by now, so that is asked.</param>
+    /// <returns>True: somebody would have to say yes to a part of it.</returns>
+    public static async Task<bool> FollowAsync(Run run, Job job, bool forever = false, Choice? ifExists = null, bool isBack = false)
     {
+        bool isRefused = false;
         using var stop = run.Stop.Register(job.Cancel);
         Question? answered = null;
         for (int wait = 1; !job.IsFinished;)
@@ -98,7 +104,7 @@ internal static class Working
             if (job.Question is { } question && question != answered)
             {
                 answered = question;
-                Answer(run, question, forever, ifExists);
+                isRefused |= !Answer(run, question, forever, ifExists, isBack);
                 wait = 1;
                 continue;
             }
@@ -118,41 +124,67 @@ internal static class Working
             else
                 NotDone(run, problem.Path, error, message);
         }
+
+        return isRefused;
     }
 
-    private static void Answer(Run run, Question question, bool forever, Choice? ifExists)
+    /// <returns>False: it needs a yes.</returns>
+    private static bool Answer(Run run, Question question, bool forever, Choice? ifExists, bool isBack)
     {
         bool yes = run.Has(Option.Yes);
         switch (question.Kind)
         {
             case QuestionKind.DeleteForever:
                 question.Answer(forever ? Choice.Continue : Choice.Cancel, forAll: true);
-                return;
+                return true;
             case QuestionKind.CannotTrash:
                 // For good is something else than to the trash, so --yes is not enough for it.
                 if (!forever)
                     NotDone(run, question.SourcePath, "no-trash", $"This drive has no {Say.Trash}, or the file is too large for it. Add --forever to delete it for good.");
                 question.Answer(forever ? Choice.Continue : Choice.Skip);
-                return;
+                return true;
             case QuestionKind.NoSpace:
                 NotDone(run, question.SourcePath, "no-space", $"There is no room for it. {Say.Size(Math.Max(0, question.Bytes))} more is needed.");
                 question.Answer(Choice.Skip);
-                return;
+                return true;
             case QuestionKind.OnlineOnly:
                 if (!yes)
                     NotDone(run, question.SourcePath, "online-only", $"It is only online. Add --yes to download {Say.Size(Math.Max(0, question.Bytes))}.");
                 question.Answer(yes ? Choice.Continue : Choice.Skip, forAll: yes);
-                return;
+                return true;
+            case QuestionKind.FolderExists or QuestionKind.Exists when question.IsOurs && ifExists != Choice.Skip:
+                // Replacing would take away what this command has just brought.
+                run.Note($"{question.TargetPath} came just now, and there is another one with this name. Both are kept.");
+                question.Answer(Choice.KeepBoth);
+                return true;
+            case QuestionKind.Exists when ifExists is not (Choice.KeepBoth or Choice.Skip) && (question.KindsDiffer || question.Target is { } there && Meetings.Differ(question.Source, there)):
+                NotDone(run, (isBack ? question.TargetPath : null) ?? question.SourcePath, "kind-differs", Say.KindDiffers);
+                question.Answer(Choice.Skip);
+                return true;
             case QuestionKind.FolderExists when ifExists is not null || yes:
                 question.Answer(ifExists == Choice.KeepBoth ? Choice.KeepBoth : Choice.Merge);
-                return;
+                return true;
             case QuestionKind.Exists when ifExists is not null || yes:
                 question.Answer(ifExists ?? Choice.Replace);
-                return;
+                return true;
+            case QuestionKind.Exists when isBack:
+                try
+                {
+                    run.Confirm($"Replace {question.TargetPath}?");
+                    question.Answer(Choice.Replace);
+                    return true;
+                }
+                catch (Refused)
+                {
+                    NotDone(run, question.TargetPath!, "name-taken", "The name is taken there.");
+                    question.Answer(Choice.Skip);
+                    return false;
+                }
+
             default:
                 NotDone(run, question.TargetPath ?? question.SourcePath, "name-taken", "The name is taken there.");
                 question.Answer(Choice.Skip);
-                return;
+                return true;
         }
     }
 

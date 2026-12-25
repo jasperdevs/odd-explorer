@@ -21,6 +21,7 @@ public sealed class SettingsService : IDisposable
     private readonly object _gate = new();
     private string? _pending;
     private bool _keepUnusedFile, _disposed;
+    private FileStream? _turn;
 
     public AppSettings Settings { get; private set; } = new();
 
@@ -98,13 +99,69 @@ public sealed class SettingsService : IDisposable
     }
 
     /// <summary>Writes what is still waiting, right now.</summary>
-    public void Flush()
+    public void Flush() => Write(othersWait: false);
+
+    /// <summary>Saves right now, for somebody who wants to know whether it worked.</summary>
+    /// <param name="othersWait">A command asks for it, and holds <see cref="TakeTurn"/> itself until it has the answer.</param>
+    /// <returns>Why it could not be saved, as a sentence. Null: it is.</returns>
+    public string? SaveNow(bool othersWait = false)
     {
+        Save();
+        return Write(othersWait) is { } failure ? $"The settings could not be saved. {failure}" : null;
+    }
+
+    /// <summary>
+    /// Whoever reads the settings to write them again does it in here, so that two of them at the same time don't lose what the
+    /// other one changed. Before Load, until Dispose.
+    /// </summary>
+    /// <exception cref="IOException">Somebody else has it, for longer than anything takes.</exception>
+    public void TakeTurn() => _turn = Turn(TimeSpan.FromSeconds(15)) ?? throw new IOException("Another program is changing the settings. Try it again.");
+
+    /// <returns>Null: somebody else has it.</returns>
+    private FileStream? Turn(TimeSpan patience)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+        long until = Environment.TickCount64 + (long)patience.TotalMilliseconds;
+        while (true)
+        {
+            try
+            {
+                return new FileStream(_path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1);
+            }
+            catch (IOException)
+            {
+                if (Environment.TickCount64 > until)
+                    return null;
+                Thread.Sleep(5);
+            }
+        }
+    }
+
+    private FileStream? TurnOrNone()
+    {
+        try
+        {
+            return Turn(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null; // then writing doesn't work either, and that is said
+        }
+    }
+
+    private string? Write(bool othersWait)
+    {
+        lock (_gate)
+            if (_pending is null)
+                return null;
+        // Outside of the gate, because the window would stand still while it waits. After two seconds it writes anyway: a
+        // command never takes that long, and what somebody chose in the window must not get lost.
+        using var turn = othersWait || _turn is not null ? null : TurnOrNone();
         string? failure = null;
         lock (_gate)
         {
             if (_pending is null)
-                return;
+                return null;
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
@@ -123,6 +180,7 @@ public sealed class SettingsService : IDisposable
 
         if (failure is not null)
             SaveFailed?.Invoke(failure);
+        return failure;
     }
 
     public void Dispose()
@@ -132,6 +190,7 @@ public sealed class SettingsService : IDisposable
         _disposed = true;
         _timer.Dispose();
         Flush();
+        _turn?.Dispose();
     }
 
     /// <summary>The settings in a file for another computer. Which folders are open is not a setting.</summary>

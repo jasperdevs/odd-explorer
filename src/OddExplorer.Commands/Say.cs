@@ -1,4 +1,5 @@
 using System.Globalization;
+using Odd.Commands;
 using OddExplorer.Files;
 
 namespace OddExplorer.Commands;
@@ -30,6 +31,8 @@ internal static class Say
     /// <summary>With the zone of this computer, to the second. Null for a date that nobody knows.</summary>
     public static DateTimeOffset? Moment(DateTime utc) => utc.Year < 1971 ? null
         : new DateTimeOffset(DateTime.SpecifyKind(new DateTime(utc.Ticks - utc.Ticks % TimeSpan.TicksPerSecond), DateTimeKind.Utc)).ToLocalTime();
+
+    public const string KindDiffers = "A file, a folder, and a link to a folder don't replace each other.";
 
     public static (string Error, string Message) Why(Problem problem) => problem.Kind switch
     {
@@ -91,10 +94,17 @@ internal static class Say
     /// </summary>
     public static string Full(string path)
     {
+        if (path.Length == 0)
+            throw new Mistake("The name is empty.");
         if (OperatingSystem.IsWindows())
+        {
             path = path.Replace('/', '\\');
-        if (path.Length == 0 || path.Split(Path.DirectorySeparatorChar).Any(part => part is "." or "..") || Path.IsPathRooted(path) && !Path.IsPathFullyQualified(path))
-            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path.Length == 0 ? "." : path));
+            if (path.Length == 2 && path[1] == ':')
+                path += '\\'; // Whoever types a drive means the drive, and not the folder where this program happens to be on it.
+        }
+
+        if (path.Split(Path.DirectorySeparatorChar).Any(part => part is "." or "..") || Path.IsPathRooted(path) && !Path.IsPathFullyQualified(path))
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         return Path.TrimEndingDirectorySeparator(Path.IsPathFullyQualified(path) ? path : Path.Combine(Directory.GetCurrentDirectory(), path));
     }
 

@@ -26,7 +26,7 @@ public sealed partial class DocsTests
         ("Rename many at once, and look first", "oddexplorer rename-many *.jpg --front Beach --number --digits 3 --drop-name --dry-run"),
         ("See what takes the most room", "oddexplorer sizes Downloads --limit 10"),
         ("Move the extra copies to the trash", "oddexplorer duplicates Pictures --delete --keep oldest"),
-        ("Give what was found to another command", "oddexplorer search ext:pdf --changed week | oddexplorer copy --files-from - -o Papers"),
+        ("Give what was found to another command", "oddexplorer search ext:pdf --changed week --print0 | oddexplorer copy --files-from - -o Papers"),
         ("Open a folder in the window", "oddexplorer open Pictures"),
     ];
 

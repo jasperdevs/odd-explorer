@@ -13,6 +13,7 @@ public sealed class Run
     private readonly Command _command;
     private readonly Dictionary<string, List<string>> _given = [];
     private readonly List<string> _words = [];
+    private List<string>? _listed;
     private readonly Lock _gate = new();
     private long _shown;
     private int _progress;
@@ -84,6 +85,9 @@ public sealed class Run
                     ?? throw new Mistake($"{option.Name} can be {string.Join(", ", choices[..^1])} or {choices[^1]}, not \"{value}\".");
             values.Add(value);
         }
+        // A variable in a script with nothing in it. As a path that would be the folder where one is.
+        if (_words.FindIndex(word => word.Length == 0) is >= 0 and var empty)
+            throw new Mistake($"{_command.WordAt(empty)} is empty.");
         _command.Check(_words, Has(Option.FilesFrom));
         return true;
     }
@@ -116,30 +120,54 @@ public sealed class Run
 
     /// <summary>
     /// The files and folders among the words, from <paramref name="skip"/> on, and those of --files-from. Finds what
-    /// * and ? stand for, because the terminals of Windows leave that to the program. "-" stays "-".
+    /// * and ? stand for in the words, because the terminals of Windows leave that to the program. "-" stays "-".
     /// </summary>
     public IReadOnlyList<string> Files(int skip = 0)
     {
-        var names = Words.Skip(skip);
-        if (_given.GetValueOrDefault(Option.FilesFrom.Name) is [var from])
-        {
-            using var file = from == "-" ? null : File.OpenText(from);
-            var reader = file ?? _terminal.In;
-            var lines = new List<string>();
-            while (reader.ReadLine() is { } line)
-                if (line.Length > 0)
-                    lines.Add(line);
-            names = names.Concat(lines);
-        }
+        var listed = Listed; // First, because a mistake in it is said before anything else.
         var all = new List<string>();
-        foreach (var name in names)
+        foreach (var name in Words.Skip(skip))
         {
             var found = name == "-" || name.AsSpan().IndexOfAny('*', '?') < 0 || Path.Exists(name) ? [name] : Matches(name);
             if (found.Count == 0)
                 Fail(name, "Nothing fits.");
             all.AddRange(found);
         }
+        all.AddRange(listed);
         return all;
+    }
+
+    /// <summary>
+    /// The names of --files-from, exactly as they are there. They are no patterns: a program that can't write a letter puts
+    /// a question mark in its place, and that must not fit another file.
+    /// </summary>
+    public IReadOnlyList<string> Listed => _listed ??= _given.GetValueOrDefault(Option.FilesFrom.Name) is [var from] ? Split(TextOf(from)) : [];
+
+    private string TextOf(string from)
+    {
+        if (from == "-" && !_terminal.InIsPipe)
+            return _terminal.In.ReadToEnd();
+        // It sees by itself when the text is UTF-16, as > writes it in the PowerShell of Windows.
+        using var reader = new StreamReader(OpenRead(from));
+        return reader.ReadToEnd().TrimStart('\uFEFF');
+    }
+
+    /// <summary>One on each line. When there is a zero byte, that is between them, and a name can have line ends in it.</summary>
+    private static List<string> Split(string text)
+    {
+        var zero = text.Contains('\0');
+        var names = text.Split(zero ? '\0' : '\n').ToList();
+        if (names[^1].Length == 0 || zero && names[^1] is "\n" or "\r\n") // PowerShell ends everything with a line end.
+            names.RemoveAt(names.Count - 1);
+        for (var i = 0; i < names.Count; i++)
+        {
+            // Outside of Windows the return can be a part of the name.
+            if (!zero && names[i].EndsWith('\r') && !Path.Exists(names[i]))
+                names[i] = names[i][..^1];
+            if (names[i].Length == 0)
+                throw new Mistake($"{Option.FilesFrom.Name} has nothing in line {i + 1}, where a name should be.");
+        }
+        return names;
     }
 
     private static List<string> Matches(string pattern)

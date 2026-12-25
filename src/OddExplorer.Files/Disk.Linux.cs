@@ -9,6 +9,7 @@ internal static unsafe partial class LinuxCalls
     {
         [FieldOffset(0)] public uint Mask;
         [FieldOffset(16)] public uint Links;
+        [FieldOffset(20)] public uint Owner;
         [FieldOffset(28)] public ushort Mode;
         [FieldOffset(32)] public ulong Id;
         [FieldOffset(40)] public long Size;
@@ -65,7 +66,7 @@ internal sealed unsafe class LinuxDisk : UnixDisk
     {
         stat = new UnixStat
         {
-            Mode = x.Mode, Links = x.Links, Id = x.Id, Size = x.Size, Blocks = x.Blocks, Device = (ulong)x.DeviceMajor << 32 | x.DeviceMinor,
+            Mode = x.Mode, Links = x.Links, Owner = x.Owner, Id = x.Id, Size = x.Size, Blocks = x.Blocks, Device = (ulong)x.DeviceMajor << 32 | x.DeviceMinor,
             Accessed = x.Accessed, AccessedNs = x.AccessedNs, Modified = x.Modified, ModifiedNs = x.ModifiedNs, Changed = x.Changed, ChangedNs = x.ChangedNs,
             // Not every file system knows when a file was made.
             Born = (x.Mask & 0x800) != 0 ? x.Born : x.Modified, BornNs = (x.Mask & 0x800) != 0 ? x.BornNs : x.ModifiedNs,

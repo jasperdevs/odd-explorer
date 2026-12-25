@@ -176,7 +176,7 @@ public sealed class FileCommandTests : IDisposable
         var said = await _room.Run("rename", _room["b.txt"], "c.txt", "--json");
         Assert.Equal(1, said.Code);
         Assert.Equal("name-taken", said.Row.GetProperty("error").GetString());
-        Assert.Equal("name-empty", (await _room.Run("rename", _room["b.txt"], "", "--json")).Row.GetProperty("error").GetString());
+        Assert.Equal(2, (await _room.Run("rename", _room["b.txt"], "")).Code);
         Assert.Equal(1, (await _room.Run("rename", _room["b.txt"], "a/b.txt")).Code);
         await _room.Do("rename", _room["b.txt"], "B.txt"); // only the capitals
         Assert.Equal(["B.txt", "c.txt"], _room.Names());

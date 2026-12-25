@@ -14,7 +14,7 @@ internal sealed class FileCommands(Home home)
     public Command Copy => new("copy FILE...", "Copies files and folders into a folder.", run => BringAsync(run, moves: false))
     {
         Options = [ToFolder, IfExists, Check, Option.Yes, Option.DryRun, Option.FilesFrom, Option.Json, Option.Quiet],
-        Examples = ["copy report.pdf -o Backup", "copy *.jpg -o Pictures --if-exists skip", "oddexplorer search ext:pdf | oddexplorer copy --files-from - -o Papers"],
+        Examples = ["copy report.pdf -o Backup", "copy *.jpg -o Pictures --if-exists skip", "oddexplorer search ext:pdf --print0 | oddexplorer copy --files-from - -o PDF"],
     };
 
     public Command Move => new("move FILE...", "Moves files and folders into a folder.", run => BringAsync(run, moves: true))
@@ -117,24 +117,25 @@ internal sealed class FileCommands(Home home)
             return;
         bool isNew = Working.IsNew(folder, files);
         Choice? choice = run.Value("--if-exists") switch { "replace" => Choice.Replace, "newer" => Choice.ReplaceOlder, "keep-both" => Choice.KeepBoth, "skip" => Choice.Skip, _ => null };
-        var taken = choice is null ? await Task.Run(() => Taken(files, folder, run.Stop), run.Stop).ConfigureAwait(false) : [];
+        // Skipping and keeping both put nothing away, so there is nothing to look for before.
+        var meetings = run.Has("--dry-run") || choice is null or Choice.Replace or Choice.ReplaceOlder
+            ? await Task.Run(() => Meetings.Look(files, folder, choice ?? Choice.Replace, moves, run.Stop), run.Stop).ConfigureAwait(false) : [];
         if (run.Has("--dry-run"))
         {
-            foreach (string file in files)
-                Working.Done(run, file, Path.Combine(folder, Path.GetFileName(file)));
-            foreach (var (path, isFolder) in taken)
-                run.Note(isFolder ? $"{path} is there already. Both would be put together." : $"{path} would be replaced.");
+            foreach (var one in meetings)
+                Show(run, one, moves);
             run.Note("Nothing was changed.");
             return;
         }
 
-        if (taken.Count > 0)
+        var taken = meetings.Where(one => one.What is Meets.Replaces or Meets.Joins).ToList();
+        if (choice is null && taken.Count > 0)
         {
-            foreach (var (path, isFolder) in taken.Take(20))
-                run.Note(isFolder ? $"{path} is a folder that is there already." : $"{path} is there already.");
+            foreach (var one in taken.Take(20))
+                run.Note(one.What == Meets.Joins ? $"{one.To} is a folder that is there already." : $"{one.To} is there already.");
             if (taken.Count > 20)
                 run.Note($"And {Say.Number(taken.Count - 20)} more.");
-            int replaced = taken.Count(one => !one.IsFolder);
+            int replaced = taken.Count(one => one.What == Meets.Replaces);
             run.Confirm(replaced == 0 ? "Put the folders together?" : $"Replace {Say.Count(replaced, "file", "files")} in {folder}?");
             choice = Choice.Replace;
         }
@@ -143,9 +144,10 @@ internal sealed class FileCommands(Home home)
         if (isNew)
             await Working.MakeTargetAsync(run, jobs, folder).ConfigureAwait(false);
         bool verify = moves || (run.Value("--check") is { } check ? check == "on" : home.ReadSettings().Settings.Explorer.CheckCopies);
-        var options = new JobOptions(choice, verify);
+        // The job would replace a link to a folder without a question when it has the answer already.
+        var options = new JobOptions(meetings.Any(one => one.What == Meets.Differs) ? null : choice, verify);
         // Into the folder where it is already: moving does nothing, and copying makes another one beside it, as in the window.
-        var same = files.Where(file => Path.GetDirectoryName(file) is { } parent && Say.Same(parent, folder)).ToList();
+        var same = files.Where(file => Meetings.IsIn(file, folder)).ToList();
         var others = files.Except(same).ToList();
         if (same.Count > 0 && !moves)
         {
@@ -167,35 +169,31 @@ internal sealed class FileCommands(Home home)
         }
     }
 
-    /// <summary>What is in the way: files that would be replaced, and folders that would be put together, with the files in both.</summary>
-    internal static List<(string Path, bool IsFolder)> Taken(IReadOnlyList<string> files, string folder, CancellationToken stop)
+    /// <summary>For --dry-run: what would come out of it, and what the choice would do with what is there.</summary>
+    private static void Show(Run run, Meeting one, bool moves)
     {
-        var taken = new List<(string, bool)>();
-        foreach (string file in files)
-            if (Path.GetDirectoryName(file) is { } parent && !Say.Same(parent, folder)) // a drive has no name to be taken
-                Compare(file, Path.Combine(folder, Path.GetFileName(file)));
-        return taken;
-
-        void Compare(string from, string to)
+        if (one.IsNamed && one.Output is { } output)
+            Working.Done(run, one.From, output);
+        switch (one.What)
         {
-            stop.ThrowIfCancellationRequested();
-            if (Working.Look(to) is not { } there || Working.Look(from) is not { } one)
-                return;
-            bool both = one is { IsFolder: true, IsLink: false } && there.IsFolder;
-            taken.Add((to, both));
-            if (!both)
-                return;
-            try
-            {
-                var names = new List<string>();
-                Folder.Read(from, portion => names.AddRange(portion.Select(entry => entry.Name)), stop);
-                foreach (string name in names)
-                    Compare(Path.Join(from, name), Path.Join(to, name));
-            }
-            catch (IOException)
-            {
-                // The job says it better when it comes to this folder.
-            }
+            case Meets.Replaces:
+                run.Note($"{one.To} would be replaced.");
+                break;
+            case Meets.Joins:
+                run.Note($"{one.To} is there already. Both would be put together.");
+                break;
+            case Meets.Leaves:
+                run.Note(one.From == one.To && moves ? $"{one.To} is there already." : $"{one.To} would stay, and {one.From} would be left out.");
+                break;
+            case Meets.Both:
+                run.Note($"{one.To} is there already. Both would be kept.");
+                break;
+            case Meets.BothNew:
+                run.Note($"{one.From} has the name of another one that comes. Both would be kept.");
+                break;
+            case Meets.Differs:
+                Working.NotDone(run, one.From, "kind-differs", Say.KindDiffers);
+                break;
         }
     }
 
@@ -445,13 +443,15 @@ internal sealed class FileCommands(Home home)
     private static List<TrashedItem> Fitting(Run run, IReadOnlyList<TrashedItem> items, IReadOnlyList<string> names, bool all)
     {
         var chosen = new List<TrashedItem>();
+        int at = 0;
         foreach (string typed in names)
         {
+            bool isListed = at++ >= run.Words.Count; // that is no pattern
             string full = Working.Whole(run, typed);
             var fitting = items.Where(item => typed == item.Path || item.From is { } from && full.Length > 0 && Say.Same(from, full)).ToList();
             if (fitting.Count == 0)
-                fitting = [.. items.Where(item => (item.From is null ? item.Entry.Name : Path.GetFileName(item.From)) is var name && System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(typed, name, ignoreCase: !OperatingSystem.IsLinux()))];
-            bool pattern = typed.AsSpan().IndexOfAny('*', '?') >= 0;
+                fitting = [.. items.Where(item => (item.From is null ? item.Entry.Name : Path.GetFileName(item.From)) is var name && (isListed ? typed.Equals(name, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) : System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(typed, name, ignoreCase: !OperatingSystem.IsLinux())))];
+            bool pattern = !isListed && typed.AsSpan().IndexOfAny('*', '?') >= 0;
             fitting = [.. fitting.OrderByDescending(item => item.DeletedUtc)];
             if (fitting.Count == 0)
                 Working.NotDone(run, typed, "not-in-trash", $"It is not in the {Say.Trash}.");
@@ -464,7 +464,7 @@ internal sealed class FileCommands(Home home)
         return chosen;
     }
 
-    private IReadOnlyList<string> Typed(Run run) => run.Has(Option.FilesFrom) ? [.. run.Words, .. run.Files(run.Words.Count)] : run.Words;
+    private IReadOnlyList<string> Typed(Run run) => [.. run.Words, .. run.Listed];
 
     private Task PutBackAsync(Run run) => WithTrashAsync(run, async (jobs, items) =>
     {
@@ -533,26 +533,46 @@ internal sealed class FileCommands(Home home)
         int times = run.Number("--times", 1, 50) ?? 1;
         for (int i = 0; i < times; i++)
         {
+            if (run.Has("--dry-run") && (redo ? jobs.NextRedo : jobs.NextUndo) is { } next)
+            {
+                run.Result(new StepRow(Say.What(next.Kind), next.Count, next.FirstName), RowJson.Rows.StepRow, Text);
+                run.Note("Nothing was changed. Only the next step is shown.");
+                return;
+            }
+
+            var job = await StepAsync().ConfigureAwait(false);
+            bool isRefused = job is not null && await Working.FollowAsync(run, job, isBack: true).ConfigureAwait(false);
+            // Several can do this at once, so only the job knows which step it was.
+            if (job?.TakenBack is { } step)
+                run.Result(new StepRow(Say.What(step.Kind), step.Count, step.FirstName, job.Results), RowJson.Rows.StepRow, Text);
+            if (isRefused)
+                throw new Refused("Replace what is there now? Add --yes if you want that." + (i == 0 && job!.TakenBack is null ? " Nothing was changed." : ""));
             run.Stop.ThrowIfCancellationRequested();
-            if ((redo ? jobs.NextRedo : jobs.NextUndo) is not { } step)
+            if (job is not null && job.Problems.Any(problem => !problem.IsNote))
+                return; // an older step on top of one that is still there would make it worse
+            if (job?.TakenBack is null)
             {
                 if (i == 0)
                     throw new NothingFound(redo ? "There is nothing to do again." : "There is nothing to undo.");
                 run.Note("That was all.");
                 return;
             }
+        }
 
-            if (run.Has("--dry-run"))
+        // Null: there is none. When another one takes the step in the same moment, the next one is meant.
+        async Task<Job?> StepAsync()
+        {
+            for (int tries = 0; (redo ? jobs.NextRedo : jobs.NextUndo) is not null; tries++)
             {
-                run.Result(new StepRow(Say.What(step.Kind), step.Count, step.FirstName), RowJson.Rows.StepRow, Text);
-                run.Note("Nothing was changed. Only the next step is shown.");
-                return;
+                run.Stop.ThrowIfCancellationRequested();
+                if ((redo ? jobs.Redo() : jobs.Undo()) is { } job)
+                    return job;
+                if (tries == 200)
+                    throw new IOException("The app or another command is just doing this. Try it again.");
+                await Task.Delay(10, run.Stop).ConfigureAwait(false);
             }
 
-            if ((redo ? jobs.Redo() : jobs.Undo()) is not { } job)
-                continue;
-            await Working.FollowAsync(run, job).ConfigureAwait(false);
-            run.Result(new StepRow(Say.What(step.Kind), step.Count, step.FirstName, job.Results), RowJson.Rows.StepRow, Text);
+            return null;
         }
 
         static string Text(StepRow step) => $"{step.Step}: {step.Name}" + (step.Count > 1 ? $" and {Say.Number(step.Count - 1)} more" : "");

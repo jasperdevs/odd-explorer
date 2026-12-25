@@ -16,7 +16,7 @@ public sealed partial record Option(string Text, string About)
     public static readonly Option Quiet = new("--quiet", "no progress and no notes, only results and errors");
     public static readonly Option Yes = new("--yes", "don't ask, the answer is yes");
     public static readonly Option DryRun = new("--dry-run", "show what would happen, and change nothing");
-    public static readonly Option FilesFrom = new("--files-from FILE", "take the names from this file, one on each line. - reads a pipe");
+    public static readonly Option FilesFrom = new("--files-from FILE", "take the names from this file, one on each line, or with a zero byte between them. - reads a pipe");
     internal static readonly Option Help = new("-h, --help", "show how it works");
     internal static readonly Option Version = new("--version", "show the version");
 
@@ -56,6 +56,9 @@ public sealed class Command(string text, string about, Func<Run, Task> work)
     internal Task Work(Run run) => work(run);
     internal bool Is(string name) => Name == name || Also.Contains(name);
     internal IEnumerable<Option> All => Options.Append(Option.Help);
+
+    /// <summary>What the help calls the word at this place: "FILE".</summary>
+    internal string WordAt(int index) => _words.Length == 1 ? "A word" : _words[Math.Min(index + 1, _words.Length - 1)].Trim('[', ']', '.');
 
     /// <summary>Says what is missing or too much. The names in capitals are its words.</summary>
     internal void Check(IReadOnlyList<string> given, bool hasFilesFrom)

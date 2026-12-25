@@ -73,7 +73,7 @@ oddexplorer search [WORDS...]
 | `--limit NUMBER` | at most this many |
 | `--count` | only say how many there are |
 | `--details` | also the size and the date |
-| `--print0` | a zero byte behind each path instead of a new line, for xargs -0 |
+| `--print0` | a zero byte behind each path instead of a new line, for --files-from and xargs -0 |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -84,6 +84,7 @@ oddexplorer search report ext:pdf date:month -draft
 oddexplorer search --kind picture --larger 10MB --sort size --details
 oddexplorer search "annual meeting" --inside --excerpts
 oddexplorer search *.log --in Projects --print0 | xargs -0 grep ERROR
+search *.tmp --in Projects --print0 | oddexplorer delete --files-from -
 oddexplorer search holiday --json
 ```
 
@@ -102,7 +103,7 @@ oddexplorer list [FOLDER...]
 | `--hidden` | also what is kept out of sight |
 | `--sizes` | also how much is in each folder |
 | `--details` | also the size and the date |
-| `--print0` | a zero byte behind each path instead of a new line, for xargs -0 |
+| `--print0` | a zero byte behind each path instead of a new line, for --files-from and xargs -0 |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -111,6 +112,7 @@ oddexplorer list [FOLDER...]
 oddexplorer list
 oddexplorer list Pictures --sort modified --details
 oddexplorer list Projects --sizes --sort size
+list Scans --print0 | oddexplorer copy --files-from - -o Backup
 ```
 
 ## recent
@@ -150,7 +152,7 @@ oddexplorer copy FILE...
 | `--check on\|off` | read the copies back and compare them. Settings says what is usual |
 | `--yes` | don't ask, the answer is yes |
 | `--dry-run` | show what would happen, and change nothing |
-| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -158,7 +160,7 @@ oddexplorer copy FILE...
 ```
 oddexplorer copy report.pdf -o Backup
 oddexplorer copy *.jpg -o Pictures --if-exists skip
-oddexplorer search ext:pdf | oddexplorer copy --files-from - -o Papers
+oddexplorer search ext:pdf --print0 | oddexplorer copy --files-from - -o PDF
 ```
 
 ## move
@@ -175,7 +177,7 @@ oddexplorer move FILE...
 | `--if-exists replace\|newer\|keep-both\|skip` | what to do when the name is taken, instead of asking |
 | `--yes` | don't ask, the answer is yes |
 | `--dry-run` | show what would happen, and change nothing |
-| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -197,7 +199,7 @@ oddexplorer duplicate FILE...
 |---|---|
 | `--dry-run` | show what would happen, and change nothing |
 | `--yes` | don't ask, the answer is yes |
-| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -256,7 +258,7 @@ oddexplorer rename-many FILE...
 | `--cut-end` | count from the end |
 | `--extension EXT` | another extension, or lower, or upper |
 | `--dry-run` | show what would happen, and change nothing |
-| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -320,7 +322,7 @@ oddexplorer link FILE...
 |---|---|
 | `-o, --output FOLDER` | the folder that they go into. It can be a new one |
 | `--dry-run` | show what would happen, and change nothing |
-| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -342,7 +344,7 @@ oddexplorer delete FILE...
 | `--forever` | delete for good, not to the trash. This can't be undone |
 | `--yes` | don't ask, the answer is yes |
 | `--dry-run` | show what would happen, and change nothing |
-| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -386,7 +388,7 @@ oddexplorer put-back FILE...
 | `--all` | all that fit, not only the one that was deleted last |
 | `--yes` | don't ask, the answer is yes |
 | `--dry-run` | show what would happen, and change nothing |
-| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -577,7 +579,7 @@ oddexplorer facts FILE...
 
 | Option | |
 |---|---|
-| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -597,7 +599,7 @@ oddexplorer text FILE...
 
 | Option | |
 |---|---|
-| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -663,7 +665,7 @@ oddexplorer open [FILE...]
 | `--large-files` | open the page with the largest files |
 | `--large-folders` | open the page with the largest folders |
 | `--duplicates` | open the page with files that are there more than once |
-| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
 
@@ -724,7 +726,7 @@ oddexplorer folders [DO] [FOLDER...]
 
 | Option | |
 |---|---|
-| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -745,7 +747,7 @@ oddexplorer left-out [DO] [FOLDER...]
 
 | Option | |
 |---|---|
-| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -765,7 +767,7 @@ oddexplorer inside-files [DO] [FOLDER...]
 
 | Option | |
 |---|---|
-| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -786,7 +788,7 @@ oddexplorer favorites [DO] [FOLDER...]
 | Option | |
 |---|---|
 | `--at NUMBER` | where it stands in the list. 1 is the top. Also moves one that is there |
-| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -1029,7 +1031,7 @@ oddexplorer duplicates Pictures --delete --keep oldest
 Give what was found to another command:
 
 ```
-oddexplorer search ext:pdf --changed week | oddexplorer copy --files-from - -o Papers
+oddexplorer search ext:pdf --changed week --print0 | oddexplorer copy --files-from - -o Papers
 ```
 
 Open a folder in the window:

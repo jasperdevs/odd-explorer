@@ -28,11 +28,11 @@ internal sealed class SettingCommands(Home home, FindCommands find)
     public Command Folders => ListOf("folders", "Lists the folders and drives that are searched, or changes them with add and remove. With none, all drives are.", settings => settings.Folders, ["folders", "folders add Projects", "folders remove Projects"]);
     public Command LeftOut => ListOf("left-out", "Lists the folders in which nothing is found, or changes them with add and remove.", settings => settings.LeftOut, ["left-out", "left-out add Projects/Old"]);
     public Command InsideFiles => ListOf("inside-files", "Lists the folders in which the words inside files are searched, or changes them.", settings => settings.ContentFolders, ["inside-files", "inside-files add Documents"]);
-    public Command FavoriteFolders => ListOf("favorites", "Lists the folders in the sidebar, or changes them with add and remove.", _ => Favorites(home), ["favorites", "favorites add Projects --at 1"],
+    public Command FavoriteFolders => ListOf("favorites", "Lists the folders in the sidebar, or changes them with add and remove.", Favorites, ["favorites", "favorites add Projects --at 1"],
         new Option("--at NUMBER", "where it stands in the list. 1 is the top. Also moves one that is there"));
 
     /// <summary>What the sidebar shows while nobody changed it is what the system has: Desktop, Documents, and so on.</summary>
-    internal static List<string> Favorites(Home home) => home.ReadSettings().Settings.Explorer.Favorites
+    internal static List<string> Favorites(AppSettings settings) => settings.Explorer.Favorites
         ?? [.. Places.Standard().Where(place => place.Kind != PlaceKind.Trash).Select(place => place.Path)];
 
     private Command ListOf(string name, string about, Func<AppSettings, List<string>> get, string[] examples, params Option[] more) => new($"{name} [DO] [FOLDER...]", about, run => ListAsync(run, name, get))
@@ -43,9 +43,9 @@ internal sealed class SettingCommands(Home home, FindCommands find)
 
     private async Task ListAsync(Run run, string name, Func<AppSettings, List<string>> get)
     {
-        var now = get(home.ReadSettings().Settings);
         if (run.Words.Count == 0)
         {
+            var now = get(home.ReadSettings().Settings);
             var shown = name == "folders" && now.Count == 0 ? EngineDefaults.Roots() : now;
             foreach (string folder in shown)
                 run.Result(new FolderRow(folder), RowJson.Rows.FolderRow, one => one.Folder);
@@ -63,11 +63,16 @@ internal sealed class SettingCommands(Home home, FindCommands find)
         if (typed.Count == 0)
             throw new Mistake("FOLDER is missing.");
         int? at = name == "favorites" ? run.Number("--at", 1, 1000) : null;
-        var next = now.ToList();
+        // A place in the network can take long, so that is before the others have to wait.
+        var folders = typed.Select(Say.Full).Select(folder => (folder, IsThere: what == "remove" || Working.Look(folder) is { IsFolder: true })).ToList();
+        using var service = home.ReadSettings(toChange: true);
+        var next = get(service.Settings).ToList();
+        // No folder means all drives, and they are still meant when one more comes to them.
+        if (name == "folders" && next.Count == 0)
+            next.AddRange(EngineDefaults.Roots());
         var changed = new List<string>();
-        foreach (string one in typed)
+        foreach (var (folder, isThere) in folders)
         {
-            string folder = Say.Full(one);
             // The root of a drive has its separator behind it, everything else has none.
             int there = next.FindIndex(other => EngineSettings.Same(other, folder));
             if (what == "remove")
@@ -81,7 +86,7 @@ internal sealed class SettingCommands(Home home, FindCommands find)
                 changed.Add(next[there]);
                 next.RemoveAt(there);
             }
-            else if (Working.Look(folder) is not { IsFolder: true })
+            else if (!isThere)
             {
                 Working.NotDone(run, folder, "not-found", "There is no such folder.");
             }
@@ -103,7 +108,7 @@ internal sealed class SettingCommands(Home home, FindCommands find)
 
         if (changed.Count == 0)
             return;
-        await ChangeAsync(run, name, JsonSerializer.Serialize(next, FolderList.Default.ListString)).ConfigureAwait(false);
+        await ChangeAsync(run, service, name, JsonSerializer.Serialize(next, FolderList.Default.ListString)).ConfigureAwait(false);
         if (what == "remove" && name == "folders" && next.Count == 0)
             run.Note("With no folder in the list, all drives are searched.");
         foreach (string folder in changed)
@@ -113,7 +118,8 @@ internal sealed class SettingCommands(Home home, FindCommands find)
     }
 
     /// <summary>Through the app when it is open, because it would write its own over the file. Otherwise in the file.</summary>
-    private async Task ChangeAsync(Run run, string name, string value)
+    /// <param name="service">Read to be changed, so nobody else does it meanwhile.</param>
+    private async Task ChangeAsync(Run run, SettingsService service, string name, string value)
     {
         if (await AppTalk.AskAsync(home.Data, new AppMessage("change", [name, value]), run.Stop).ConfigureAwait(false) is { } reply)
         {
@@ -122,19 +128,9 @@ internal sealed class SettingCommands(Home home, FindCommands find)
             return;
         }
 
-        using var service = home.ReadSettings();
         SettingList.Find(name)!.Set(service.Settings, value);
-        Save(service, service.Save);
-    }
-
-    private static void Save(SettingsService service, Action change)
-    {
-        string? problem = null;
-        service.SaveFailed += message => problem = message;
-        change();
-        service.Flush();
-        if (problem is not null)
-            throw new IOException($"The settings could not be saved. {problem}");
+        if (service.SaveNow() is { } failure)
+            throw new IOException(failure);
     }
 
     private async Task SettingsAsync(Run run)
@@ -198,7 +194,11 @@ internal sealed class SettingCommands(Home home, FindCommands find)
         if (!chosen.Set(new AppSettings(), value))
             throw new Mistake($"{chosen.Name} can be {chosen.Values}, not \"{value}\".");
         if (!OfTheSystem.Contains(chosen))
-            await ChangeAsync(run, chosen.Name, value).ConfigureAwait(false);
+        {
+            using var service = home.ReadSettings(toChange: true);
+            await ChangeAsync(run, service, chosen.Name, value).ConfigureAwait(false);
+        }
+
         run.Result(Row(chosen, chosen.Get(home.ReadSettings().Settings)), RowJson.Rows.SettingRow, one => one.Value);
         if (chosen.Name is "start-with-computer" && !AppTalk.IsThere(home.Data))
             run.Note("OddExplorer tells the system when it is opened the next time.");
@@ -211,17 +211,8 @@ internal sealed class SettingCommands(Home home, FindCommands find)
 
     private async Task WholeAsync(Run run, AppMessage message, Func<SettingsService, string?> alone)
     {
-        string? problem = null;
-        if (await AppTalk.AskAsync(home.Data, message, run.Stop).ConfigureAwait(false) is { } reply)
-        {
-            problem = reply.Problem;
-        }
-        else
-        {
-            using var service = home.ReadSettings();
-            Save(service, () => problem = alone(service));
-        }
-
+        using var service = home.ReadSettings(toChange: true);
+        string? problem = await AppTalk.AskAsync(home.Data, message, run.Stop).ConfigureAwait(false) is { } reply ? reply.Problem : alone(service) ?? service.SaveNow();
         if (problem is not null)
             throw new IOException(problem);
         run.Note("Done.");

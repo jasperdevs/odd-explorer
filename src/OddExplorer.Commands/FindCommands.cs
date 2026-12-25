@@ -15,7 +15,7 @@ internal sealed class NothingFound(string message = "Nothing found.") : Exceptio
 /// <summary>What asks and changes nothing: search, list, sizes, duplicates, and what is in a file.</summary>
 internal sealed class FindCommands(Home home, FileCommands files)
 {
-    private static readonly Option Print0 = new("--print0", "a zero byte behind each path instead of a new line, for xargs -0"),
+    private static readonly Option Print0 = new("--print0", "a zero byte behind each path instead of a new line, for --files-from and xargs -0"),
         Details = new("--details", "also the size and the date"), Limit = new("--limit NUMBER", "at most this many"), Reverse = new("--reverse", "the other way round"),
         In = new("--in FOLDER", "only in this folder, with everything below");
 
@@ -34,14 +34,14 @@ internal sealed class FindCommands(Home home, FileCommands files)
         Examples =
         [
             "search budget 2026", "search report ext:pdf date:month -draft", "search --kind picture --larger 10MB --sort size --details", "search \"annual meeting\" --inside --excerpts",
-            "search *.log --in Projects --print0 | xargs -0 grep ERROR", "search holiday --json",
+            "search *.log --in Projects --print0 | xargs -0 grep ERROR", "search *.tmp --in Projects --print0 | oddexplorer delete --files-from -", "search holiday --json",
         ],
     };
 
     public Command List => new("list [FOLDER...]", "Lists what is in a folder.", ListAsync)
     {
         Options = [new("--sort name|modified|size|kind|created", "in which order. Settings says what is usual"), Reverse, new("--hidden", "also what is kept out of sight"), new("--sizes", "also how much is in each folder"), Details, Print0, Option.Json, Option.Quiet],
-        Examples = ["list", "list Pictures --sort modified --details", "list Projects --sizes --sort size"],
+        Examples = ["list", "list Pictures --sort modified --details", "list Projects --sizes --sort size", "list Scans --print0 | oddexplorer copy --files-from - -o Backup"],
     };
 
     public Command Recent => new("recent", "Lists the files that were opened from OddExplorer last.", RecentAsync)
@@ -594,7 +594,7 @@ internal sealed class FindCommands(Home home, FileCommands files)
         string? only = run.Value("--kind");
         var all = new List<PlaceRow>();
         if (only is null or "favorite")
-            all.AddRange(SettingCommands.Favorites(home).Select(folder => new PlaceRow(Path.GetFileName(folder) is { Length: > 0 } name ? name : folder, folder, "favorite")));
+            all.AddRange(SettingCommands.Favorites(home.ReadSettings().Settings).Select(folder => new PlaceRow(Path.GetFileName(folder) is { Length: > 0 } name ? name : folder, folder, "favorite")));
         if (only is null or "drive")
             all.AddRange(Files.Places.Drives().Select(drive => new PlaceRow(drive.Name.Length > 0 ? drive.Name : drive.Path, drive.Path, "drive", drive.Total < 0 ? null : drive.Total, drive.Free < 0 ? null : drive.Free, drive.Format is { Length: > 0 } format ? format : null, drive.CanEject)));
         if (only is null or "cloud")

@@ -41,8 +41,9 @@ public static partial class Places
     {
         problem = null;
         if (!drive.CanEject) return false;
-        FolderWatcher.LetGo(drive.Path);
-        bool done = OperatingSystem.IsWindows() ? WindowsEject(drive, out problem) : OperatingSystem.IsMacOS() ? MacEject(drive, out problem) : LinuxEject(drive, out problem);
+        string? why = null;
+        bool done = FolderWatcher.LetGoFor(drive.Path, () => OperatingSystem.IsWindows() ? WindowsEject(drive, out why) : OperatingSystem.IsMacOS() ? MacEject(drive, out why) : LinuxEject(drive, out why));
+        problem = why;
         if (done) Tell();
         return done;
     }

@@ -52,7 +52,8 @@ still be able to delete. What is missing then is Undo after a crash, not a file.
 
 Every action has an opposite, and doing that is again an action, which makes Redo. Before anything is touched, all is looked at; if a part
 is not as it was left, nothing happens and the reason is told. Only deletions are taken back one by one: if some of it is not in the trash any
-more, the rest still comes back. Changed files are never put away by Undo.
+more, the rest still comes back. Changed files are never put away by Undo. What somebody says no to, or whose name is taken, stays in the
+step; only what can never work again (gone, changed, trash emptied) is dropped, so that older steps can be reached.
 
 **Put back** (`Restore`) is a step of its own. The deletion that the thing came from learns of it (`Did.Back`): it does not look for it
 any more, and when the putting back is undone it knows the new place in the trash. A deletion with nothing left to do disappears.
@@ -76,6 +77,13 @@ The window and the commands may run at once. The files in the journal folder are
   (`Recover`), then the claims (`FreeClaims`). New steps are written before old files go: cut in between there is one too many, and the token tells.
 - The system closes the files of a killed app a moment later. Who starts just then looks again for up to 0.25 s, only when another app is at work.
 - The newest is taken back first, whoever has it: an older step waits until all newer claimed ones are done (`WaitForNewer`).
+
+## A stick that somebody has prepared
+
+The trash of another drive is used only when it is a real folder of this person, with real folders in it: a link could lead to the documents, and
+emptying the trash would empty those. What a note there says must lie on that drive, also after following links, or `From` is null
+(`PlaceUnknown`): "Put back" must not bring a file to where the computer starts it. On drives where everything belongs to somebody else
+there is no trash then, and deleting asks.
 
 ## Not certain, or not done
 

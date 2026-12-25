@@ -99,6 +99,19 @@ public class FolderTests
         Assert.Equal(FolderProblem.Gone, Folder.Check(temp["broken"]));
     }
 
+    /// <summary>These letters are a pattern for Windows, which then answers with another file.</summary>
+    [Fact]
+    public void A_name_is_never_a_pattern()
+    {
+        using var temp = new Temp();
+        temp.File("Mueller.txt", "x"); temp.File("a"); temp.Folder("folder");
+        foreach (string name in new[] { "M??ller.txt", "*", "Muell*", "Mueller.*", "Mueller.tx?", "Mueller<txt", "<", "Mueller\"txt", ">", "fold?r", "*.*", "folder/*" }) Assert.Null(Folder.Get(temp[name]));
+        Assert.Equal("Mueller.txt", Folder.Get(temp["Mueller.txt"])!.Value.Name);
+        if (OperatingSystem.IsWindows()) return;
+        temp.File("M??ller.txt", "it may be a real name here");
+        Assert.Equal("M??ller.txt", Folder.Get(temp["M??ller.txt"])!.Value.Name);
+    }
+
     [Fact]
     public void Linux_names_that_are_no_text_can_be_reached()
     {
@@ -176,6 +189,32 @@ public class WatcherTests
         }
         public void Clear() { lock (All) All.Clear(); }
         public void Dispose() => _watcher?.Dispose();
+    }
+
+    /// <summary>"Eject", and something else still uses the drive: it stays, and so must everybody who watches folders on it.</summary>
+    [Fact]
+    public void Goes_on_watching_when_the_drive_stays()
+    {
+        using var temp = new Temp();
+        temp.Folder("drive/in"); temp.Folder("else");
+        using var inside = new Listener(temp["drive/in"]).Start();
+        using var outside = new Listener(temp["else"]).Start();
+        Assert.False(FolderWatcher.LetGoFor(temp["drive"], () => { temp.File("drive/in/meanwhile"); Thread.Sleep(300); return false; }));
+        inside.Until(all => all.Any(c => c.ReadAgain));
+        inside.Clear();
+        temp.File("drive/in/later");
+        inside.Until(all => all.Any(c => c.AddedOrChanged.Any(e => e.Name == "later")));
+        lock (outside.All) Assert.Empty(outside.All);
+        inside.Clear();
+        // Also when ejecting ends in an error.
+        Assert.Throws<IOException>(() => FolderWatcher.LetGoFor(temp["drive"], () => throw new IOException()));
+        inside.Until(all => all.Any(c => c.ReadAgain));
+        // One that is out is let go of for good.
+        inside.Clear();
+        Assert.True(FolderWatcher.LetGoFor(temp["drive"], () => true));
+        temp.File("drive/in/last");
+        Thread.Sleep(400);
+        lock (inside.All) Assert.Empty(inside.All);
     }
 
     [Fact]

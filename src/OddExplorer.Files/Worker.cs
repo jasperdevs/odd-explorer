@@ -14,8 +14,12 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
     public List<Done> Actions { get; } = [];
     /// <summary>For Undo: the actions of the step that were taken back.</summary>
     public HashSet<int> Undone { get; } = [];
+    /// <summary>Those of them of which nothing was there any more.</summary>
+    public HashSet<int> Lost { get; } = [];
     /// <summary>For Undo: the step can never be taken back, so it should not stand in the way of older ones.</summary>
     public bool StepIsDead { get; private set; }
+    /// <summary>For Undo: somebody said no to a part of it. That can still be taken back later.</summary>
+    private bool _refused;
     public Dictionary<string, bool> Folders { get; } = [];
     /// <summary>Something was deleted for good, or that had begun.</summary>
     public bool HasFinal { get; private set; }
@@ -597,7 +601,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         {
             job.Check();
             var done = step.Actions[i];
-            if (lost.Contains(i)) { Undone.Add(i); journal.Undid(i); continue; }   // said above, once
+            if (lost.Contains(i)) { Lost.Add(i); Undone.Add(i); journal.Undid(i); continue; }   // said above, once
             job.CurrentPath = done.Path;
             int problems = job.Problems.Count;
             try
@@ -606,8 +610,8 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
                 {
                     case Did.Made: TrashMade(done); break;
                     case Did.Restored: TrashMade(done with { Path = done.Other! }); break;
-                    case Did.Trashed: Restore(done); break;
-                    case Did.Moved: MoveBack(done); break;
+                    case Did.Trashed: if (Restore(done)) break; _refused = true; continue;
+                    case Did.Moved: if (MoveBack(done)) break; _refused = true; continue;
                     case Did.Emptied: if (_disk.MakeFolder(done.Path)) Record(new Done(Did.Refilled, done.Path)); break;
                     case Did.Refilled: if (_disk.Look(done.Path) != null) RemoveEmptied(done.Path); break;
                     case Did.Renamed:
@@ -630,7 +634,8 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             job.Progress(1, 0);
         }
         // Trying again would only say the same, for ever, and older steps could not be reached.
-        StepIsDead = Undone.Count == 0 && job.Problems.All(p => p.Kind is ProblemKind.Gone or ProblemKind.NotInTrash or ProblemKind.Changed or ProblemKind.CannotTrash or ProblemKind.Exists);
+        // Not when a name is taken, or somebody said no: that can be put right, and what was not taken back must not be forgotten.
+        StepIsDead = Undone.Count == 0 && !_refused && job.Problems.All(p => p.Kind is ProblemKind.Gone or ProblemKind.NotInTrash or ProblemKind.Changed or ProblemKind.CannotTrash);
     }
 
     /// <summary>null: it is exactly as it was made.</summary>
@@ -646,33 +651,36 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         }
         var entry = _disk.Need(done.Path).Entry;
         var reply = job.Ask(new Question(QuestionKind.CannotTrash, entry, done.Path, null, null, null, 0));
-        if (reply.Choice != Choice.Continue) throw new DiskException(ProblemKind.CannotTrash, 0, done.Path);
+        if (reply.Choice != Choice.Continue) { _refused = true; throw new DiskException(ProblemKind.CannotTrash, 0, done.Path); }
         if (MadeTrouble(done) is { } later) throw new DiskException(later, 0, done.Path);
         DeleteTree(done.Path, entry, new Item(done.Path));
     }
 
-    private void Restore(Done done)
+    /// <summary>false: somebody wants it to stay where it is.</summary>
+    private bool Restore(Done done)
     {
         var info = _disk.Need(done.Other!);
         var entry = info.Entry with { Name = Paths.Name(done.Path) };
         string? to = FreePlace(done.Other!, entry, done.Path);
-        if (to == null) return;
+        if (to == null) return false;
         NeedFolder(Paths.Parent(to));
         TakeOut(done.Other!, done.Path, info, to);
+        return true;
     }
 
-    private void MoveBack(Done done)
+    private bool MoveBack(Done done)
     {
         var info = _disk.Need(done.Other!);
         string? to = done.Path;
         // The same file under the old name already: only its capitals changed.
         if (_disk.Look(to) is { } there && !there.IsSameFile(info)) to = FreePlace(done.Other!, info.Entry, done.Path);
-        if (to == null) return;
+        if (to == null) return false;
         NeedFolder(Paths.Parent(to));
         journal.AboutToMove(done.Other!, to, false);
         if (_disk.Rename(done.Other!, to) != Renaming.Done) throw new DiskException(ProblemKind.Exists, 0, to);
         Record(new Done(Did.Moved, done.Other!, to));
         job.AddResult(to);
+        return true;
     }
 
     /// <summary>Where something may go back to, after a question when its place is taken. null: it stays where it is.</summary>
@@ -680,7 +688,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
     {
         while (_disk.Look(to) is { } there)
         {
-            var reply = job.Ask(new Question(QuestionKind.Exists, entry, from, there.Entry, to, Same(from, entry, to, there.Entry), 0));
+            var reply = job.Ask(new Question(QuestionKind.Exists, entry, from, there.Entry, to, Same(from, entry, to, there.Entry), 0) { IsOurs = IsOurs(to), KindsDiffer = KindsDiffer(entry, there.Entry) });
             if (reply.Choice == Choice.Replace)
             {
                 if (!_trash.Works(to)) throw new DiskException(ProblemKind.CannotTrash, 0, to);
@@ -700,7 +708,6 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
     {
         var items = new List<Item>();
         for (int n = last; n >= first; n--) items.Add(new Item(step.Actions[n].Other!, Paths.Parent(step.Actions[n].Path)!, Paths.Name(step.Actions[n].Path)));
-        int problems = job.Problems.Count;
         foreach (var item in items) NeedFolder(item.ToFolder);
         try { CopyOrMove(items, true); }
         catch (OperationCanceledException)
@@ -711,6 +718,6 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             throw;
         }
         for (int n = first; n <= last; n++)
-            if (job.Problems.Count == problems || IsGone(step.Actions[n].Other!)) { Undone.Add(n); journal.Undid(n); }
+            if (IsGone(step.Actions[n].Other!)) { Undone.Add(n); journal.Undid(n); } else _refused = true;   // left out, or something of it
     }
 }

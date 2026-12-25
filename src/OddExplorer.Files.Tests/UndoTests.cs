@@ -410,7 +410,9 @@ public class UndoTests
         // An empty trash means that a deletion cannot be taken back, and it says so.
         bench.Fine(bench.Jobs.Delete([a]));
         bench.Trash.Empty();
-        Assert.Equal(ProblemKind.NotInTrash, Assert.Single(bench.Run(bench.Jobs.Undo()!).Problems).Kind);
+        var gone = bench.Run(bench.Jobs.Undo()!);
+        Assert.Equal(ProblemKind.NotInTrash, Assert.Single(gone.Problems).Kind);
+        Assert.Null(gone.TakenBack);
     }
 
     [Fact]
@@ -424,5 +426,81 @@ public class UndoTests
         var job = bench.Run(bench.Jobs.Undo()!, _ => Choice.Continue);
         Assert.Contains(job.Problems, p => p.Kind == ProblemKind.CannotTrash && p.IsNote);
         Assert.False(bench.Temp.Has("drive/b"));
+    }
+
+    /// <summary>"No" to a part of an Undo, or a name that is taken: what was not taken back can still be, later and after a restart.</summary>
+    [Theory, InlineData("delete"), InlineData("move"), InlineData("other drive"), InlineData("other drive, folder"), InlineData("rename"), InlineData("copy without trash")]
+    public void What_an_undo_left_out_can_still_be_undone(string what)
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        string drive = bench.Drive("drive");
+        temp.File("d/a", "old a"); temp.File("d/b", "old b"); temp.Folder("to");
+        string[] both = [temp["d/a"], temp["d/b"]];
+        bench.Fine(what switch
+        {
+            "delete" => bench.Jobs.Delete(both),
+            "move" => bench.Jobs.Move(both, temp["to"]),
+            "other drive" => bench.Jobs.Move(both, drive),
+            "other drive, folder" => bench.Jobs.Move([temp["d"]], drive),
+            "rename" => bench.Jobs.RenameMany([(both[0], "x"), (both[1], "y")]),
+            _ => bench.Jobs.Copy(both, drive),
+        });
+        string clash = "";
+        if (what != "copy without trash") temp.File(clash = "d/a", "new a");
+        Choice No(Question q) => q.Kind == QuestionKind.FolderExists ? Choice.Merge : Choice.Skip;
+
+        // Nobody can answer a question: nothing of "a" may be touched, and it is not forgotten.
+        for (int i = 0; i < 3; i++)
+        {
+            var step = bench.Jobs.NextUndo;
+            var job = bench.Run(bench.Jobs.Undo()!, No);
+            // The first time "b" came back, after that nothing did.
+            Assert.Equal(i == 0 && clash != "" ? step : null, job.TakenBack);
+            if (clash != "") Assert.Equal(("new a", "old b"), (temp.Text("d/a"), temp.Text("d/b"))); else Assert.Equal(["a", "b"], temp.Names("drive"));
+            if (i == 1) bench.Restart();
+            Assert.NotNull(bench.Jobs.NextUndo);
+        }
+        if (clash != "") File.Delete(temp[clash]);
+        var offered = bench.Jobs.NextUndo;
+        var last = bench.Fine(bench.Jobs.Undo(), q => { Assert.Equal(QuestionKind.CannotTrash, q.Kind); return Choice.Continue; });
+        Assert.Equal(offered, last.TakenBack);
+        Assert.Equal(("old a", "old b"), (temp.Text("d/a"), temp.Text("d/b")));
+        Assert.Empty(temp.Names("drive"));
+        Assert.Null(bench.Jobs.NextUndo);
+        Assert.Empty(bench.Trash.List());
+        temp.NoLeftovers();
+    }
+
+    /// <summary>Who answers without a person has to know when "replace" would cost something else than the old file.</summary>
+    [Fact]
+    public void A_question_says_whether_the_name_is_ours_and_whether_the_kinds_differ()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        Question Ask(Job job) { Question? asked = null; bench.Run(job, q => { asked = q; return Choice.Skip; }); Assert.NotNull(asked); return asked; }
+        void Is(Question q, QuestionKind kind, bool ours, bool differ) => Assert.Equal((kind, ours, differ), (q.Kind, q.IsOurs, q.KindsDiffer));
+        temp.File("one/a", "1"); temp.File("two/a", "2"); temp.File("three/f/x", "3"); temp.File("four/f/x", "4"); temp.File("five/f", "a file");
+        temp.File("to/a", "old"); temp.File("to/f/x", "old"); temp.Folder("empty"); temp.Folder("empty2");
+        Is(Ask(bench.Jobs.Copy([temp["one/a"]], temp["to"])), QuestionKind.Exists, false, false);
+        Is(Ask(bench.Jobs.Copy([temp["three/f"]], temp["to"])), QuestionKind.FolderExists, false, false);
+        Is(Ask(bench.Jobs.Copy([temp["one/a"], temp["two/a"]], temp["empty"])), QuestionKind.Exists, true, false);
+        Is(Ask(bench.Jobs.Copy([temp["three/f"], temp["four/f"]], temp["empty"])), QuestionKind.FolderExists, true, false);
+        Is(Ask(bench.Jobs.Copy([temp["five/f"]], temp["to"])), QuestionKind.Exists, false, true);
+        Is(Ask(bench.Jobs.Copy([temp["three/f"], temp["five/f"]], temp["empty2"])), QuestionKind.Exists, true, true);
+        temp.File("to2/f", "a file");
+        Is(Ask(bench.Jobs.Move([temp["three/f"]], temp["to2"])), QuestionKind.Exists, false, true);
+        temp.Folder("to3");
+        if (Links.Folder(temp["to3/f"], temp["to"]))
+        {
+            Is(Ask(bench.Jobs.Copy([temp["three/f"]], temp["to3"])), QuestionKind.Exists, false, true);
+            Is(Ask(bench.Jobs.Copy([temp["five/f"]], temp["to3"])), QuestionKind.Exists, false, true);
+            Is(Ask(bench.Jobs.Copy([temp["to3/f"]], temp["to"])), QuestionKind.Exists, false, true);
+            Is(Ask(bench.Jobs.Copy([temp["to3/f"]], temp["to2"])), QuestionKind.Exists, false, true);
+        }
+        // In Undo, and in both directions.
+        bench.Fine(bench.Jobs.Delete([temp["one/a"]]));
+        temp.Folder("one/a");
+        Is(Ask(bench.Jobs.Undo()!), QuestionKind.Exists, false, true);
     }
 }

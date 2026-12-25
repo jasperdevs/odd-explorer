@@ -84,7 +84,8 @@ public abstract class StepTests
         string story = "";
         for (int i = 0; bench.Jobs.NextUndo is { } next; i++)
         {
-            var job = bench.Run(bench.Jobs.Undo()!, _ => Choice.Continue);
+            // A "no" would leave it for the next time, for ever.
+            var job = bench.Run(bench.Jobs.Undo()!, q => q.Kind == QuestionKind.Exists ? Choice.KeepBoth : Choice.Continue);
             story += $"\n  {next.Kind} {next.FirstName}: {job.State} {string.Join("; ", job.Problems.Select(p => p.Kind + " " + Path.GetFileName(p.Path)))}";
             Assert.True(i < 6, $"{where}: Undo never ends with {next}: {string.Join("; ", job.Problems)} {Show(bench.Tree())}");
         }

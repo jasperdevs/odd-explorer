@@ -77,7 +77,7 @@ internal static unsafe partial class Libc
 /// <summary>What stat says, the same for both systems.</summary>
 internal struct UnixStat
 {
-    public uint Mode, Links, Flags;
+    public uint Mode, Links, Flags, Owner;
     public ulong Device, Id;
     public long Size, Blocks;
     public long Accessed, AccessedNs, Modified, ModifiedNs, Changed, ChangedNs, Born, BornNs;
@@ -146,7 +146,7 @@ internal abstract unsafe class UnixDisk : Disk
     }
 
     internal Info ToInfo(string path, in UnixStat stat, byte* raw) =>
-        new(Make(Paths.Name(path), stat, raw), stat.Mode, stat.Device, stat.Id, UnixStat.Ticks(stat.Changed, stat.ChangedNs), stat.Links);
+        new(Make(Paths.Name(path), stat, raw), stat.Mode, stat.Device, stat.Id, UnixStat.Ticks(stat.Changed, stat.ChangedNs), stat.Links, stat.Owner);
 
     public override void List(string folder, Action<Entry> each, CancellationToken ct = default)
     {

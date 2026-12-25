@@ -13,10 +13,15 @@ internal sealed class FreedesktopTrash : ITrash
     private readonly Disk _disk;
     private readonly string _home;
     private readonly bool _onlyHome;
+    private readonly IReadOnlyList<string>? _tops;
+    private readonly uint? _user;
+    private uint User => _user ?? Libc.getuid();
 
     public FreedesktopTrash() : this(Disk.Real, HomeFolder(), false) { }
     /// <param name="onlyHome">For tests: no trash on other drives.</param>
-    public FreedesktopTrash(Disk disk, string home, bool onlyHome) { _disk = disk; _home = home; _onlyHome = onlyHome; }
+    /// <param name="tops">For tests: the other drives, in place of the mounted ones.</param>
+    /// <param name="user">For tests: who we are.</param>
+    public FreedesktopTrash(Disk disk, string home, bool onlyHome, IReadOnlyList<string>? tops = null, uint? user = null) { _disk = disk; _home = home; _onlyHome = onlyHome; _tops = tops; _user = user; }
 
     public static string HomeFolder() =>
         (Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } data && data[0] == '/' ? data : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + "/.local/share") + "/Trash";
@@ -33,18 +38,26 @@ internal sealed class FreedesktopTrash : ITrash
         if (_onlyHome) return null;
         string top = _disk.Facts(Paths.Parent(path)!).Root;
         if (path == top) return null;
-        uint user = Libc.getuid();
-        // The shared one only when the administrator made it as the specification wants: a real folder with the sticky bit.
-        if (_disk.Look(top + "/.Trash") is { Entry.IsRealFolder: true } shared && (shared.Mode & 0x200) != 0)
+        if (SharedIn(top) is { } shared)
         {
-            string mine = $"{top.TrimEnd('/')}/.Trash/{user}";
-            if (_disk.Look(mine) is { Entry.IsRealFolder: true } || make && TryMake(mine)) return (mine, top);
+            string mine = Paths.Join(shared, User.ToString(CultureInfo.InvariantCulture));
+            if (IsOurs(mine) || make && _disk.Look(mine) == null && TryMake(mine)) return (mine, top);
         }
-        string own = $"{top.TrimEnd('/')}/.Trash-{user}";
-        if (_disk.Look(own) is { } there) return there.Entry.IsRealFolder ? (own, top) : null;
+        string own = Paths.Join(top, $".Trash-{User}");
+        if (_disk.Look(own) != null) return IsOurs(own) ? (own, top) : null;
         if (make) return TryMake(own) ? (own, top) : null;
         return CanMakeIn(top) ? (own, top) : null;
     }
+
+    /// <summary>The shared one only when the administrator made it as the specification wants: a real folder with the sticky bit.</summary>
+    private string? SharedIn(string top) => Paths.Join(top, ".Trash") is var shared && _disk.Look(shared) is { Entry.IsRealFolder: true } info && (info.Mode & 0x200) != 0 ? shared : null;
+
+    /// <summary>
+    /// A real folder of this person, and so are the two in it. Anybody can prepare a stick: a link there could lead to the documents, and
+    /// emptying the trash would empty those.
+    /// </summary>
+    private bool IsOurs(string trash) => _disk.Look(trash) is { Entry.IsRealFolder: true } it && it.Owner == User
+        && _disk.Look(Paths.Join(trash, "files")) is null or { Entry.IsRealFolder: true } && _disk.Look(Paths.Join(trash, "info")) is null or { Entry.IsRealFolder: true };
 
     /// <summary>false: this drive does not let us have a trash. A trouble of the moment is thrown: it must not look as if there were none.</summary>
     private bool TryMake(string folder) { try { return MakePrivate(folder); } catch (DiskException e) when (e.Kind is ProblemKind.NoAccess or ProblemKind.NameNotAllowed or ProblemKind.Other) { return false; } }
@@ -75,7 +88,14 @@ internal sealed class FreedesktopTrash : ITrash
         string name = Paths.Name(path);
         while (name.Length > 1 && Encoding.UTF8.GetByteCount(name) > 230) name = name[..^(char.IsLowSurrogate(name[^1]) && name.Length > 2 ? 2 : 1)];
         var now = DateTime.Now;
-        string said = place.Top == null ? path : path[(place.Top.TrimEnd('/').Length + 1)..];
+        string said = path;
+        if (place.Top is { } top)
+        {
+            // Through a link on another drive the path does not begin with this one.
+            string real = IsBelow(path, top) ? path : Paths.Join(Real(Paths.Parent(path)!) ?? "/", Paths.Name(path));
+            if (!IsBelow(real, top)) return null;
+            said = real[(top.TrimEnd(Paths.Separator).Length + 1)..];
+        }
         byte[] text = Encoding.ASCII.GetBytes($"[Trash Info]\nPath={Encode(said)}\nDeletionDate={now:yyyy-MM-ddTHH:mm:ss}\n");
         for (int number = 1; ; number++)
         {
@@ -117,15 +137,53 @@ internal sealed class FreedesktopTrash : ITrash
     private IEnumerable<(string Trash, string? Top)> All()
     {
         yield return (_home, null);
-        if (_onlyHome || !OperatingSystem.IsLinux()) yield break;
-        uint user = Libc.getuid();
-        foreach (var mount in LinuxMounts.All())
+        if (_onlyHome || !OperatingSystem.IsLinux() && _tops == null) yield break;
+        foreach (string top in _tops ?? [.. LinuxMounts.All().Where(m => !LinuxMounts.IsNetwork(m.Type) && Places.IsShown(m.Path, m.Type)).Select(m => m.Path)])
         {
-            if (LinuxMounts.IsNetwork(mount.Type) || !Places.IsShown(mount.Path, mount.Type)) continue;
-            string top = mount.Path.TrimEnd('/');
-            foreach (string trash in new[] { $"{top}/.Trash/{user}", $"{top}/.Trash-{user}" })
-                if (Directory.Exists(trash)) yield return (trash, mount.Path);
+            var found = new List<string>();
+            try
+            {
+                if (SharedIn(top) is { } shared) found.Add(Paths.Join(shared, User.ToString(CultureInfo.InvariantCulture)));
+                found.Add(Paths.Join(top, $".Trash-{User}"));
+                found.RemoveAll(trash => !IsOurs(trash));
+            }
+            catch (DiskException) { continue; }   // it does not answer
+            foreach (string trash in found) yield return (trash, top);
         }
+    }
+
+    private static bool IsBelow(string path, string top) => path.StartsWith(top.TrimEnd(Paths.Separator) + Paths.Separator, StringComparison.Ordinal);
+
+    /// <summary>Where this really is, with all links followed. What is not there yet stays as it is. null: links without end.</summary>
+    private string? Real(string path)
+    {
+        path = Paths.Full(path);
+        for (int links = 0; links < 40; links++)
+        {
+            string? link = null;
+            for (string? at = path; at != null; at = Paths.Parent(at)) if (_disk.Look(at) is { Entry.IsLink: true }) link = at;   // the first one on the way
+            if (link == null) return path;
+            if (_disk.LinkText(link) is not { } text) return null;
+            string rest = path[link.Length..].TrimStart(Paths.Separator);
+            text = Paths.RootLength(text) > 0 ? text : Paths.Join(Paths.Parent(link)!, text);
+            path = Paths.Full(rest == "" ? text : Paths.Join(text, rest));
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The old place that a note on another drive tells. null: it leads out of that drive, which no honest note does. Anybody can prepare
+    /// a stick, and "Put back" would bring a file of theirs to where this computer starts it.
+    /// </summary>
+    private string? PlaceOn(string top, string said)
+    {
+        if (said == "" || said[0] == '/' || said.Contains('\0') || Paths.RootLength(said) > 0) return null;
+        try
+        {
+            string from = Paths.Full(Paths.Join(top, said.Replace('/', Paths.Separator)));
+            return IsBelow(from, top) && Real(Paths.Parent(from)!) is { } folder && Real(top) is { } drive && (folder == drive || IsBelow(folder, drive)) ? from : null;
+        }
+        catch (Exception e) when (e is DiskException or ArgumentException) { return null; }
     }
 
     public IReadOnlyList<TrashedItem> List()
@@ -169,7 +227,7 @@ internal sealed class FreedesktopTrash : ITrash
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         // The specification forbids "..": such a note, on somebody's stick, would lead out of the drive that it is on.
         if (from != null && from.Split('/').Contains("..")) from = null;
-        if (from != null && top != null && !from.StartsWith('/')) from = top.TrimEnd('/') + "/" + from;
+        if (from != null && top != null) from = PlaceOn(top, from);
         return (from, deleted);
     }
 

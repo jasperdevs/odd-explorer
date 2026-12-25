@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Starts the packaged OddExplorer as somebody new would, uses it, and takes pictures of what it shows. For Actions, on a
-# machine without anybody's files.
+# Starts the packaged OddExplorer as somebody new would, uses it, and takes pictures of what it shows. Then it is updated,
+# and on Linux removed with the button in Settings. For Actions, on a machine without anybody's files.
 #
-#   scripts/try.sh <program> <folder for the pictures>
+#   scripts/try.sh <program> <folder for the pictures> <full.nupkg>
 set -euo pipefail
 
 program=$(realpath "$1")
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$2"
 out=$(realpath "$2")
+update=$(realpath "$3")
 if [ "$(uname)" = Darwin ]; then
     settings="$HOME/Library/Application Support/OddExplorer"
     look() { sleep "$2"; screencapture -x "$out/$1.png"; }
@@ -104,3 +105,58 @@ new_terminal settings terminal off
 cp -R "$settings/logs" "$out/logs" 2>/dev/null || true
 grep -h ERROR "$settings"/logs/* 2>/dev/null && fail "There are errors in the log." || true
 echo "It started, searched, showed its settings and quit."
+
+# The updater puts the package in the place of the program, as after "Update" in Settings.
+if [ "$(uname)" = Darwin ]; then
+    updater=$(dirname "$program")/UpdateMac
+    whole=${program%/Contents/MacOS/*}
+    number() { stat -f %i "$whole"; }
+else
+    run --background
+    sleep 4
+    updater=$(dirname "$(readlink "/proc/$(pgrep -x OddExplorer | head -1)/exe")")/UpdateNix
+    quit
+    whole=$program
+    number() { stat -c %i "$whole"; }
+fi
+before=$(number)
+"$updater" --silent apply --norestart --package "$update" || fail "The update did not work."
+[ "$(number)" != "$before" ] || fail "The update left the old program there."
+[ "$(uname)" != Darwin ] || codesign --verify --deep --strict "$whole"
+run --background
+sleep 6
+alive "after an update"
+new_terminal settings terminal on
+new_terminal search invoice > "$out/found.txt"
+grep -q 'Invoice 2026-03 Lindner.txt' "$out/found.txt" || fail "The command did not find a file after an update."
+echo "It was updated."
+if [ "$(uname)" = Darwin ]; then
+    quit
+    exit 0
+fi
+
+# With the keyboard: the setting is looked for, its button pressed, and the question answered.
+run settings
+sleep 4
+window=$(xdotool search --onlyvisible --name Settings | tail -1)
+[ -n "$window" ] || fail "The window with the settings is not there."
+xdotool windowactivate --sync "$window" mousemove --window "$window" 110 78 click 1
+sleep 1
+xdotool type --delay 80 uninstall
+look 5-looked-for 1
+xdotool key Return
+look 6-found 2
+xdotool key space
+look 7-asked 2
+xdotool key Return
+for _ in $(seq 1 40); do pgrep -x OddExplorer > /dev/null || break; sleep 0.5; done
+look 8-removed 1
+pgrep -x OddExplorer > /dev/null && fail "OddExplorer still runs after it was removed."
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+for left in "$program" "$command" "$settings" "$data/OddExplorer" "$data/applications/com.jasperdevs.oddexplorer.desktop" \
+    "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/com.jasperdevs.oddexplorer.desktop"; do
+    [ ! -e "$left" ] && [ ! -L "$left" ] || fail "Removing it left this behind: $left"
+done
+[ -e "$data/Trash/files/$(basename "$program")" ] || fail "The program is not in the Trash."
+[ -e "$HOME/Files/Documents/A brandnew note.txt" ] || fail "Removing it took files along."
+echo "It was removed."

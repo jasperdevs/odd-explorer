@@ -125,4 +125,58 @@ public sealed class SettingsTests : IDisposable
         Assert.True(service.Settings.HasSetUp);
         letGo.Wait(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task Whoever_changes_the_settings_waits_for_its_turn()
+    {
+        string path = Path.Combine(_folder, "turns.json");
+        using var window = new SettingsService(path);
+        window.Settings.HasSetUp = true;
+        Task saved;
+        using (var command = new SettingsService(path))
+        {
+            command.TakeTurn();
+            command.Load();
+            window.Save();
+            saved = Task.Run(window.Flush, TestContext.Current.CancellationToken);
+            await Task.Delay(300, TestContext.Current.CancellationToken);
+            Assert.False(File.Exists(path));
+            command.Settings.StayOpen = true;
+            Assert.Null(command.SaveNow()); // it has the turn already and doesn't wait for itself
+            Assert.True(SettingsService.LoadStatic(path)!.StayOpen);
+        }
+
+        await saved;
+        Assert.True(SettingsService.LoadStatic(path)!.HasSetUp);
+    }
+
+    /// <summary>The one that comes second has nothing left to write, and must still let go.</summary>
+    [Fact]
+    public async Task Two_that_write_at_the_same_time_let_go_of_the_turn()
+    {
+        string path = Path.Combine(_folder, "both.json");
+        using var service = new SettingsService(path);
+        for (int i = 0; i < 40; i++)
+        {
+            service.Save();
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(service.Flush, TestContext.Current.CancellationToken)));
+            using var free = new FileStream(path + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        }
+    }
+
+    [Fact]
+    public void A_command_hears_that_the_settings_could_not_be_saved()
+    {
+        string path = Path.Combine(_folder, "blocked.json");
+        Directory.CreateDirectory(path); // a folder has the name
+        using var service = new SettingsService(path);
+        string? told = null;
+        service.SaveFailed += message => told = message;
+        service.Reset();
+        Assert.Contains("could not be saved", service.SaveNow(othersWait: true));
+        Assert.NotNull(told);
+        Directory.Delete(path);
+        Assert.Null(service.SaveNow());
+        Assert.True(File.Exists(path));
+    }
 }

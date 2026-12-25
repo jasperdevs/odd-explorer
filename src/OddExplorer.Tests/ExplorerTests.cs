@@ -115,6 +115,7 @@ public class ExplorerTests
         window.Commands.Undo();
         Idle(files);
         Assert.Equal("an older one", File.ReadAllText(there));
+        AppThread.Until(() => window.Said.Length > 0 && !window.Said.Contains("Nothing", StringComparison.Ordinal), "It does not say what was undone: " + window.Said);
     });
 
     [Fact]

@@ -57,7 +57,7 @@ public sealed class FileJobs : IAsyncDisposable
     private readonly Shelf _shelf;
     /// <summary>Held by whoever compares the lists with the folder or changes both. Never waited for with _gate in hand.</summary>
     private readonly object _files = new();
-    private volatile bool _saving;
+    private volatile bool _saving, _onlyLooks;
     // What the folder says, only the heads; and complete ones that could not be saved. The last one is the next.
     private List<StoredStep> _undo = [], _redo = [];
     private List<InterruptedJob> _interrupted = [];
@@ -372,7 +372,8 @@ public sealed class FileJobs : IAsyncDisposable
     {
         if (!Ready.IsCompleted) return;
         // When we are saving something ourselves, Changed comes right after.
-        while (!Monitor.TryEnter(_files, 5)) if (_saving) return;
+        // Only a look at the others is over in a moment.
+        for (int i = 0; !Monitor.TryEnter(_files, 5); i++) if (_saving && (!_onlyLooks || i > 20)) return;
         try { if (!_saving) Refresh(false, false); } finally { Monitor.Exit(_files); }
     }
 
@@ -385,7 +386,9 @@ public sealed class FileJobs : IAsyncDisposable
         if (_shelf.List() is not { } papers) return;
 
         // A step counts when the diary of its job is gone: until then the job may still be at it, or was cut off in that moment.
-        var unfinished = papers.Where(p => p.Kind == ".job" && p.Owner != _shelf.Session && !_setAside.Contains(p.Name)).Select(p => p.Token).ToHashSet();
+        // (A scanner can keep a finished diary from going away for a moment. Its last line says that all is saved.)
+        var unfinished = papers.Where(p => p.Kind == ".job" && p.Owner != _shelf.Session && !_setAside.Contains(p.Name)
+            && !(papers.Any(s => s.Kind == ".step" && s.Token == p.Token) && Journal.HasEnded(p.File))).Select(p => p.Token).ToHashSet();
         List<StoredStep> oldUndo, oldRedo; List<InterruptedJob> oldCut;
         lock (_gate) { oldUndo = _undo; oldRedo = _redo; oldCut = _interrupted; }
         var steps = oldUndo.Concat(oldRedo).ToDictionary(s => s.Name);
@@ -459,7 +462,15 @@ public sealed class FileJobs : IAsyncDisposable
         }
     }
 
-    private bool SomebodyDied() => Changing(() => _hasOthers && _shelf.List() is { } papers && papers.Any(p => IsOthers(p) && !(p.Kind == ".job" ? IsRunning(p) : _shelf.IsAlive(p.Owner!))));
+    private bool SomebodyDied()
+    {
+        lock (_files)
+        {
+            _onlyLooks = true;
+            try { return Changing(() => _hasOthers && _shelf.List() is { } papers && papers.Any(p => IsOthers(p) && !(p.Kind == ".job" ? IsRunning(p) : _shelf.IsAlive(p.Owner!)))); }
+            finally { _onlyLooks = false; }
+        }
+    }
 
     /// <summary>A diary is held open by its job.</summary>
     private static bool IsRunning(Shelf.Paper paper)
@@ -666,6 +677,9 @@ public sealed class FileJobs : IAsyncDisposable
             if (worker != null)
             {
                 job.NotDone = worker.Rest;
+                // Of a folder on another drive some may be back while the rest was left out.
+                if (job.Step is { } taken && (worker.Undone.Any(i => !worker.Lost.Contains(i) && taken.Actions[i].What is not (Did.Back or Did.Final)) || worker.Actions.Any(a => a.What == Did.Carried)))
+                    job.TakenBack = new UndoStep(taken.Kind, taken.Count, taken.FirstName);
                 job.EmptyFolders = worker.Leftover;
                 foreach (var (path, isNew) in worker.Folders) job.Accepted[path] = isNew;
                 job.Arrived.UnionWith(Targets(worker.Actions));

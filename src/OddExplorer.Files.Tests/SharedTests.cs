@@ -49,6 +49,26 @@ public class SharedTests
         Assert.Equal("A", temp.Text("a"));
     }
 
+    /// <summary>A virus scanner looks at the diary of the other app just when that wants to delete it. What it says is over, so its step counts.</summary>
+    [Fact]
+    public void A_finished_diary_that_cannot_be_deleted_hides_nothing()
+    {
+        using var bench = new Bench();
+        using var other = new Other(bench);
+        var temp = bench.Temp;
+        temp.File("a", "A");
+        bench.Fine(other.Jobs.Rename(temp["a"], "b"));
+        string step = Assert.Single(Directory.GetFiles(temp["_journal"], "*.step")), token = Path.GetFileNameWithoutExtension(step).Split('-')[1];
+        string diary = temp[$"_journal/{Path.GetFileNameWithoutExtension(step).Split('-')[0]}-{token}-other.job"];
+        string text = Journal.Encode("H", "1", "Rename", "Rename", "0", "639000000000000000", "") + Journal.Encode("W", temp["a"], "", "b");
+        // Not over yet: the step waits.
+        File.WriteAllText(diary, text);
+        using (new FileStream(diary, FileMode.Open, FileAccess.Read, FileShare.Read)) Assert.Null(bench.Jobs.NextUndo);
+        File.WriteAllText(diary, text + Journal.Encode("E"));
+        using (new FileStream(diary, FileMode.Open, FileAccess.Read, FileShare.Read)) { Assert.NotNull(bench.Jobs.NextUndo); bench.Fine(bench.Jobs.Undo()); }
+        Assert.Equal("A", temp.Text("a"));
+    }
+
     [Fact]
     public void Undo_in_both_at_once_goes_from_the_last_to_the_first()
     {
@@ -113,10 +133,13 @@ public class SharedTests
         asks.Completion.Wait();
         bench.Fine(older);
         Assert.Equal("A", temp.Text("a"));
-        // Skip means that it stays where it is, and is done with. What was in the way was not touched.
+        // Skip means that it stays where it is, for now. What was in the way was not touched.
         Assert.Equal(("B", "in the way"), (temp.Text("to/a"), temp.Text("from/a")));
         bench.Fine(other.Jobs.Undo());
         Assert.False(temp.Has("new"));
+        File.Delete(temp["from/a"]);
+        bench.Fine(bench.Jobs.Undo());
+        Assert.Equal("B", temp.Text("from/a"));
         Assert.Null(bench.Jobs.NextUndo);
     }
 

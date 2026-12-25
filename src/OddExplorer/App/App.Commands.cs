@@ -39,6 +39,7 @@ public partial class App
         if (_isClosing)
             return "OddExplorer is just closing.";
         var words = message.Words;
+        string? problem;
         if (!_settings.Settings.HasSetUp && message.What is not ("quit" or "change" or "import" or "reset" or "forget-views"))
             return "OddExplorer is open and asks a few things first.";
         switch (message.What)
@@ -79,19 +80,20 @@ public partial class App
             case "change" when words is [var name, var value]:
                 if (SettingList.Find(name) is not { } setting || !setting.Set(_settings.Settings, value))
                     return $"{name} can't be \"{value}\".";
-                _settings.Save();
-                _settings.Flush();
+                problem = _settings.SaveNow(othersWait: true);
                 ApplyOtherSettings();
-                return null;
+                return problem;
             case "import" when words is [var file]:
                 if (!_settings.Import(file))
                     return "This file has no settings of OddExplorer. Nothing was changed.";
+                problem = _settings.SaveNow(othersWait: true);
                 ApplyOtherSettings();
-                return null;
+                return problem;
             case "reset":
                 _settings.Reset();
+                problem = _settings.SaveNow(othersWait: true);
                 ApplyOtherSettings();
-                return null;
+                return problem;
             case "quit":
                 if (words is not ["now"] && _shared.Jobs.All.Any(job => !job.IsFinished))
                     return "Files are still being copied, moved, or deleted. Add --yes to stop that. OddExplorer offers to go on with the rest next time.";

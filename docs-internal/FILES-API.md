@@ -73,6 +73,7 @@ class Job                                                        // every proper
     Guid Id; JobKind Kind; JobState State; bool IsFinished; string? ToFolder, FromFolder, CurrentPath
     long Items, ItemsDone, Bytes, BytesDone; double BytesPerSecond; TimeSpan? Left
     IReadOnlyList<string> Sources                                // full paths it was started with; New: what it was to make; Restore: the places in the trash; Undo, Redo: empty
+    UndoStep? TakenBack                                          // Undo, Redo, when ended: the step it worked on, if anything of it was really taken back; else null
     IReadOnlyList<Problem> Problems; IReadOnlyList<string> Results; Question? Question; Task Completion
     void Pause(); void Resume(); void Cancel(); void Skip(); Job Retry()
 enum JobKind { Copy, Move, Delete, DeleteForever, Rename, New, Link, Undo, Redo, Restore }
@@ -84,6 +85,8 @@ enum ProblemKind { Locked, NoAccess, NoSpace, TooLong, Gone, Exists, ReadError, 
 
 record Question(QuestionKind Kind, Entry Source, string SourcePath, Entry? Target, string? TargetPath, bool? SameContent, int MoreLikeThis)
     long Bytes                                                   // NoSpace: how much is missing; OnlineOnly: how much would be downloaded
+    bool IsOurs                                                  // Exists, FolderExists: this same job (or an earlier run of it) has brought what has the name
+    bool KindsDiffer                                             // one is a folder and the other a file, or one of them is a link to a folder
     void Answer(Choice choice, bool forAll = false, string? newName = null)
 enum QuestionKind { Exists         /* Replace, KeepBoth, Skip, ReplaceOlder */, FolderExists /* Merge, KeepBoth, Skip, Replace */,
                     DeleteForever  /* Continue, Cancel */, CannotTrash /* Continue: for good, Skip */, NoSpace /* Continue, Skip */, OnlineOnly /* Continue, Skip */ }
@@ -100,6 +103,9 @@ Changes to FILES-SPEC.md: `Job` has `IsFinished`; `FileJobs` has `ForgetFinished
 
 Undo or Redo while the opposite is still at work (here or in another app) gives a job that picks its step when its turn comes. When there is nothing
 then, it ends as `Done` and has done nothing.
+
+What an Undo leaves out (Skip, or a name that is taken) is not forgotten: that part of the step stays and is offered again, before older steps.
+So `NextUndo` can say the same after an Undo that ended as `Done`; `TakenBack` tells whether anything happened.
 
 Good to know: `CannotTrash` can also come while something is replaced, when the trash of that drive failed. An answer "for all" is never used for a
 file that the same job has just brought, so `Exists` can come once more after "replace all". Undo after the trash was emptied: `NotInTrash`, with the old path.

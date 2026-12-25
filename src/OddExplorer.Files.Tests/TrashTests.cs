@@ -148,4 +148,102 @@ public class TrashTests
         Assert.Null(Disk.Real.Look(last.Path));
         Assert.Equal(ProblemKind.Gone, Assert.Throws<DiskException>(() => trash.Put(temp["nothing"])).Kind);
     }
+
+    /// <summary>A stick that somebody has prepared. Its own trash is there, and what its notes say is not to be trusted.</summary>
+    [Fact]
+    public void A_note_on_another_drive_never_leads_out_of_it()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        string stick = bench.Drive("stick"), mine = "stick/.Trash-" + Me;
+        temp.File("home/autostart/there", "x"); temp.Folder("stick/in"); temp.Folder(mine + "/info");
+        void Note(string name, string path) { temp.File($"{mine}/files/{name}", "evil"); temp.File($"{mine}/info/{name}.trashinfo", $"[Trash Info]\nPath={path}\nDeletionDate=2024-01-02T03:04:05\n"); }
+        string outside = FreedesktopTrash.Encode(temp["home/autostart"].Replace(Paths.Separator, '/'));
+        Note("good", "in/good%20name"); Note("new", "gone/deep/new");
+        Note("absolute", outside + "/absolute"); Note("slash", "/" + outside + "/slash"); Note("dots", "in/../../home/autostart/dots"); Note("empty", "");
+        bool links = Links.Folder(temp["stick/link"], temp["home/autostart"]);
+        if (links) { Note("link", "link/link"); Note("deep", "link/a/b/deep"); Links.Folder(temp["stick/inside"], temp["stick/in"]); Note("inside", "inside/fine"); }
+
+        var trash = new FreedesktopTrash(bench.Disk, temp["_trash"], false, [stick], Me);
+        var list = trash.List().ToDictionary(t => Path.GetFileName(t.Path), t => t.From);
+        Assert.Equal(links ? 9 : 6, list.Count);
+        Assert.Equal(temp["stick/in/good name"], list["good"]);
+        Assert.Equal(temp["stick/gone/deep/new"], list["new"]);
+        foreach (string bad in new[] { "absolute", "slash", "dots", "empty", "link", "deep" }) if (list.ContainsKey(bad)) Assert.True(list[bad] == null, $"{bad}: {list[bad]}");
+        if (links) Assert.Equal(temp["stick/inside/fine"], list["inside"]);
+
+        // And with a job: the honest ones come back, the others say that nobody knows where to.
+        bench.Jobs.DisposeAsync().AsTask().Wait();
+        bench.Trash = trash;
+        bench.Jobs = bench.Open();
+        var job = bench.Run(bench.Jobs.Restore(trash.List()));
+        Assert.All(job.Problems, p => Assert.Equal(ProblemKind.PlaceUnknown, p.Kind));
+        Assert.Equal(links ? 6 : 4, job.Problems.Count);
+        Assert.Equal("evil", temp.Text("stick/gone/deep/new"));
+        Assert.Equal(["there"], temp.Names("home/autostart"));
+    }
+
+    [Fact]
+    public void The_trash_of_another_drive_is_only_used_when_it_is_really_ours()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        string stick = bench.Drive("stick");
+        FreedesktopTrash For(uint user) => new(bench.Disk, temp["_trash"], false, [stick], user);
+        // New: made for us, and it works both ways.
+        string file = temp.File("stick/d/a b", "text");
+        var item = For(Me).Put(file)!;
+        Assert.Equal(temp[$"stick/.Trash-{Me}/files/a b"], item.Path);
+        Assert.Equal(file, Assert.Single(For(Me).List()).From);
+
+        // The folder of somebody else, with our number on it.
+        Directory.Move(temp[$"stick/.Trash-{Me}"], temp[$"stick/.Trash-{Me + 1}"]);
+        Assert.Empty(For(Me + 1).List());
+        temp.File("stick/c");
+        Assert.False(For(Me + 1).Works(temp["stick/c"]));
+        Assert.Null(For(Me + 1).Put(temp["stick/c"]));
+        Assert.True(temp.Has("stick/c"));
+
+        // A link in its place, or inside it: emptying the trash would empty the documents.
+        temp.File("documents/precious", "mine"); temp.File("other/files/precious", "mine"); temp.Folder("other/info");
+        if (!Links.Folder(temp[$"stick/.Trash-{Me}"], temp["other"])) return;
+        Assert.Empty(For(Me).List());
+        Assert.Null(For(Me).Put(temp["stick/c"]));
+        For(Me).Empty();
+        Assert.Equal("mine", temp.Text("other/files/precious"));
+        Directory.Delete(temp[$"stick/.Trash-{Me}"]);
+        temp.Folder($"stick/.Trash-{Me}/info");
+        Links.Folder(temp[$"stick/.Trash-{Me}/files"], temp["documents"]);
+        Assert.Empty(For(Me).List());
+        Assert.Null(For(Me).Put(temp["stick/c"]));
+        For(Me).Empty();
+        Assert.Equal("mine", temp.Text("documents/precious"));
+    }
+
+    /// <summary>".Trash" of all users: only a real folder with the sticky bit, and in it only a real one of our own.</summary>
+    [Fact]
+    public void The_trash_that_all_users_share()
+    {
+        if (OperatingSystem.IsWindows()) { Assert.Skip("Not on Windows"); return; }
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        string stick = bench.Drive("stick");
+        var trash = new FreedesktopTrash(bench.Disk, temp["_trash"], false, [stick], Me);
+        string Put(string name) => trash.Put(temp.File("stick/" + name))!.Path;
+        string shared = temp.Folder("stick/.Trash");
+        Assert.Equal(temp[$"stick/.Trash-{Me}/files/a"], Put("a"));   // no sticky bit
+        File.SetUnixFileMode(shared, (UnixFileMode)0x3FF);
+        Assert.Equal(temp[$"stick/.Trash/{Me}/files/b"], Put("b"));
+        Assert.Equal(2, trash.List().Count);
+        Directory.Delete(temp[$"stick/.Trash/{Me}"], true);
+        temp.File("documents/files/precious", "mine");
+        Directory.CreateSymbolicLink(temp[$"stick/.Trash/{Me}"], temp["documents"]);
+        Assert.Equal(temp[$"stick/.Trash-{Me}/files/c"], Put("c"));
+        Assert.Equal(2, trash.List().Count);
+        trash.Empty();
+        Assert.Equal("mine", temp.Text("documents/files/precious"));
+    }
+
+    /// <summary>Windows does not tell us an owner in this way: there it is 0.</summary>
+    private static uint Me => OperatingSystem.IsWindows() ? 0 : Libc.getuid();
 }

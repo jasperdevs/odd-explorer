@@ -239,11 +239,27 @@ public sealed class FolderWatcher : IDisposable
         Stop();
     }
 
-    /// <summary>Lets go of all folders on a drive that is about to be taken out: an open folder would keep it busy.</summary>
-    internal static void LetGo(string root)
+    /// <summary>Lets go of all folders on a drive while it is being taken out: an open folder would keep it busy. When the drive stays, they go on.</summary>
+    internal static bool LetGoFor(string root, Func<bool> eject)
     {
         FolderWatcher[] all;
         lock (Running) all = [.. Running.Where(w => Paths.IsInside(w._path, root))];
         foreach (var watcher in all) { watcher._system?.Dispose(); watcher._system = null; }
+        bool isOut = false;
+        try { return isOut = eject(); }
+        finally { if (!isOut) foreach (var watcher in all) watcher.GoOn(); }
+    }
+
+    private void GoOn()
+    {
+        lock (_telling)
+        {
+            if (_disposed || _gone) return;
+            if (_system == null) StartSystem();
+            if (_system == null) _known ??= Snapshot();
+            if (_disposed) { _system?.Dispose(); _system = null; return; }   // just now
+            lock (_gate) _readAgain = true;   // nobody saw what happened in between
+        }
+        Start();
     }
 }

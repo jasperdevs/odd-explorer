@@ -246,6 +246,22 @@ internal sealed class Journal : IDisposable
         step.File = path;
     }
 
+    /// <summary>The job is over in good order, and what Undo needs is saved.</summary>
+    public static bool HasEnded(string path)
+    {
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1);
+            string end = Encode("E");
+            byte[] last = new byte[end.Length + 1];
+            if (file.Length < last.Length) return false;
+            file.Position = file.Length - last.Length;
+            file.ReadExactly(last);
+            return Encoding.ASCII.GetString(last) == "\n" + end;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     public static List<string[]> ReadLines(string text)
     {
         var lines = new List<string[]>();

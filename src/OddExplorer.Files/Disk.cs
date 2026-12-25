@@ -17,8 +17,9 @@ internal enum Renaming { Done, Exists, OtherDrive }
 /// <summary>What the system knows about one file or folder itself (links are not followed).</summary>
 /// <param name="Mode">Windows: the attributes. Otherwise: the mode bits.</param>
 /// <param name="Changed">When anything about it changed, also its name or rights. 0: not known.</param>
-internal readonly record struct Info(Entry Entry, uint Mode, ulong Volume, UInt128 Id, long Changed, uint Links = 1)
+internal readonly record struct Info(Entry Entry, uint Mode, ulong Volume, UInt128 Id, long Changed, uint Links = 1, uint Owner = 0)
 {
+    // Owner: not on Windows.
     public long Size => Entry.Size;
     public long Modified => Entry.ModifiedTicksUtc;
     /// <summary>One file, whatever the two paths look like.</summary>

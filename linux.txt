@@ -1,5 +1,15 @@
-20261225-102433
-right 600 300
-shell xwininfo -root -tree | grep -E '[0-9]{3,}x[0-9]{3,}' | cut -c1-90 | head -4; xdotool getmouselocation
+20261225-103301
+start
+wait 1000
+double 420 280
+wait 500
+double 420 264
+wait 500
+move 440 300
+wait 1500
+right 1000 400
 key Escape
-right 1000 500
+right 700 296
+key Escape
+move 1208 160
+wait 1200

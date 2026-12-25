@@ -1,7 +1,22 @@
-20261225-160011
-click 900 713
-wait 700
-click 900 713
-wait 2500
-key Ctrl+L
-type Looks
+20261225-160039
+key Ctrl+A
+type /home/runner/Files/Looks
+key Enter
+wait 1200
+right 420 300
+wait 500
+key Escape
+click 1174 160
+wait 500
+key Escape
+key Down
+key Down
+wait 300
+shell cat /tmp/none; which vim xterm x-terminal-emulator
+double 480 246
+wait 900
+right 700 160
+wait 500
+key Escape
+key Space
+wait 1200

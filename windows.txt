@@ -1,9 +1,9 @@
-20261225-121212
-wheel 440 600 -5
-click 335 608
-wait 400
-click 973 709
-wait 900
-key Ctrl+Z
-key F2
+20261225-121230
+key Delete
+wait 500
+click 210 463
+wait 1000
+right 420 233
 key Esc
+key Esc
+key Delete

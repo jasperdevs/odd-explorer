@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using OddExplorer.Engine;
+using OddExplorer.Explorer;
 using OddExplorer.Services;
 using OddSnap.UI;
 using Button = Wpf.Ui.Controls.Button;
@@ -353,6 +354,9 @@ internal sealed class SpaceWindow : Window
         menu.IsOpen = true;
     }
 
+    /// <summary>To see what it is before it is deleted.</summary>
+    private void ShowQuickPreview() => new QuickPreview(new PreviewedResults(_list, () => Try(() => { if (_list.Current is { } row) FileActions.Open(row.Path); }))) { Owner = this }.Show();
+
     private void KeyPressed(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
@@ -374,6 +378,7 @@ internal sealed class SpaceWindow : Window
             Key.Up => () => _list.Move(-1, shift),
             Key.PageDown => () => _list.Move(_list.PageSize, shift),
             Key.PageUp => () => _list.Move(-_list.PageSize, shift),
+            Key.Space when _list.Current is not null => ShowQuickPreview,
             Key.Delete => DeleteChosen,
             Key.Enter when _list.Current is { } row => () => FileActions.Open(row.Path),
             _ => null,

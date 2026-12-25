@@ -124,6 +124,50 @@ internal static unsafe class Apple
         return Draw(w, h, context => CGContextDrawImage(context, new Area(0, 0, w, h), image));
     }
 
+    // For videos. A result of more than 16 bytes comes back in another way on Intel, and has a function of its own there.
+
+    /// <summary>CMTime: Value / Scale seconds.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct Time(long Value, int Scale, uint Flags, long Epoch)
+    {
+        internal static Time At(TimeSpan time) => new(time.Ticks, (int)TimeSpan.TicksPerSecond, 1, 0);
+        /// <summary>null when it is unknown or without end.</summary>
+        internal TimeSpan? Span => (Flags & 0b11101) == 1 && Scale > 0 ? TimeSpan.FromSeconds((double)Value / Scale) : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] internal readonly record struct Transform(double A, double B, double C, double D, double X, double Y);
+
+    [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern Time TimeArm(nint target, nint selector);
+    [DllImport(Runtime, EntryPoint = "objc_msgSend_stret")] private static extern Time TimeIntel(nint target, nint selector);
+    [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern Transform TransformArm(nint target, nint selector);
+    [DllImport(Runtime, EntryPoint = "objc_msgSend_stret")] private static extern Transform TransformIntel(nint target, nint selector);
+    [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern Extent ExtentOf(nint target, nint selector);
+    [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern float FloatOf(nint target, nint selector);
+    [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern void PutFloat(nint target, nint selector, float value);
+    [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern byte IsAt(nint target, nint selector, Time time);
+    [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern nint GetAt(nint target, nint selector, Time time, Time* shownAt);
+    [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern void GoTo(nint target, nint selector, Time time, Time before, Time after);
+    [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern void GoTo(nint target, nint selector, Time time, Time before, Time after, nint block);
+
+    private static readonly bool IsIntel = RuntimeInformation.ProcessArchitecture == Architecture.X64;
+
+    internal static Time GetTime(nint target, string selector) => IsIntel ? TimeIntel(target, Selector(selector)) : TimeArm(target, Selector(selector));
+    internal static Transform GetTransform(nint target, string selector) => IsIntel ? TransformIntel(target, Selector(selector)) : TransformArm(target, Selector(selector));
+    internal static Extent GetExtent(nint target, string selector) => ExtentOf(target, Selector(selector));
+    internal static float GetFloat(nint target, string selector) => FloatOf(target, Selector(selector));
+    internal static void SendFloat(nint target, string selector, float value) => PutFloat(target, Selector(selector), value);
+    internal static bool HasPicture(nint output, Time time) => IsAt(output, Selector("hasNewPixelBufferForItemTime:"), time) != 0;
+    /// <summary>The caller releases it.</summary>
+    internal static nint CopyPicture(nint output, Time time) => GetAt(output, Selector("copyPixelBufferForItemTime:itemTimeForDisplay:"), time, null);
+
+    /// <summary>To exactly there. The block is told when it arrived, or that another jump came first.</summary>
+    internal static void Seek(nint player, Time time, nint block = 0)
+    {
+        var none = Time.At(TimeSpan.Zero);
+        if (block == 0) GoTo(player, Selector("seekToTime:toleranceBefore:toleranceAfter:"), time, none, none);
+        else GoTo(player, Selector("seekToTime:toleranceBefore:toleranceAfter:completionHandler:"), time, none, none, block);
+    }
+
     // Functions that a framework calls back. https://clang.llvm.org/docs/Block-ABI-Apple.html
 
     [StructLayout(LayoutKind.Sequential)]

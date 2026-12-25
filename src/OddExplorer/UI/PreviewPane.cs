@@ -161,6 +161,8 @@ internal sealed class PreviewPane : Border
             if (width < 1 || height < 1 || (long)width * height > MostPixels)
                 return null;
             stream.Position = 0;
+            int turn = Upright.Read(stream);
+            stream.Position = 0;
             var picture = new BitmapImage();
             picture.BeginInit();
             picture.CacheOption = BitmapCacheOption.OnLoad;
@@ -173,7 +175,7 @@ internal sealed class PreviewPane : Border
             picture.StreamSource = stream;
             picture.EndInit();
             picture.Freeze();
-            return picture;
+            return Upright.Turn(picture, turn);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

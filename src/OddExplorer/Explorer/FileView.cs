@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using Size = System.Windows.Size;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -21,7 +22,7 @@ internal sealed class FileView : Grid
 {
     private const int MostLetters = 200_000;
     private static readonly HashSet<string> Pictures = new(["png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "ico", "webp"], StringComparer.OrdinalIgnoreCase);
-    private readonly Image _picture = new() { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+    private readonly Image _picture = new() { Stretch = Stretch.Uniform };
     private readonly TextBlock _text = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16) };
     private readonly ScrollViewer _scroller;
     private readonly KindIcon _icon = new() { Width = 72, Height = 72, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -31,6 +32,8 @@ internal sealed class FileView : Grid
     private readonly bool _isLarge;
     private CancellationTokenSource _loading = new();
     private MediaView? _media;
+    private MovingPicture? _moving;
+    private long _shownAt;
     private PdfPages? _pdf;
     private int _at;
     private string? _shown;
@@ -56,12 +59,18 @@ internal sealed class FileView : Grid
         Clear();
     }
 
+    /// <summary>How large what is shown is by itself: a picture, a page, a video. Nothing for all that fits everywhere.</summary>
+    public event Action<Size?>? Sized;
+    internal bool Moves => _moving is not null;
+    internal string Note => _note.Visibility == Visibility.Visible ? _note.Text : "";
     internal bool HasContent => _picture.Source is not null || _scroller.Visibility == Visibility.Visible || _media is not null;
     internal string Text => _text.Text;
     internal int PageCount => _pdf?.Count ?? 0;
 
     private void Clear()
     {
+        _moving?.Stop();
+        _moving = null;
         _picture.Source = null;
         _picture.Visibility = _scroller.Visibility = _note.Visibility = _pages.Visibility = Visibility.Collapsed;
         _icon.Visibility = Visibility.Visible;
@@ -91,27 +100,41 @@ internal sealed class FileView : Grid
             return;
         _icon.Kind = item.Kind;
         AutomationProperties.SetName(this, item.ShownName);
-        if (item.IsFolder || item.Entry.Size == 0)
+        var ct = loading.Token;
+        if (item.IsFolder && !item.IsOnlineOnly)
         {
-            if (!item.IsFolder)
-                Say("This file is empty.");
+            Sized?.Invoke(null);
+            await CountInside(item.Path, ct);
+            return;
+        }
+
+        if (item.Entry.Size == 0)
+        {
+            Sized?.Invoke(null);
+            Say("This file is empty.");
             return;
         }
 
         if (item.IsOnlineOnly)
         {
+            Sized?.Invoke(null);
             Say("This file is only online. Opening it downloads it.");
             return;
         }
 
-        var ct = loading.Token;
         string path = item.Path, extension = item.Extension;
         try
         {
-            await Task.Delay(60, ct); // while the arrows are held, none of the files on the way are read
-            if (Pictures.Contains(extension) && await Task.Run(() => PreviewPane.LoadPicture(path, _isLarge ? 2048 : 640), ct) is { } picture)
+            // While the arrows are held, none of the files on the way are read. The first one comes at once.
+            bool isHeld = Environment.TickCount64 - _shownAt < 300;
+            _shownAt = Environment.TickCount64;
+            if (isHeld)
+                await Task.Delay(60, ct);
+            if (Pictures.Contains(extension) && await Task.Run(() => PreviewPane.LoadPicture(path, _isLarge ? 3840 : 640), ct) is { } picture)
             {
                 Set(picture);
+                if (_isLarge && extension.Equals("gif", StringComparison.OrdinalIgnoreCase) && await Task.Run(() => MovingPicture.Read(path, ct), ct) is { } pictures && !ct.IsCancellationRequested)
+                    _moving = new MovingPicture(pictures, _picture);
                 return;
             }
 
@@ -134,9 +157,20 @@ internal sealed class FileView : Grid
             if (_isLarge && item.Kind is FileKind.Video or FileKind.Audio && MediaView.CanPlay)
             {
                 _media = new MediaView(path, item.Kind == FileKind.Audio);
+                bool isSound = item.Kind == FileKind.Audio;
+                if (isSound)
+                    Sized?.Invoke(null);
+                _media.Opened += size => { if (!ct.IsCancellationRequested && size.Width > 0) { double scale = VisualTreeHelper.GetDpi(this).DpiScaleX; Sized?.Invoke(new Size(size.Width / scale, size.Height / scale + MediaView.BarHeight * UiScale.Current)); } };
                 _media.Failed += () => { if (!ct.IsCancellationRequested) { Clear(); _ = ShowThumbnail(path, ct, "This system can't play it here. Opening it uses another app."); } };
                 _icon.Visibility = item.Kind == FileKind.Audio ? Visibility.Visible : Visibility.Collapsed;
                 Children.Add(_media);
+                return;
+            }
+
+            if (extension.Equals("zip", StringComparison.OrdinalIgnoreCase) && await Task.Run(() => NamesIn(path), ct) is { Length: > 0 } names)
+            {
+                if (!ct.IsCancellationRequested)
+                    ShowText(names, false);
                 return;
             }
 
@@ -145,12 +179,7 @@ internal sealed class FileView : Grid
             {
                 if (ct.IsCancellationRequested)
                     return;
-                _text.Text = text;
-                // Code and data stand in columns.
-                _text.FontFamily = item.Kind == FileKind.Code || extension.ToUpperInvariant() is "TXT" or "LOG" or "CSV" or "MD" or "INI" or "JSON" or "XML" or "YML" ? new System.Windows.Media.FontFamily(OperatingSystem.IsWindows() ? "Cascadia Mono, Consolas" : OperatingSystem.IsMacOS() ? "Menlo" : "monospace") : (System.Windows.Media.FontFamily)FindResource("UiFontFamily");
-                _scroller.ScrollToTop();
-                _scroller.Visibility = Visibility.Visible;
-                _icon.Visibility = Visibility.Collapsed;
+                ShowText(text, item.Kind == FileKind.Code || extension.ToUpperInvariant() is "TXT" or "LOG" or "CSV" or "MD" or "INI" or "JSON" or "XML" or "YML");
                 return;
             }
 
@@ -166,6 +195,62 @@ internal sealed class FileView : Grid
         }
     }
 
+    private void ShowText(string text, bool inColumns)
+    {
+        Sized?.Invoke(null);
+        _text.Text = text;
+        _text.FontFamily = inColumns ? new System.Windows.Media.FontFamily(OperatingSystem.IsWindows() ? "Cascadia Mono, Consolas" : OperatingSystem.IsMacOS() ? "Menlo" : "monospace") : (System.Windows.Media.FontFamily)FindResource("UiFontFamily");
+        _scroller.ScrollToTop();
+        _scroller.Visibility = Visibility.Visible;
+        _icon.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>What is directly in a folder, and what it takes.</summary>
+    private async Task CountInside(string path, CancellationToken ct)
+    {
+        long files = 0, folders = 0, bytes = 0;
+        try
+        {
+            await Task.Run(() => Files.Folder.Read(path, part =>
+            {
+                foreach (var entry in part)
+                {
+                    bool isFolder = (entry.Flags & Files.EntryFlags.Folder) != 0;
+                    (files, folders, bytes) = isFolder ? (files, folders + 1, bytes) : (files + 1, folders, bytes + entry.Size);
+                }
+            }, ct), ct);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or Files.FolderException)
+        {
+            return;
+        }
+
+        if (ct.IsCancellationRequested)
+            return;
+        string[] parts = [folders > 0 ? Words.Count(folders, "1 folder", "{0} folders") : "", files > 0 ? Words.Count(files, "1 file", "{0} files") + ", " + Words.Size(bytes) : ""];
+        Say(files + folders == 0 ? Words.T("This folder is empty.") : string.Join("\n", parts.Where(part => part.Length > 0)));
+    }
+
+    /// <summary>The names in an archive. Nothing is unpacked.</summary>
+    private static string? NamesIn(string path)
+    {
+        const int most = 1000;
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var archive = new System.IO.Compression.ZipArchive(stream);
+            var names = archive.Entries.Where(entry => entry.Name.Length > 0).Take(most).Select(entry => $"{entry.FullName}   {Words.Size(entry.Length)}").ToList();
+            int left = archive.Entries.Count(entry => entry.Name.Length > 0) - names.Count;
+            if (left > 0)
+                names.Add(Words.Count(left, "and 1 more", "and {0} more"));
+            return string.Join("\n", names);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>What the system itself makes of files that we can't read: other kinds of pictures, documents, videos.</summary>
     private async Task ShowThumbnail(string path, CancellationToken ct, string? note)
     {
@@ -174,6 +259,8 @@ internal sealed class FileView : Grid
             return;
         if (ItemPictures.ToPicture(made) is { } picture)
             Set(picture);
+        else
+            Sized?.Invoke(null);
         if (note is not null)
             Say(note);
     }
@@ -183,6 +270,12 @@ internal sealed class FileView : Grid
         _picture.Source = picture;
         _picture.Visibility = Visibility.Visible;
         _icon.Visibility = Visibility.Collapsed;
+        // One pixel of the picture on one of the screen, whatever a file says about how it should be printed.
+        if (picture is not System.Windows.Media.Imaging.BitmapSource pixels)
+            return;
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        (_picture.MaxWidth, _picture.MaxHeight) = (pixels.PixelWidth / scale / UiScale.Current, pixels.PixelHeight / scale / UiScale.Current);
+        Sized?.Invoke(new Size(pixels.PixelWidth / scale, pixels.PixelHeight / scale));
     }
 
     private async Task Turn(int by)
@@ -222,6 +315,10 @@ internal sealed class FileView : Grid
     }
 
     public void PlayOrPause() => _media?.PlayOrPause();
+    public void Jump(int seconds) => _media?.Jump(seconds);
+    public void Mute() => _media?.Mute();
+    internal TimeSpan MediaLength => _media?.Length ?? TimeSpan.Zero;
+    internal TimeSpan MediaPosition => _media?.Position ?? TimeSpan.Zero;
     public bool IsMedia => _media is not null;
 
     public void Close()

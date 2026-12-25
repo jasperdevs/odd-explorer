@@ -366,11 +366,9 @@ internal sealed class Pane : Grid, IDisposable
 
             Item Made(SearchRow row)
             {
-                var entry = new Entry(row.Name, row.IsFolder ? -1 : row.Size, row.ModifiedUtc.Ticks, 0,
-                    (row.IsFolder ? Files.EntryFlags.Folder : 0) | (row.IsCloudPlaceholder ? Files.EntryFlags.OnlineOnly : 0));
                 if (!known.TryGetValue(row.Path, out var item))
-                    return new Item(row.Folder, entry) { Matches = row.NameMatches };
-                item.Update(entry);
+                    return Item.Of(row);
+                item.Update(Item.EntryOf(row));
                 return item;
             }
         }

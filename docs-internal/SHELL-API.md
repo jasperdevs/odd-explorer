@@ -68,6 +68,21 @@ public sealed class PdfPages : IDisposable
     Pixels? Render(int page, int width, CancellationToken ct);
 }
 
+public sealed class VideoPlayer : IDisposable                // videos and sounds, played by the system
+{
+    static bool CanPlay;             // macOS; Linux with GStreamer. Windows: false
+    static VideoPlayer? Open(string path, CancellationToken ct = default);   // paused on its first picture, which Take has at once.
+                                     // null = can't be played. NEVER wait for it on the window's thread: macOS needs that one meanwhile
+    int Width, Height;               // upright, at most 1920; 0 for a sound
+    TimeSpan Length;                 // zero when unknown
+    TimeSpan Position { get; set; }  // exact; set it as often as a slider moves, only the last one counts
+    double Volume { get; set; }      // 0 to 1
+    bool IsPlaying;  void Play();  void Pause();     // none of these waits. Play at the end starts again
+    event Action? FrameReady, Ended, Failed;         // on a thread of the player: post to the window, do not wait for it
+    bool Take(ref byte[]? bgra, out int width, out int height, out int stride);
+        // the newest picture, false when there is no newer one. Arrays are exchanged: give the last one back, keep none
+}
+
 public static class FileFacts
 {
     IReadOnlyList<string> Names;   // Title, Artist, Album, Author, Size, Length, Pages, Taken, Camera, Company, Version: fixed English keys, to translate

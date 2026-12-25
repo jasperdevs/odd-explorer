@@ -26,4 +26,8 @@
     <ProjectReference Include="..\OddExplorer\OddExplorer.csproj" />
   </ItemGroup>
 
+  <!-- A tiny video, made for the tests of the player. -->
+  <ItemGroup>
+    <None Include="..\OddExplorer.Shell.Tests\Videos\colors.mp4" Link="Videos\colors.mp4" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -42,6 +42,12 @@ internal sealed class Item(string folder, Entry entry)
     /// <summary>Lies in the Recycle Bin or the Trash.</summary>
     public TrashedItem? Trashed { get; init; }
 
+    /// <summary>A found file, for what shows files of a folder.</summary>
+    public static Item Of(SearchRow row) => new(row.Folder, EntryOf(row)) { Matches = row.NameMatches };
+
+    public static Entry EntryOf(SearchRow row) => new(row.Name, row.IsFolder ? -1 : row.Size, row.ModifiedUtc.Ticks, 0,
+        (row.IsFolder ? EntryFlags.Folder : 0) | (row.IsCloudPlaceholder ? EntryFlags.OnlineOnly : 0));
+
     public string Extension
     {
         get

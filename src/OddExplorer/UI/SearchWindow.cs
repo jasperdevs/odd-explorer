@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Threading;
 using OddExplorer.Engine;
+using OddExplorer.Explorer;
 using OddExplorer.Services;
 using OddSnap.UI;
 using Button = Wpf.Ui.Controls.Button;
@@ -44,6 +45,8 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
     private Filters _shownFilters = new();
     private SearchResults? _results;
     private int _busy;
+    private QuickPreview? _quick;
+    internal QuickPreview? Quick => _quick;
     private bool _isLeaving;
 
     public event Action? SettingsRequested;
@@ -543,6 +546,8 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
             Key.Delete when none && inBox && _box.SelectionLength == 0 && _box.CaretIndex == _box.Text.Length => () => Act(DeleteChosen),
             Key.Back when control && OperatingSystem.IsMacOS() && _box.Text.Length == 0 => () => Act(DeleteChosen),
             Key.P when control => TogglePreview,
+            Key.Space when control && !OperatingSystem.IsMacOS() => ShowQuickPreview,
+            Key.Y when control && OperatingSystem.IsMacOS() => ShowQuickPreview,
             Key.L or Key.F when control => () => { _box.Focus(); _box.SelectAll(); },
             Key.OemComma when control => () => SettingsRequested?.Invoke(),
             Key.Apps when none => () => OpenMenu(_list),
@@ -672,6 +677,25 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
             Activate();
             _box.Focus();
         }
+    }
+
+    /// <summary>The space bar writes a space here, so it takes Ctrl with it. On a Mac it is the other key of Quick Look.</summary>
+    internal void ShowQuickPreview()
+    {
+        if (_list.Current is null || _quick is not null)
+            return;
+        _busy++;
+        _quick = new QuickPreview(new PreviewedResults(_list, () => Act(OpenChosen))) { Owner = this, Topmost = true };
+        _quick.Closed += (_, _) =>
+        {
+            _quick = null;
+            _busy--;
+            if (!IsVisible)
+                return;
+            Activate();
+            _box.Focus();
+        };
+        _quick.Show();
     }
 
     private void TogglePreview()

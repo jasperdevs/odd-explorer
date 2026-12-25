@@ -27,6 +27,7 @@
     <!-- Another place can be given to build while the engine is being worked on. -->
     <EngineProject Condition="'$(EngineProject)' == ''">..\OddExplorer.Engine\OddExplorer.Engine.csproj</EngineProject>
     <FilesProject Condition="'$(FilesProject)' == ''">..\OddExplorer.Files\OddExplorer.Files.csproj</FilesProject>
+    <ShellProject Condition="'$(ShellProject)' == ''">..\OddExplorer.Shell\OddExplorer.Shell.csproj</ShellProject>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
@@ -91,7 +92,7 @@
   <ItemGroup>
     <ProjectReference Include="$(EngineProject)" />
     <ProjectReference Include="$(FilesProject)" />
-    <ProjectReference Include="..\OddExplorer.Shell\OddExplorer.Shell.csproj" />
+    <ProjectReference Include="$(ShellProject)" />
   </ItemGroup>
 
 </Project>

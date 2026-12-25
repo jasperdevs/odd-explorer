@@ -1,9 +1,2 @@
-20261225-171127
-key Ctrl+L
-type /home/runner/Files/Mixed
-key Enter
-wait 700
-key Ctrl+Shift+F
-type jpg
-key Escape
-key Alt+P
+20261225-171147
+shell ls Mixed | sed 's/.*\.//' | sort | uniq -c | head -40; ls Looks Busy Deep Undo | head -40; ls Mixed | grep -v Folder | awk 'NR%20==1'; which ffmpeg zip libreoffice

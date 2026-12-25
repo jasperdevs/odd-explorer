@@ -423,7 +423,8 @@ public class CopyTests
         using var bench = new Bench();
         var temp = bench.Temp;
         string stick = bench.Drive("stick");   // has no trash
-        temp.File("x/a", "one"); temp.File("y/a", "two");
+        var at = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);   // size and date are the same: only the content tells them apart
+        temp.File("x/a", "one", at); temp.File("y/a", "two", at);
         if (isTaken) temp.File("stick/a", "old");
         string[] sources = [temp["x/a"], temp["y/a"]];
         var job = move ? bench.Jobs.Move(sources, stick, new JobOptions(Choice.Replace)) : bench.Jobs.Copy(sources, stick, new JobOptions(Choice.Replace));
@@ -433,11 +434,35 @@ public class CopyTests
         Assert.Equal(!move, temp.Has("x/a"));
 
         // Whoever says yes to this very question gets it.
-        temp.File("x/a", "one"); temp.File("y/a", "two");
+        temp.File("x/a", "one", at); temp.File("y/a", "two", at);
         job = bench.Run(move ? bench.Jobs.Move(sources, stick) : bench.Jobs.Copy(sources, stick), _ => Choice.Replace);
         Assert.Equal("two", temp.Text("stick/a"));
         if (move) Assert.Equal((JobState.DoneWithProblems, "one"), (job.State, temp.Text("x/a")));   // the only one that there is
         temp.NoLeftovers();
+    }
+
+    [Fact]
+    public void An_original_stays_when_another_file_with_the_same_size_and_date_took_the_place_of_its_copy()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        var at = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        string stick = bench.Drive("stick");
+        temp.File("x/a", "one", at); temp.File("x/b", "two", at); temp.File("other", "yes", at);
+        int done = 0;
+        bench.Disk.Fault = (name, path) =>
+        {
+            // The names are given, and the folder is about to be flushed: the last moment before the originals go.
+            if (name != "flush folder" || !temp.Has("stick/a") || Interlocked.Exchange(ref done, 1) == 1) return null;
+            File.Delete(temp["stick/a"]);
+            File.Move(temp["other"], temp["stick/a"]);
+            return null;
+        };
+        var job = bench.Run(bench.Jobs.Move([temp["x/a"], temp["x/b"]], stick));
+        Assert.Equal(1, done);
+        Assert.Equal(ProblemKind.Changed, Assert.Single(job.Problems).Kind);
+        Assert.Equal(("one", "yes", "two"), (temp.Text("x/a"), temp.Text("stick/a"), temp.Text("stick/b")));
+        Assert.False(temp.Has("x/b"));
     }
 
     [Fact]

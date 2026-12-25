@@ -237,8 +237,15 @@ internal sealed unsafe class WindowsDisk : Disk
     public override Renaming Rename(string from, string to)
     {
         // Neither "replace" nor "copy to another drive" is ever allowed here.
-        if (MoveFileEx(Paths.Raw(from), Paths.Raw(to), 0)) return Renaming.Done;
-        int code = Marshal.GetLastPInvokeError();
+        int code = 0;
+        for (int wait = 20; ; wait *= 2)
+        {
+            if (MoveFileEx(Paths.Raw(from), Paths.Raw(to), 0)) return Renaming.Done;
+            code = Marshal.GetLastPInvokeError();
+            // A folder cannot move while any file in it is open. Virus scanners and the search of Windows look into new ones for a moment.
+            if (code is not (5 or 32) || wait > 400 || !IsFolder(from) || Exists(to)) break;
+            Thread.Sleep(wait);
+        }
         return code switch
         {
             80 or 183 => Renaming.Exists,
@@ -249,6 +256,7 @@ internal sealed unsafe class WindowsDisk : Disk
         };
     }
 
+    private bool IsFolder(string path) { try { return Get(path) is { IsRealFolder: true }; } catch (DiskException) { return false; } }
     private static bool SameButForCapitals(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     private bool Exists(string path) { try { return Get(path) != null; } catch (DiskException) { return true; } }
 

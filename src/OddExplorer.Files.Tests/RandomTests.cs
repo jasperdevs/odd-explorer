@@ -67,6 +67,8 @@ public class RandomTests
                 if (!Everything().Contains(old)) _must.Remove(old);
             }
             else { File.WriteAllText(path, content); Story.Add($"write {Short(path)}: {content.TrimEnd('.')}"); }
+            // Many have one date and often one size too, so that nothing but the content tells them apart.
+            if (_random.Next(2) == 0) File.SetLastWriteTimeUtc(path, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
             _known.Add(content); _must.Add(content);
         }
 

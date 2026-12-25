@@ -29,7 +29,7 @@ internal sealed partial class Worker
         public string PartPath = "";
         public Part? Part;
         public Info Before;                      // the original, when it was read
-        public Entry? After;
+        public Info? After;
         public long Read, Counted;
         public ulong Hash;
         public IReadOnlyList<(long Offset, long Length)>? Data;
@@ -38,7 +38,7 @@ internal sealed partial class Worker
         public bool LeftOut;
     }
 
-    private sealed record Arrival(string Source, Info Before, string Target, Entry After, Item Again);
+    private sealed record Arrival(string Source, Info Before, string Target, Info After, Item Again);
 
     private readonly Crew _crew = new(SideBySide);
     private readonly List<FileCopy> _batch = [];
@@ -288,7 +288,7 @@ internal sealed partial class Worker
                 case Way.Arrived:
                     // Two files with the same content, one of them too many: the original goes, as at the end of any move.
                     if (!info.Entry.IsLink && _disk.Extras(source) != _disk.Extras(target)) throw new DiskException(ProblemKind.LostParts, 0, source);
-                    RemoveOriginal(new Arrival(source, info, target, _disk.Need(target).Entry, again));
+                    RemoveOriginal(new Arrival(source, info, target, _disk.Need(target), again));
                     Record(new Done(Did.Carried, source, target));
                     job.Progress(1, 0);
                     return;
@@ -461,7 +461,7 @@ internal sealed partial class Worker
             case Way.Arrived:
                 // The content is there. When a move left the original because of something else that belongs to it, it goes on staying.
                 if (_move && !entry.IsLink && _disk.Extras(source) != _disk.Extras(target)) throw new DiskException(ProblemKind.LostParts, 0, source);
-                if (_move) _arrived.Add(new Arrival(source, _disk.Need(source), target, _disk.Need(target).Entry, again));
+                if (_move) _arrived.Add(new Arrival(source, _disk.Need(source), target, _disk.Need(target), again));
                 if (_move && tree == null && !job.Before.Any(d => d.What == Did.Carried && d.Path == source && d.Other == target)) Record(new Done(Did.Carried, source, target));
                 if (top) job.AddResult(target);
                 job.Progress(1, Math.Max(0, entry.Size));
@@ -496,7 +496,7 @@ internal sealed partial class Worker
         if (!made) { if (away != null) BringBack(away.Value); throw new DiskException(ProblemKind.Exists, 0, target); }
         if (away != null) Settle(away.Value);
         MadeOne(source, target, _disk.Need(target).Entry, tree);
-        if (_move) { _touched.Add(Paths.Parent(target)!); _arrived.Add(new Arrival(source, _disk.Need(source), target, _disk.Need(target).Entry, again)); }
+        if (_move) { _touched.Add(Paths.Parent(target)!); _arrived.Add(new Arrival(source, _disk.Need(source), target, _disk.Need(target), again)); }
         job.Progress(1, 0);
     }
 
@@ -639,12 +639,12 @@ internal sealed partial class Worker
                 try { PlaceCarefully(file); if (file.Part!.Placed) { file.Part.Dispose(); _made.Add(Key(file.Target)); } }
                 catch (IOException e) { file.Error = e; }
             SideBy(good, f => f.Part?.Dispose());   // from here on it is an ordinary file
-            SideBy([.. good.Where(f => f.Part?.Placed == true)], f => f.After = _disk.Need(f.Target).Entry);
+            SideBy([.. good.Where(f => f.Part?.Placed == true)], f => f.After = _disk.Need(f.Target));
         }
         finally { foreach (var file in files) file.Part?.Dispose(); }
 
         // First all that is there now, because a problem can end the job, and Undo has to know of them.
-        foreach (var file in files) if (file.After is { } made) MadeOne(file.Source, file.Target, made, file.Tree);
+        foreach (var file in files) if (file.After is { } made) MadeOne(file.Source, file.Target, made.Entry, file.Tree);
         foreach (var file in files)
         {
             job.Progress(1, file.LeftOut || file.After != null || file.Error != null ? Math.Max(0, file.Entry.Size) - file.Counted : 0);
@@ -960,11 +960,12 @@ internal sealed partial class Worker
         // First the new names must be on the disk for certain; only then may the old files go.
         foreach (string folder in _touched) { job.Check(); _disk.FlushFolder(folder); }
         var gone = new List<Arrival>(_arrived);
+        var twice = gone.GroupBy(a => Key(a.Target)).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         var problems = new System.Collections.Concurrent.ConcurrentQueue<(DiskException, Arrival)>();
         _crew.Each(gone, one =>
         {
             job.Check();
-            try { RemoveOriginal(one); }
+            try { RemoveOriginal(one, twice.Contains(Key(one.Target))); }
             catch (DiskException e) { problems.Enqueue((e, one)); }
         });
         foreach (var (error, one) in problems) Fail(error, one.Source, one.Again);
@@ -978,13 +979,18 @@ internal sealed partial class Worker
         _emptied.Clear();
     }
 
-    private void RemoveOriginal(Arrival one)
+    /// <param name="twice">Another file of this job got the same name later.</param>
+    private void RemoveOriginal(Arrival one, bool twice = false)
     {
         // The copy must still be there, as it was when it was checked.
-        if (_disk.Look(one.Target) is not { } there || there.Entry.Size != one.After.Size || there.Entry.ModifiedTicksUtc != one.After.ModifiedTicksUtc || there.Entry.IsLink != one.After.IsLink)
+        if (_disk.Look(one.Target) is not { } there || there.Size != one.After.Size || there.Modified != one.After.Modified || there.Entry.IsLink != one.After.Entry.IsLink)
             throw new DiskException(ProblemKind.Changed, 0, one.Target);
         if (_disk.Look(one.Source) is not { } now) return;   // somebody else removed it
         if (now.IsSameFile(there)) throw new DiskException(ProblemKind.IntoItself, 0, one.Source);
+        // Size and date can be the same and it is another file all the same, one that took its place. Some drives give a file a new
+        // number now and then (FAT), and some give none, so the content decides.
+        bool isMine = there.Id != 0 || one.After.Id != 0 ? there.IsSameFile(one.After) : !twice;
+        if (!isMine && Same(one.Source, now.Entry, one.Target, there.Entry, true) != true) throw new DiskException(ProblemKind.Changed, 0, one.Target);
         var expected = one.Before;
         if (!now.IsUnchanged(expected))
         {

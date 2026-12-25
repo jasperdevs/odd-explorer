@@ -1,0 +1,82 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using OddExplorer.Explorer;
+using OddExplorer.UI;
+using Xunit;
+
+namespace OddExplorer.Tests;
+
+/// <summary>Where the keyboard is, and where a menu opens that was asked for with a key.</summary>
+public class KeyboardTests
+{
+    private static void With(string folder, Action<ExplorerWindow, MadeUpFiles> test) => AppThread.Run(() =>
+    {
+        AppThread.UseLook(AppThread.Looks[0], dark: true);
+        using var files = new MadeUpFiles();
+        Directory.CreateDirectory(files.PathOf("Documents/Nothing"));
+        var window = new ExplorerWindow(files.Space, [Location.Folder(files.PathOf(folder))]);
+        window.ShowWhenFilled();
+        try
+        {
+            AppThread.Until(() => window.IsVisible, "The window did not come.");
+            AppThread.Wait(300);
+            test(window, files);
+        }
+        finally
+        {
+            window.Close();
+            AppThread.Settle();
+        }
+    });
+
+    [Fact]
+    public void EscapeClosesSettingsAfterTheShortcutWasChanged() => AppThread.Run(() =>
+    {
+        AppThread.UseLook(AppThread.Looks[0], dark: true);
+        using var files = new MadeUpFiles();
+        var window = (SettingsWindow)Rooms.Open("Settings", files);
+        bool isClosed = false;
+        window.Closed += (_, _) => isClosed = true;
+        window.Keys.Focus();
+        AppThread.Settle();
+        if (!window.Keys.IsKeyboardFocusWithin)
+        {
+            window.Close();
+            Assert.Skip("The system does not give the keyboard to a window here.");
+        }
+
+        AppThread.Press(window, "Escape"); // leaves the box
+        Assert.False(isClosed);
+        Assert.False(window.Keys.IsKeyboardFocusWithin);
+        Assert.NotNull(Keyboard.FocusedElement);
+        AppThread.Press(window, "Escape");
+        Assert.True(isClosed, "Escape did not close Settings.");
+    });
+
+    [Fact]
+    public void TheMenuOfAnEmptyFolderOpensAtItsTop() => With("Documents/Nothing", (window, _) =>
+    {
+        var items = window.Active.Items;
+        var place = Assert.IsAssignableFrom<FrameworkElement>(items.CellOfCurrent);
+        var at = place.TransformToAncestor(items).Transform(new System.Windows.Point());
+        Assert.InRange(at.X, 1, 60);
+        Assert.InRange(at.Y + place.ActualHeight, 1, 90);
+    });
+
+    [Fact]
+    public void OnlyOneThingHasTheFrameOfTheKeyboard() => With("Documents/Letters", (window, _) =>
+    {
+        var items = window.Active.Items;
+        items.Focus();
+        AppThread.Settle();
+        if (!items.IsKeyboardFocusWithin)
+            Assert.Skip("The system does not give the keyboard to a window here.");
+        AppThread.Press(window, "Down");
+        Assert.Contains(items.Cells, cell => cell.HasFrame);
+        Assert.True(items.Header.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)), "Nothing in the names of the columns takes the keyboard.");
+        AppThread.Settle();
+        Assert.True(items.Header.IsKeyboardFocusWithin);
+        Assert.DoesNotContain(items.Cells, cell => cell.HasFrame);
+    });
+}

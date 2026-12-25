@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using OddExplorer.UI;
 using DataObject = System.Windows.DataObject;
 using DragDropEffects = System.Windows.DragDropEffects;
 using DragEventArgs = System.Windows.DragEventArgs;
@@ -287,7 +288,12 @@ internal sealed partial class ItemsView
     }
 
     /// <summary>With the menu key it opens beside the file and not where the mouse happens to be.</summary>
-    public UIElement? CellOfCurrent => _current is not null && _cells.TryGetValue(RowOf(_current), out var cell) ? cell : this;
+    public UIElement? CellOfCurrent => _current is not null && _cells.TryGetValue(RowOf(_current), out var cell) && IsInSight(cell) ? cell : _menuPlace;
+
+    /// <summary>Where the menu of the folder opens: at the top, where the first file would be.</summary>
+    private readonly Border _menuPlace = new() { Width = 1, Height = 1, Margin = new Thickness(2 * Edge, Edge, 0, 0), HorizontalAlignment = System.Windows.HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+
+    private bool IsInSight(ItemCell cell) => Canvas.GetTop(cell) is var top && top + cell.Height > _scroller.VerticalOffset && top < _scroller.VerticalOffset + _scroller.ViewportHeight;
 
     // Dragging out
 
@@ -316,6 +322,7 @@ internal sealed partial class ItemsView
             data.SetData("OddExplorer.Packed", "");
         bool isNowhere = paths is Packed or OnPhone;
         (Dragged, s_asks, IsLent) = (paths, asks, OnlyLends || isNowhere);
+        FileTip.Interrupt();
         try
         {
             System.Windows.DragDrop.DoDragDrop(this, data, isNowhere ? DragDropEffects.Copy : DragDropEffects.Copy | DragDropEffects.Link | (OnlyLends ? 0 : DragDropEffects.Move));

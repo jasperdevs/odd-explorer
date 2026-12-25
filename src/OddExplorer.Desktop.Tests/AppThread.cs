@@ -123,7 +123,8 @@ internal static class AppThread
         var held = (control ? OperatingSystem.IsMacOS() ? Avalonia.Input.RawInputModifiers.Meta : Avalonia.Input.RawInputModifiers.Control : 0) | (shift ? Avalonia.Input.RawInputModifiers.Shift : 0);
         var physical = Enum.Parse<Avalonia.Input.PhysicalKey>(key switch { "Down" => "ArrowDown", "Up" => "ArrowUp", "Left" => "ArrowLeft", "Right" => "ArrowRight", _ => key });
         top.KeyPressQwerty(physical, held);
-        top.KeyReleaseQwerty(physical, held);
+        if (window.IsVisible) // the key may have closed it
+            top.KeyReleaseQwerty(physical, held);
         Settle();
     }
 

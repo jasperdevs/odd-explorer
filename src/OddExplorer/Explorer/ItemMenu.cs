@@ -23,6 +23,7 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
     {
         var menu = new ContextMenu();
         menu.SetResourceReference(FrameworkElement.StyleProperty, "HistoryActionsMenuStyle");
+        FileTip.StayAwayFrom(menu);
         return menu;
     }
 
@@ -68,8 +69,22 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         if (menu.Items.Count == 0)
             return;
         menu.PlacementTarget = beside ?? pane;
-        menu.Placement = beside is null ? System.Windows.Controls.Primitives.PlacementMode.MousePoint : System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        if (beside is null)
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+        else
+            PutBelow(menu, beside);
         menu.IsOpen = true;
+    }
+
+    /// <summary>
+    /// Under the file. WPF only looks for room under and above it, and cuts a long menu off when there is not enough on either side. From a point
+    /// it also moves it up until all of it can be seen, as on the other systems.
+    /// </summary>
+    private static void PutBelow(ContextMenu menu, UIElement beside)
+    {
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        if (OperatingSystem.IsWindows())
+            (menu.Placement, menu.VerticalOffset) = (System.Windows.Controls.Primitives.PlacementMode.Relative, beside.RenderSize.Height);
     }
 
     private void Items(ContextMenu menu, Pane pane, IReadOnlyList<Item> chosen)

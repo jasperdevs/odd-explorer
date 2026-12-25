@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using OddExplorer.Services;
+using OddExplorer.UI;
 using OddSnap.UI;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
@@ -58,6 +59,8 @@ internal sealed partial class ItemsView : Grid
         _scroller.Content = _canvas;
         Children.Add(_header);
         Children.Add(_scroller);
+        SetRow(_menuPlace, 1);
+        Children.Add(_menuPlace);
         Focusable = true;
         FocusVisualStyle = null;
         AllowDrop = true;
@@ -70,7 +73,13 @@ internal sealed partial class ItemsView : Grid
         _header.Items = () => _shown.Items;
         _header.Resizing += () => { foreach (var cell in _cells.Values) cell.ArrangeColumns(_header.Shown); };
         // After a change of the size WPF says only here how much room there really is.
-        _scroller.ScrollChanged += (_, _) => { if (LayOut()) Realize(); };
+        _scroller.ScrollChanged += (_, e) =>
+        {
+            if (e.VerticalChange != 0)
+                FileTip.Interrupt();
+            if (LayOut())
+                Realize();
+        };
         _scroller.SizeChanged += (_, _) => { if (LayOut()) Realize(); };
         GotKeyboardFocus += (_, _) => PaintAll();
         LostKeyboardFocus += (_, _) => PaintAll();
@@ -116,7 +125,11 @@ internal sealed partial class ItemsView : Grid
     public void Show(Arranged shown, ViewSettings view, bool fromTop)
     {
         if (fromTop)
+        {
             _folded.Clear();
+            FileTip.Interrupt();
+        }
+
         _all = shown;
         shown = WithoutFolded(shown);
         // The file on top stays on top when others come and go above it.
@@ -352,9 +365,12 @@ internal sealed partial class ItemsView : Grid
     {
         if (cell.Item is not { } item)
             return;
-        cell.Paint(_chosen.Contains(item), _current == item && IsKeyboardFocusWithin && _byKeyboard, IsKeyboardFocusWithin, _dropAt == item);
+        cell.Paint(_chosen.Contains(item), _current == item && HasKeyboard && _byKeyboard, HasKeyboard, _dropAt == item);
         cell.Opacity = _cut.Contains(item.Path) ? 0.45 : item.IsHidden ? 0.6 : 1;
     }
+
+    /// <summary>The files, and not the names of the columns above them: those have a frame of their own.</summary>
+    private bool HasKeyboard => IsKeyboardFocusWithin && !_header.IsKeyboardFocusWithin;
 
     private void PaintAll()
     {

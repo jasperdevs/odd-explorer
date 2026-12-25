@@ -45,7 +45,12 @@ internal sealed class ResultList : Border
     {
         _scroller.Content = _canvas;
         Child = _scroller;
-        _scroller.ScrollChanged += (_, _) => Realize();
+        _scroller.ScrollChanged += (_, e) =>
+        {
+            if (e.VerticalChange != 0)
+                FileTip.Interrupt();
+            Realize();
+        };
         SizeChanged += (_, _) => Realize();
         AutomationProperties.SetName(this, Words.T("Results"));
     }
@@ -372,6 +377,7 @@ internal sealed class ResultList : Border
         private readonly TextBlock _date = new() { FontSize = Sizes.SmallText, HorizontalAlignment = HorizontalAlignment.Right };
         private readonly TextBlock _size = new() { FontSize = Sizes.SmallText, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 2, 0, 0) };
         private bool _isChosen, _isOver;
+        private string? _path;
 
         public int Index { get; set; } = -1;
 
@@ -405,8 +411,9 @@ internal sealed class ResultList : Border
             Children.Add(_back);
             Children.Add(_pill);
             Children.Add(line);
-            MouseEnter += (_, _) => { _isOver = true; Paint(); };
-            MouseLeave += (_, _) => { _isOver = false; Paint(); };
+            MouseEnter += (_, _) => { _isOver = true; Paint(); FileTip.Over(this, () => _path); };
+            MouseMove += (_, _) => FileTip.Over(this, () => _path);
+            MouseLeave += (_, _) => { _isOver = false; Paint(); FileTip.Leave(this); };
         }
 
         public bool IsChosen
@@ -446,7 +453,9 @@ internal sealed class ResultList : Border
             bool hasSize = !row.IsFolder || sizeOfFolders;
             _size.Text = hasSize ? Words.Size(row.Size) : "";
             _size.Visibility = hasSize ? Visibility.Visible : Visibility.Collapsed;
-            ToolTip = row.Path;
+            if (_path != row.Path)
+                FileTip.Leave(this); // it is about the file that was here
+            _path = row.Path;
             AutomationProperties.SetName(this, $"{row.Name}, {Words.Kind(row.Kind)}, {_place.Text}, {_date.Text} {_size.Text}");
         }
 

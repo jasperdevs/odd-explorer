@@ -42,9 +42,11 @@ public partial class App
             return;
         }
 
+        StartTimes.Done("first");
         WriteDownFailures();
         _settings = new SettingsService();
         _settings.Load();
+        StartTimes.Done("settings");
         // A copy on a stick writes nothing into the system before somebody says so.
         if (_settings.IsNew && AppStoragePaths.IsPortable)
             _settings.Settings.StartWithSystem = false;
@@ -56,6 +58,7 @@ public partial class App
         Theme.Refresh();
         ApplyFluentControlTheme();
         Theme.Changed += ApplyFluentControlTheme;
+        StartTimes.Done("look");
         SingleInstance.Listen((what, words) => Dispatcher.BeginInvoke(() => Do(what, words)));
 
         ListenToCommands();
@@ -84,6 +87,7 @@ public partial class App
         FileActions.OpensFolder = path => Dispatcher.BeginInvoke(() => OpenFolder(path));
         FileActions.ShowsFile = path => Dispatcher.BeginInvoke(() => OpenFolder(path, shows: true));
 
+        StartTimes.Done("files");
         try
         {
             Installation.AddToMenu();
@@ -96,6 +100,7 @@ public partial class App
             AppDiagnostics.LogError("startup.system", ex);
         }
 
+        StartTimes.Done("system");
         _tray = new TrayIcon(_settings.Settings);
         _tray.Open += () => Do(AppRequest.Open);
         _tray.Search += () => Do(AppRequest.Search);
@@ -110,10 +115,13 @@ public partial class App
         ListenToSystem();
 
         // Started by the system it waits quietly for its shortcut.
+        StartTimes.Done("tray");
         if (setsUp)
             OpenSetup();
         else if (!quiet)
             Do(request, query);
+        StartTimes.Done("window");
+        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () => { StartTimes.Done("drawn"); StartTimes.Write(); });
         if (_hotkeyIsTaken && !quiet && _settings.Settings.HasSetUp)
             OpenSettings(); // it says so there, and another one can be chosen
         _ = ShowNewsAsync(byHand: false);

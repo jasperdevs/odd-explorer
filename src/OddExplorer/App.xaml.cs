@@ -39,8 +39,10 @@ public partial class App : Application
         if (QuietUpdate.Run(args) is { } done)
             Environment.Exit(done);
         PrepareSystem();
+        StartTimes.Done("program");
         var app = new App { _arguments = args };
         app.InitializeComponent();
+        StartTimes.Done("styles");
         app.Run();
     }
 

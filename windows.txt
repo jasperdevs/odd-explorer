@@ -1,20 +1,9 @@
-20261225-185648
-shell (ls Many).Count; reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v AppsUseLightTheme /t REG_DWORD /d 0 /f
+20261225-185837
+drag 460 310 1298 783
+shell Add-Type -Name N -Namespace W -MemberDefinition '[DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h,uint m,IntPtr w,string l,uint f,uint t,out IntPtr r);'; reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v AppsUseLightTheme /t REG_DWORD /d 0 /f; $r=[IntPtr]::Zero; [W.N]::SendMessageTimeout([IntPtr]0xffff,0x1a,[IntPtr]::Zero,'ImmersiveColorSet',2,2000,[ref]$r)
 wait 3000
 click 1276 130
 wait 800
 key Escape
-move 700 400
-wait 1500
-shell reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v AppsUseLightTheme /t REG_DWORD /d 1 /f
-wait 3000
-double 900 85
-wait 2000
-double 900 15
-wait 2000
-key F11
-wait 2000
-key F11
-wait 2000
-drag 1298 783 500 300
-wait 2000
+key Ctrl+,
+wait 2500

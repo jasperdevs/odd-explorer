@@ -1,12 +1,14 @@
-20261225-143543
-key Ctrl+Z
-wait 600
-key Ctrl+Shift+N
-wait 500
-type Fresh
-key Enter
-wait 600
+20261225-143626
+click 511 629
+wait 1500
+key Escape
+wait 400
 click 430 265
 click 430 297 Shift
 right 430 297
-wait 500
+wait 300
+click 511 521
+wait 600
+type Pack
+key Enter
+wait 800

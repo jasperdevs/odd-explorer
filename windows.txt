@@ -1,17 +1,11 @@
-20261225-150905
-shell (gci Target).Name; sp HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize AppsUseLightTheme 0
+20261225-150959
+shell sp HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize AppsUseLightTheme 0; $t=Add-Type -PassThru -Name W -Namespace N -MemberDefinition '[DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h,uint m,IntPtr w,string l,uint f,uint t,out IntPtr r);'; $r=[IntPtr]::Zero; $t::SendMessageTimeout([IntPtr]0xffff,0x1A,[IntPtr]::Zero,'ImmersiveColorSet',2,3000,[ref]$r)
 wait 2500
-key Tab
-wait 200
-key Tab
-wait 200
-key Tab
-wait 200
-key Down
-wait 200
-key Enter
-wait 700
+key Ctrl+T
+wait 900
+key Ctrl+Comma
+wait 900
+key Escape
+wait 300
 key Ctrl+W
-wait 400
-shell sp HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize AppsUseLightTheme 1
-wait 2500
+wait 300

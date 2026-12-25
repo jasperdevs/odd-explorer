@@ -1,25 +1,25 @@
-20261225-192448
-key Escape
-wait 300
+20261225-192543
+click 1000 720
 key Ctrl+L
 type %USERPROFILE%\Files\Words
 key Enter
-key Ctrl+T
-key Ctrl+L
-type %USERPROFILE%\Files\Target
-key Enter
-wait 800
-shell rm Target/*
-key Ctrl+Shift+Tab
-wait 700
-press 420 426
-move 430 410
-move 470 90
-wait 400
-wait 1200
-release 470 90
+wait 1000
+drag 925 456 480 600
 wait 1200
 key Ctrl+Z
+wait 1000
+press 925 456 Ctrl
+move 900 480 Ctrl
+move 500 600 Ctrl
+wait 600
+release 500 600 Ctrl
 wait 1200
-key F9
-wait 1500
+press 925 488
+move 915 480
+move 925 360
+wait 700
+release 925 360
+wait 1200
+drag 925 552 223 302
+wait 1200
+shell ls Target,Words,~/Documents -Name

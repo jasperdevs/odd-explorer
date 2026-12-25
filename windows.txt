@@ -1,26 +1,13 @@
-20261225-163154
-click 420 361
-wait 900
-click 420 361
-wait 900
-key Escape
-click 420 393
-click 420 457 Shift
-key Delete
-wait 500
-key Ctrl+Z
-key Delete
-wait 500
-click 215 461
-wait 800
-key Ctrl+A
-right 420 201
-wait 500
-key Escape
-key Shift+Delete
-wait 700
-key Escape
-right 420 233
-wait 400
+20261225-163308
+click 1135 174
+wait 300
+wait 1500
 wait 1
-key Escape
+shell ls -r Job -file -exclude Photo* | % { $_.FullName.Substring(29) + ' ' + (Get-FileHash $_ -a MD5).Hash.Substring(0,6) }; (ls 'Job/Alpha (2)').Count
+click 1100 700
+key Ctrl+Z
+wait 1500
+click 1240 174
+wait 700
+key Enter
+wait 1500

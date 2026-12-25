@@ -152,12 +152,19 @@ public class MenuTests(ITestOutputHelper output) : IDisposable
         string a = files.Text("a.txt"), b = files.Text(Path.Combine("deeper", "b.txt"));
         using (var session = await SystemMenu.OpenAsync([a, b], null, false, default).WaitAsync(Limit))
             session!.Entries.First(entry => entry.Verb == "copy").Invoke(0, 0, 0);
-        await Task.Delay(2000);
+        // The system does it in its own time, and another program may have the clipboard open just then.
         var read = new ShellThreads("Clipboard", 1, Limit).Run(() =>
         {
             Assert.True(Win.OleInitialize(0) >= 0);
-            using var data = WindowsClipboard.Current();
-            return FileClipboardFormats.Read(name => WindowsClipboard.Get(data, name))?.Paths;
+            IReadOnlyList<string>? paths = null;
+            for (int i = 0; i < 40 && paths is not { Count: 2 }; i++)
+            {
+                Thread.Sleep(250);
+                using var data = WindowsClipboard.Current();
+                paths = FileClipboardFormats.Read(name => WindowsClipboard.Get(data, name))?.Paths;
+            }
+
+            return paths;
         });
         Assert.Equal([a, b], read);
     }

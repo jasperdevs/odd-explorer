@@ -149,7 +149,10 @@ pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut file: File = options.open(&beside)?;
-    file.write_all(bytes)?;
+    // In pieces: Windows took twice as long for all of it in one call (docs-internal/SPEED.md).
+    for piece in bytes.chunks(1 << 20) {
+        file.write_all(piece)?;
+    }
     file.sync_all()?;
     drop(file);
     // On Windows a virus scanner opens a file that was just written, and for that moment nobody can replace it.

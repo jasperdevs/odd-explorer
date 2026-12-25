@@ -1,11 +1,12 @@
-20261225-123346
-key Ctrl+Z
+20261225-123406
+key Esc
 wait 700
 key Down
 wait 200
-key Ctrl+V
-wait 1500
-key Tab
-key Esc
-wait 500
-key Esc
+key Ctrl+Z
+wait 700
+click 800 700
+wait 200
+key Ctrl+Z
+wait 700
+shell ls Target

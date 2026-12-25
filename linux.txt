@@ -1,14 +1,13 @@
-20261225-151143
-key Alt+P
-key Ctrl+Tab
+20261225-151235
+drag 799 300 500 300
+wait 700
+drag 500 452 500 300
+wait 700
+key Ctrl+Comma
+wait 900
+key Escape
 wait 400
-drag 1299 500 800 500
+key Alt+F10
 wait 700
-drag 1303 500 800 500
-wait 700
-drag 600 811 600 450
-wait 700
-drag 600 814 600 450
-wait 700
-double 900 105
-wait 1200
+key Super+Up
+wait 900

@@ -1,2 +1,7 @@
-20261225-152613
-end
+20261225-160011
+click 900 713
+wait 700
+click 900 713
+wait 2500
+key Ctrl+L
+type Looks

@@ -1,5 +1,31 @@
-20261225-180622
-click 900 703
-wait 1200
-key Escape
+20261225-180806
+click 900 675
 wait 1500
+click 900 675
+wait 2500
+key Ctrl+L
+type C:\Users\runneradmin\Files\Mixed
+key Enter
+wait 1500
+key Ctrl+Shift+N
+type My Fast Folder
+key Enter
+wait 1500
+wheel 700 500 -1
+wait 500
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+wait 800

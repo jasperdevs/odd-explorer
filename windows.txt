@@ -1,3 +1,8 @@
-20261225-202903
-shell pwd; ls; (Get-Command python,ffmpeg,magick,7z -ea 0).Source
-shell mkdir ../Try/Many | out-null; cd ../Try; 1..6000 | % { [IO.File]::WriteAllText("$pwd/Many/file$_.txt", "$_") }; pwd; ls ..
+20261225-202937
+shell (ls -name) -join ' '
+shell (ls Looks,Mixed -name) -join ' '
+double 1140 35
+key Ctrl+L
+type %USERPROFILE%\Files
+key Enter
+wait 1500

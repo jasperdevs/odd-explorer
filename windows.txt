@@ -1,13 +1,20 @@
-20261225-151915
-click 1333 317
-wait 600
-key Escape
-key Escape
-key Ctrl+L
-type C:\Users\runneradmin\Files\Looks
-key Enter
-wait 400
+20261225-152012
+click 1208 420
+wait 800
+key Home
+key Down
+key Down
+wait 300
 click 1310 64
 wait 300
 click 1333 317
+wait 400
+click 1208 318
+wait 500
+key Ctrl+Comma
+wait 900
+type ask
+wait 600
+key Ctrl+A
+type tabs
 wait 600

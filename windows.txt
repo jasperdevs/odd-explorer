@@ -1,13 +1,10 @@
-20261225-121840
-click 1330 306
-wait 800
-key Home
-click 1139 130
-click 1180 167
+20261225-121910
+click 1276 130
+key Esc
+key Ctrl+T
+click 1208 130
+click 1208 130
+click 1242 130
 wait 500
-click 1258 169
-wait 500
-click 1258 169
-wait 500
-click 920 169
-wait 500
+click 1242 130
+wait 400

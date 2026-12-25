@@ -1,28 +1,27 @@
-20261225-123856
-key Ctrl+V
-wait 500
-key Esc
-wait 400
-key Esc
-wait 400
-key Esc
-wait 800
-key Ctrl+Z
-wait 1200
-key Ctrl+Z
-wait 1200
-key Ctrl+Z
-wait 800
-shell ls Empty Try
+20261225-123935
+key Enter
+wait 2500
 key Ctrl+L
 type /home/runner/Files/Try
 key Enter
 wait 400
-click 430 424
-key Down
+key End
 key Enter
 wait 800
 key Down
 wait 300
 key Down
+key Backspace
+wait 400
+key Ctrl+L
+type /home/runner/Files/Mixed
+key Enter
+wait 500
+click 1138 160
 wait 300
+click 1173 262
+wait 1200
+wheel 700 500 -5
+wait 500
+click 1172 160
+wait 400

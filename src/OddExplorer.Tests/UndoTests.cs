@@ -181,6 +181,22 @@ public class UndoTests
     });
 
     [Fact]
+    public void OfferedFoldersStandInTheMiddleOfTheirLine() => With("Documents/Taxes", (window, files) =>
+    {
+        window.Address.StartTyping("");
+        foreach (string typed in (string[])["Documents/", "Documents/T"])
+        {
+            window.Address.TypeForTests(files.PathOf(typed));
+            AppThread.Wait(400);
+        }
+
+        var line = Assert.Single(window.Address.Offered);
+        var name = (System.Windows.FrameworkElement)line.Child;
+        var at = name.TranslatePoint(new System.Windows.Point(0, 0), line);
+        Assert.Equal((10.0, 6.0), (Math.Round(at.X), Math.Round(at.Y)));
+    });
+
+    [Fact]
     public void AfterARefusedNameTheOldOneStandsThere() => With("Documents/Taxes", (window, files) =>
     {
         var items = window.Active.Items;

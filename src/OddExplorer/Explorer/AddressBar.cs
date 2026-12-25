@@ -372,6 +372,15 @@ internal sealed class AddressBar : Border
     public event Action<string, string>? Missing;
 
 
+    internal void TypeForTests(string text)
+    {
+        _completes = true;
+        _box.Text = text;
+        _box.CaretIndex = text.Length;
+    }
+
+    internal IEnumerable<Border> Offered => _suggested.Children.OfType<Border>();
+
     /// <summary>The folders that start with what is typed.</summary>
     private async void Suggest()
     {

@@ -675,6 +675,8 @@ internal sealed class PopupSurface : ViewSurface
             if (HostApp.FillEmpty is { } fill && PanelOf(surface.Root)?.Background is Media.SolidColorBrush { Color: { A: 255 } color } && color != _empty && Avalonia.Controls.TopLevel.GetTopLevel(this)?.TryGetPlatformHandle()?.Handle is { } window)
                 fill(window, (_empty = color).Value);
             Child?.Arrange(inside);
+            // When it stays as large as it was, Avalonia shows the picture from before what is in it got its place.
+            surface.Redraw();
             return finalSize;
         }
 

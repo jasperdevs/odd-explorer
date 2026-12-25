@@ -1,13 +1,16 @@
-20261225-193315
-click 1044 413
-wait 700
-key Down
+20261225-193351
+click 1076 409
+wait 500
+key Up
 key Return
-wait 1500
+wait 700
 key Escape
-wait 1000
-click 1174 160
+key Ctrl+L
+type ~/Files/Words
+key Enter
 wait 900
-key Escape
-key Ctrl+comma
+drag 480 295 1000 118
+wait 1200
+key Ctrl+Z
 wait 900
+shell ls Words Target

@@ -10,7 +10,7 @@ namespace OddExplorer.Engine.Tests;
 public class ReadingFoldersTests
 {
     /// <summary>Everything in the index after a scan, one line for each entry, in the order of the paths.</summary>
-    private static List<string> Scan(TempFolder tree, bool rust, int threads, string[] excluded, string[] otherRoots,
+    internal static List<string> Scan(TempFolder tree, bool rust, int threads, string[] excluded, string[] otherRoots,
         NameIndex? index = null, ScanMode mode = ScanMode.Full)
     {
         bool before = Core.Allowed;
@@ -30,7 +30,7 @@ public class ReadingFoldersTests
                 if (!path.StartsWith(tree.Path, StringComparison.Ordinal)) continue;
                 // Letter by letter as numbers too: a name that is no proper text must not look right by accident.
                 string name = string.Join(' ', ix.GetName(id).Select(letter => ((int)letter).ToString("x")));
-                lines.Add($"{path[tree.Path.Length..]} | {name} | {ix.Size[id]} | {ix.Mtime[id]} | {ix.Flags[id]}");
+                lines.Add($"{path[tree.Path.Length..]} | {name} | {ix.Size[id]} | {TimeOf(ix.GetName(id), ix.Mtime[id])} | {ix.Flags[id]}");
             }
             lines.Sort(StringComparer.Ordinal);
             lines.Add($"unreadable folders: {scanner.Unreadable}, folders in a cloud: {scanner.CloudFoldersNotEntered}");
@@ -41,6 +41,18 @@ public class ReadingFoldersTests
             Core.Allowed = before;
         }
     }
+
+    /// <summary>
+    /// The time of an entry for comparing the two ways. On Linux a name can be bytes that are no text. .NET gets
+    /// such a name with replacement signs and then cannot ask the file for its time (it gives the year 1601). Rust
+    /// asks with the bytes as they are and gets the real time, so the two differ there and Rust is right:
+    /// On_linux_a_name_that_is_no_text_has_its_real_time looks at that.
+    /// </summary>
+    internal static string TimeOf(string name, long ticks) => name.Contains('\uFFFD') ? "not compared" : ticks.ToString();
+
+    /// <summary>A name with a byte that can never be in UTF-8, as the path that Linux itself is asked with.</summary>
+    private static byte[] NoTextFile(TempFolder tree) =>
+        [.. System.Text.Encoding.UTF8.GetBytes(tree.Sub("no text ")), 0xFF, 0xFE, (byte)'.', (byte)'t', (byte)'x', (byte)'t', 0];
 
     private static bool Try(Action make)
     {
@@ -56,7 +68,7 @@ public class ReadingFoldersTests
     }
 
     /// <summary>Folders and files of every awkward kind. Gives what has to be taken away by hand at the end.</summary>
-    private static Action MakeAwkward(TempFolder tree, TempFolder outside)
+    internal static Action MakeAwkward(TempFolder tree, TempFolder outside)
     {
         var undo = new List<Action>();
         tree.File("a/one.txt", "12345");
@@ -133,7 +145,7 @@ public class ReadingFoldersTests
         {
             // On Linux a name is any bytes. .NET can't write such a name, so the system is asked directly.
             // A byte that can never be in UTF-8, and a sign of three bytes that ends after two.
-            byte[] file = [.. System.Text.Encoding.UTF8.GetBytes(tree.Sub("no text ")), 0xFF, 0xFE, (byte)'.', (byte)'t', (byte)'x', (byte)'t', 0];
+            byte[] file = NoTextFile(tree);
             byte[] folder = [.. System.Text.Encoding.UTF8.GetBytes(tree.Sub("no text folder ")), 0xE2, 0x82, 0];
             try
             {
@@ -193,7 +205,7 @@ public class ReadingFoldersTests
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, mode);
     }
 
-    private static string[] Excluded(TempFolder tree) => ["node_modules", " *.CACHE ", tree.Sub("private") + Path.DirectorySeparatorChar, ""];
+    internal static string[] Excluded(TempFolder tree) => ["node_modules", " *.CACHE ", tree.Sub("private") + Path.DirectorySeparatorChar, ""];
 
     [Fact]
     public void The_rust_library_is_beside_the_tests()
@@ -241,6 +253,38 @@ public class ReadingFoldersTests
         finally
         {
             undo();
+        }
+    }
+
+    [Fact]
+    public void On_linux_a_name_that_is_no_text_has_its_real_time()
+    {
+        if (!OperatingSystem.IsLinux()) return; // only there a program can make such a name
+        using var tree = new TempFolder("notext");
+        byte[] file = NoTextFile(tree);
+        int handle;
+        try { handle = open(file, 0x41 /* make it, for writing */, 0x1A4 /* rw-r--r-- */); }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return; }
+        if (handle < 0) return; // a file system that takes no such name
+        close(handle);
+        try
+        {
+            tree.File("plain.txt");
+            var listing = new Scanner.Listing();
+            Assert.Equal(Core.Read, Core.List(tree.Path, -1, listing, out _));
+            Assert.Equal(2, listing.Entries.Count);
+            long now = DateTime.UtcNow.Ticks, hour = TimeSpan.TicksPerHour;
+            foreach (Scanner.DirEntry entry in listing.Entries)
+            {
+                string name = listing.Name(entry).ToString();
+                // Both were made just now. The year 1601, which .NET gives for the one it cannot ask, is far from that.
+                Assert.True(entry.Mtime > now - hour && entry.Mtime < now + hour, $"{name}: {new DateTime(entry.Mtime, DateTimeKind.Utc):o}");
+                Assert.Equal(name != "plain.txt", name.Contains('\uFFFD'));
+            }
+        }
+        finally
+        {
+            unlink(file);
         }
     }
 
@@ -308,6 +352,9 @@ public class ReadingFoldersTests
         using var tree = new TempFolder("ask");
         using var outside = new TempFolder("outside");
         Action undo = MakeAwkward(tree, outside);
+        // Without the file whose name is no text: .NET cannot ask it for its time, Rust can, and a time counts in the
+        // order of the answers. That the two read everything else of it the same is compared in the tests above.
+        if (OperatingSystem.IsLinux()) Try(() => unlink(NoTextFile(tree)));
         string[] questions =
         [
             "file", "FILE 01", "fiel", "raedme", "readme", "README", "Readme.TXT", "файл", "ФАЙЛ", "фаил", "κείμενο", "ΚΕΊΜΕΝΟ",

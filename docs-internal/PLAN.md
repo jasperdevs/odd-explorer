@@ -3,7 +3,7 @@
 Kept current, so that anyone can go on from the repository alone. The short form of the rules: free, open, private, looks
 like OddSnap, never loses a file, only true claims. It never replaces the explorer of the system by itself.
 
-## Where it stands (24 December 2026)
+## Where it stands (25 December 2026)
 
 | Part | State |
 | --- | --- |
@@ -12,14 +12,14 @@ like OddSnap, never loses a file, only true claims. It never replaces the explor
 | Explorer window | Works: tabs, two sides, four views, search, preview, jobs, undo, renaming many, settings |
 | Copying, moving, deleting, undo | Works, also when it is stopped at any step. How: [FILES-NOTES.md](FILES-NOTES.md) |
 | Quick preview | Works on Windows and Linux. Playing on a Mac is tested in Actions |
-| Search engine | Works. Measured in [SPEED.md](SPEED.md), notes in [ENGINE-NOTES.md](ENGINE-NOTES.md). Next: the same in Rust, in `core/`, and the better one stays |
-| Command line, `oddexplorer` | Being built: every feature as a command |
+| Search engine | Works. Measured in [SPEED.md](SPEED.md), notes in [ENGINE-NOTES.md](ENGINE-NOTES.md). Folders are read in Rust (`core/`). Next: the index and the search too, and the better one stays |
+| Command line, `oddexplorer` | Works: every feature as a command, [COMMANDS.md](../docs/COMMANDS.md). It shares undo with the window |
 | Design of the family | Windows, website and README follow it. What we do differently is in [SHARED-CODE.md](SHARED-CODE.md) |
 | Pictures of the app | `tools/site_pictures.py`, from windows that `site-pictures.yml` draws on the three systems |
 | Menus, icons, "Open with", default for folders | Work on Windows, [SHELL-NOTES.md](SHELL-NOTES.md) says what has not run |
 | Checks in Actions | `check.yml` runs on every push |
-| Packages | Windows and Linux are made, installed, used, updated and removed by `packages.yml`. The Mac ones are waiting for a machine |
-| Website | Live and says that the app is coming. The new one is committed |
+| Packages | Windows and Linux are made, installed, used, updated and removed by `packages.yml`. The one for Intel Macs ran on a real Mac, the one for Apple silicon is waiting for a machine |
+| Website | Live, and says that the app is coming |
 
 ## Before the first release
 

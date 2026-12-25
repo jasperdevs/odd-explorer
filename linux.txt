@@ -1,14 +1,22 @@
-20261225-142012
+20261225-142103
+key Ctrl+W
+key Enter
+wait 500
 key Home
-move 1296 300
-wait 600
-drag 1296 215 1296 500
-wait 600
-key Alt+Left
+press 1294 230
+move 1294 500
+wait 300
+release 1294 500
 wait 500
-key Alt+Left
+key Alt+Up
 wait 500
-key Alt+Right
+double 520 392
 wait 500
-key Ctrl+T
-wait 700
+click 520 296
+click 520 360 Shift
+key Ctrl+C
+key Alt+Up
+double 520 264
+wait 400
+key Ctrl+V
+wait 1500

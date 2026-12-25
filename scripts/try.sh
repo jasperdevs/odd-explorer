@@ -41,7 +41,11 @@ echo "{\"HasSetUp\":true,\"WriteDiagnosticLogs\":true,\"StayOpen\":true,\"Folder
 run --background
 sleep 6
 alive "with settings"
-run invoice
+ps -o rss= -p "$(pgrep -x OddExplorer | head -1)" | awk '{printf "Memory when idle: %d MB\n", $1/1024}'
+run "$HOME/Files/Documents/Taxes"
+look 2-folder 4
+alive "with a folder open"
+run search invoice
 look 2-search 4
 alive "while searching"
 run settings

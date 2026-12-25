@@ -23,6 +23,8 @@ public partial class App
     private SpaceWindow? _space;
     private bool _isClosing;
 
+    partial void ListenToSystem();
+
     private void Begin(string[] arguments)
     {
         var (request, query) = SingleInstance.FromArguments(arguments);
@@ -57,6 +59,12 @@ public partial class App
         _finder.Start();
         _shared = new Workspace(_settings, _finder);
         _shared.Jobs.Changed += () => Dispatcher.BeginInvoke(ShowQuestion);
+        FileActions.Deletes = async paths =>
+        {
+            var job = _shared.Jobs.Delete(paths);
+            await job.Completion;
+            return job.Problems.FirstOrDefault(problem => !problem.IsNote) is { } problem ? JobsPanel.Why(problem) : null;
+        };
         FileActions.OpensFolder = path => OpenFolder(path);
         FileActions.ShowsFile = path => OpenFolder(path);
 
@@ -81,6 +89,7 @@ public partial class App
         _hotkey = new HotkeyService();
         _hotkey.Pressed += () => OpenSearch(null, toggles: true);
         UseHotkey();
+        ListenToSystem();
 
         // Started by the system it waits quietly for its shortcut.
         bool quiet = arguments.Contains("--background");
@@ -135,6 +144,12 @@ public partial class App
         if (_settingsWindow.WindowState == WindowState.Minimized)
             _settingsWindow.WindowState = WindowState.Normal;
         _settingsWindow.Activate();
+    }
+
+    private void OpenAbout()
+    {
+        OpenSettings();
+        _settingsWindow?.OpenPage("About");
     }
 
     private void OpenSpace(SpacePage page)

@@ -11,7 +11,7 @@ namespace OddExplorer.Tests;
 internal static class Rooms
 {
     public static readonly string[] All = ["Search", "SearchEmpty", "SearchNothing", "SearchPicture", "SearchFilter", "SearchLarge", "SearchNarrow", "Settings", "SettingsExplorer", "SettingsFolders", "SettingsInside", "SettingsAbout", "Setup", "SetupFiles", "SetupDone", "Space", "SpaceFolders", "SpaceDuplicates", "Rename", "Question",
-        "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerGroups", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "QuickPicture", "QuickText", "RenameMany", "Exists"];
+        "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerGroups", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "ExplorerJobs", "QuickPicture", "QuickText", "RenameMany", "Exists"];
 
     public static Window Open(string name, MadeUpFiles files)
     {
@@ -110,6 +110,17 @@ internal static class Rooms
         AppThread.Settle();
         if (name is "Explorer" or "ExplorerPreview" or "QuickPicture" or "QuickText" or "ExplorerColumns")
             window.Active.Items.Select([window.Active.Items.Items[0]]);
+        if (name == "ExplorerJobs")
+        {
+            // One that waits half way, and one that did not work.
+            using (var large = File.Create(files.PathOf("Videos/Harbour at night.mp4")))
+                large.SetLength(48_000_000);
+            files.Space.Jobs.Copy([files.PathOf("Documents/Taxes/Not there.pdf")], files.PathOf("Music"));
+            var job = files.Space.Jobs.Copy([files.PathOf("Videos/Harbour at night.mp4")], files.PathOf("Downloads"));
+            job.Pause();
+            AppThread.Until(() => window.Jobs.IsVisible && files.Space.Jobs.All[0].IsFinished && window.Jobs.ActualHeight > 170, "The jobs are not shown.");
+        }
+
         if (!name.StartsWith("Quick", StringComparison.Ordinal))
             return window;
         window.ShowQuickPreview();

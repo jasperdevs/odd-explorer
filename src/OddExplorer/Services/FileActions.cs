@@ -37,6 +37,22 @@ internal static partial class FileActions
             Reveal(path);
     }
 
+    /// <summary>The app sets this to its queue, so that what is deleted in the search can be undone too. Gives back what went wrong.</summary>
+    public static Func<IReadOnlyList<string>, Task<string?>>? Deletes { get; set; }
+
+    public static async Task DeleteAsync(IReadOnlyList<string> paths)
+    {
+        if (Deletes is { } deletes)
+        {
+            if (await deletes(paths) is { } problem)
+                throw new IOException(problem);
+            return;
+        }
+
+        foreach (string path in paths)
+            Delete(path);
+    }
+
     /// <summary>To the Recycle Bin or the Trash.</summary>
     public static void Delete(string path)
     {

@@ -29,16 +29,15 @@ internal sealed class JobsPanel : Border
         _jobs = jobs;
         Width = 380;
         MaxHeight = 420;
-        CornerRadius = new CornerRadius(8);
-        BorderThickness = new Thickness(1);
-        Padding = new Thickness(16, 8, 16, 12);
         HorizontalAlignment = System.Windows.HorizontalAlignment.Right;
         VerticalAlignment = VerticalAlignment.Bottom;
         Margin = new Thickness(0, 0, 16, 12);
         Visibility = Visibility.Collapsed;
-        SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorQuarternaryBrush");
-        SetResourceReference(BorderBrushProperty, "SurfaceStrokeColorFlyoutBrush");
-        Child = new ScrollViewer { Content = _lines, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        // The shadow belongs to an empty box behind the text, which would get blurred with it otherwise.
+        var back = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Direction = 270, Opacity = Theme.IsDark ? 0.4 : 0.18 } };
+        back.SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorQuarternaryBrush");
+        back.SetResourceReference(BorderBrushProperty, "SurfaceStrokeColorFlyoutBrush");
+        Child = new Grid { Children = { back, new ScrollViewer { Content = _lines, Margin = new Thickness(16, 8, 16, 12), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false } } };
         AutomationProperties.SetName(this, Words.T("What is being done"));
         jobs.Changed += JobsChanged;
         _timer.Tick += (_, _) => Update();

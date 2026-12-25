@@ -66,12 +66,25 @@ if ($LASTEXITCODE -ne 0) { throw 'The files were not made.' }
 New-Item -ItemType Directory -Force $data | Out-Null
 @{ HasSetUp = $true; WriteDiagnosticLogs = $true; StayOpen = $true; Folders = @($files); ContentFolders = @("$files\Documents") } | ConvertTo-Json | Set-Content (Join-Path $data 'settings.json')
 
+# How long it takes until the first window is there. The first start reads everything from the disk, the second is what people have.
+foreach ($time in 1, 2, 3) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $first = Start-Process $program -ArgumentList "`"$files`"" -PassThru
+    while (-not $first.HasExited -and $first.MainWindowHandle -eq 0 -and $clock.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 10; $first.Refresh() }
+    "Start ${time}: $($clock.ElapsedMilliseconds) ms until the window"
+    Stop-App
+}
+
 Start-Process $program -ArgumentList '--background'
 Start-Sleep 6
 Assert-Runs 'after its start'
 $memory = [int]((Get-Process OddExplorer | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)
 "Memory when idle, with $((Get-ChildItem $files -Recurse).Count) files: $memory MB"
-Start-Process $program -ArgumentList 'invoice'
+Start-Process $program -ArgumentList "`"$files\Documents\Taxes`""
+Save-Look '2-folder' 4
+$memory = [int]((Get-Process OddExplorer | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)
+"Memory with a folder open: $memory MB"
+Start-Process $program -ArgumentList 'search', 'invoice'
 Save-Look '2-search' 4
 Start-Process $program -ArgumentList 'settings'
 Save-Look '3-settings' 4
@@ -100,4 +113,5 @@ if (Test-Path $program) { throw 'The program is still there after removing it.' 
 $start = (Get-ItemProperty 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -ErrorAction Ignore).OddExplorer
 if ($start) { throw "Windows would still start it: $start" }
 if (-not (Test-Path (Join-Path $files 'Documents\A brandnew note.txt'))) { throw 'Removing it took files along.' }
+if ((Get-ItemProperty 'HKCU:\SOFTWARE\Classes\Directory\shell' -ErrorAction Ignore).'(default)' -like '*OddExplorer*') { throw 'Folders would still open with it.' }
 'Installed, used, updated and removed.'

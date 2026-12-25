@@ -37,6 +37,9 @@ styles in `App.xaml` go the same way.
 | `src/OddExplorer/Own/ReadingParts.cs` | parts of `PrivateInfoHider.cs`, `CaptureOutputService.cs` | The text recognition needs one type and one function from there |
 | `src/OddExplorer/Own/WebpCodec.Windows.cs` | `Services/WebpCodec.cs` | Theirs brings SkiaSharp, 10 MB, only to read WebP on Windows |
 | `src/OddExplorer.Desktop/Own/Systems.cs` | `Platform/Systems.cs` | Without sound, which belongs to recordings |
+| `src/OddExplorer.Desktop/Own/MacIcons.cs` | `UI/MacIcons.cs` | More icons have a counterpart from macOS |
+| `src/OddExplorer.Desktop/Own/MacApp.cs` | none | We are in the Dock, with a menu. OddSnap is only in the menu bar |
+| `src/OddExplorer.Toolkit/Fonts/Icons.ttf` | `Fonts/Icons.ttf` | More icons. Made by `build-icons.py` next to it; an icon that is not in there shows nothing on Linux |
 | `src/OddExplorer.Desktop/Own/SystemParts.cs` | `Services/SystemParts.cs` | Only the parts that the shared code asks for |
 | `src/OddExplorer.Desktop/Services/HotkeyService.cs` | `Services/HotkeyService.cs` | One shortcut |
 | `src/OddExplorer/UI/SettingsWindow.xaml`, `.xaml.cs` | the same | Frame, sidebar and cards are theirs. The pages are ours and are built in code |

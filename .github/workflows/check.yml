@@ -39,7 +39,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq xvfb dbus-x11 libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme libpoppler-glib8 xdg-utils
+          sudo apt-get install -yq xvfb dbus-x11 libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme-full libpoppler-glib8 xdg-utils
       - name: Copying, moving, deleting and undo
         if: always()
         run: dotnet test src/OddExplorer.Files.Tests --logger "console;verbosity=normal"
@@ -102,7 +102,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq xvfb openbox dbus-x11 fonts-cantarell fonts-noto-core fonts-noto-cjk tesseract-ocr libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme libpoppler-glib8
+          sudo apt-get install -yq xvfb openbox dbus-x11 fonts-cantarell fonts-noto-core fonts-noto-cjk tesseract-ocr libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme-full libpoppler-glib8
       - name: Test the app
         run: dotnet test src/OddExplorer.Desktop.Tests --logger "console;verbosity=normal"
       - name: Build

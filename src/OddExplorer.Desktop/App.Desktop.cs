@@ -1,4 +1,5 @@
 using System.Windows;
+using OddExplorer.Services;
 using OddSnap.Services;
 using OddSnap.UI;
 using Desktop = OddSnap.Toolkit.Desktop;
@@ -23,6 +24,8 @@ public partial class App
         try
         {
             Desktop.Current = OddSnap.Platform.Systems.Open();
+            if (OperatingSystem.IsMacOS())
+                OddSnap.Platform.MacApp.UseDock();
         }
         catch (InvalidOperationException ex)
         {
@@ -33,6 +36,12 @@ public partial class App
 
         Theme.OnSystemThemeChanged();
         ApplyFluentControlTheme();
+    }
+
+    partial void ListenToSystem()
+    {
+        if (OperatingSystem.IsMacOS())
+            OddSnap.Platform.MacApp.Listen(path => Do(AppRequest.Open, path), () => Do(AppRequest.Settings), OpenAbout, () => Do(AppRequest.Quit));
     }
 
     /// <summary>The controls look like those of the system, in its light or dark mode and its accent.</summary>

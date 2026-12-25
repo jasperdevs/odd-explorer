@@ -97,7 +97,7 @@ internal sealed class ItemPictures
                 {
                     if (Icons.Count > 4000)
                         Icons.Clear();
-                    Icons[iconKey] = icon = ToPicture(FilePictures.Icon(path, wish.Item.IsFolder, wish.Size));
+                    Icons[iconKey] = icon = ToPicture(FilePictures.Icon(path, wish.Item.IsFolder, wish.Size) ?? PlainIcons.Draw(wish.Item.IsFolder, wish.Size));
                 }
 
                 if (icon is not null)

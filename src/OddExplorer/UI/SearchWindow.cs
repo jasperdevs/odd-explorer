@@ -630,7 +630,7 @@ internal sealed class SearchWindow : CaptureToolbarWindow
         Search(keepPlace: true);
     }
 
-    private void DeleteChosen()
+    private async void DeleteChosen()
     {
         var chosen = _list.Chosen;
         string where = Words.T(OperatingSystem.IsWindows() ? "You can get it back from the Recycle Bin." : "You can get it back from the Trash.");
@@ -639,18 +639,17 @@ internal sealed class SearchWindow : CaptureToolbarWindow
             return;
         try
         {
-            foreach (var row in chosen)
-            {
-                FileActions.Delete(row.Path);
-                _finder.Engine.RefreshEntry(row.Path);
-            }
-
+            await FileActions.DeleteAsync([.. chosen.Select(row => row.Path)]);
             Say(Words.T("Deleted {0}", what));
         }
-        finally
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            Search(keepPlace: true);
+            Say(ex.Message);
         }
+
+        foreach (var row in chosen)
+            _finder.Engine.RefreshEntry(row.Path);
+        Search(keepPlace: true);
     }
 
     private bool Ask(string title, string message, string answer, bool danger)

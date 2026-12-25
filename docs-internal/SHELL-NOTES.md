@@ -26,7 +26,7 @@
 ## What the test runners need
 
 - `ODDEXPLORER_TEST_DESKTOP=1` turns on the tests that open windows, use the clipboard or change settings. Never on a PC somebody uses.
-- Linux: `libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme libpoppler-glib8 xdg-utils`.
+- Linux: `libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme-full libpoppler-glib8 xdg-utils`.
 - `dotnet test src/OddExplorer.Shell.Tests` (Windows runs both targets, the others `net9.0`).
 
 ## Not run yet

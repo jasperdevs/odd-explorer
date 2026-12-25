@@ -82,7 +82,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq xvfb openbox imagemagick tesseract-ocr dbus-x11 x11-xserver-utils fonts-cantarell fonts-noto-core fonts-noto-cjk
+          sudo apt-get install -yq xvfb openbox imagemagick tesseract-ocr dbus-x11 x11-xserver-utils adwaita-icon-theme-full libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info libpoppler-glib8 fonts-cantarell fonts-noto-core fonts-noto-cjk
           chmod +x dist/*.AppImage
           # Unpacked, because there is no FUSE. Every start uses the same folder, so none may delete it at its end.
           export APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1

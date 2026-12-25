@@ -1,26 +1,31 @@
 # How OddExplorer is put together
 
 ```
+src/OddExplorer.Files          reads folders, copies, moves, deletes, renames and undoes. Drives and places
 src/OddExplorer.Engine         finds files: the list of names, the order, staying current, inside files, sizes, duplicates
-src/OddExplorer.Cli            oddex, the same on the command line
+src/OddExplorer.Shell          what the system adds: its menu, icons, thumbnails, "Open with", facts, default for folders
+src/OddExplorer.Cli            oddex, the search on the command line
 src/OddExplorer                the app: Windows (WPF), and the source of the others
+src/OddExplorer/Explorer       the explorer window
 src/OddExplorer.Desktop        the Linux and macOS version: compiles src/OddExplorer again, plus what each system needs
-src/OddExplorer.Toolkit        OddSnap's parts of WPF for Linux and macOS (project file only)
+src/OddExplorer.Toolkit        OddSnap's parts of WPF for Linux and macOS (project file, and our font of icons)
 src/OddExplorer.Generator      connects the XAML files to their code there (project file only)
-src/OddExplorer.Engine.Tests   the engine on made-up trees
-src/OddExplorer.Tests          the Windows app, with pictures of every window
-src/OddExplorer.Desktop.Tests  the same tests on the Linux and macOS version, in memory
-src/OddExplorer.Bench          how quick it is, on a made-up tree of a million files
-external/odd-snap            OddSnap, for its look. Read docs-internal/SHARED-CODE.md before touching anything about it
-scripts, tools               packages, releases, trying them on a clean machine, building quietly
-site                         the website
+src/OddExplorer.*.Tests        the libraries on made-up files; the app with pictures of every window
+src/OddExplorer.Bench          how quick the search is, on a made-up tree of a million files
+external/odd-snap              OddSnap, for its look. Read docs-internal/SHARED-CODE.md before touching anything about it
+scripts, tools                 packages, releases, trying them on a clean machine, building quietly
+site                           the website
 ```
 
 ## Rules
 
-- The engine knows nothing about windows, and the windows nothing about files on the disk except through `Finder`,
-  `FileActions` and `PreviewPane`. [ENGINE-API.md](docs-internal/ENGINE-API.md) is what the engine offers,
-  [ENGINE-NOTES.md](docs-internal/ENGINE-NOTES.md) how it works inside.
+- The three libraries know nothing about windows and nothing about each other. What they offer is in
+  [FILES-API.md](docs-internal/FILES-API.md), [ENGINE-API.md](docs-internal/ENGINE-API.md) and
+  [SHELL-API.md](docs-internal/SHELL-API.md), how they work inside in the `-NOTES.md` next to them.
+- **Whatever changes a file goes through `FileJobs`**: one queue, a journal on the disk before each step, and undo. The window
+  never copies, moves or deletes anything by itself.
+- **Nothing that touches a disk runs on the thread of the window.** A drive that sleeps or a network that is gone may not
+  hold it up.
 - Windows, texts and settings are written once, in `src/OddExplorer`. What calls Windows itself is in `Name.Windows.cs`, and
   its counterpart in `src/OddExplorer.Desktop`.
 - Every text goes through `Words.T`, or is set on a control of a window that `LocalizationService.ApplyTo` knows.
@@ -33,11 +38,18 @@ site                         the website
 
 ## What happens
 
-1. `App.Startup.cs` lets only one OddExplorer run per person. A second one hands over what it was asked for and closes.
+1. `App.Startup.cs` lets only one OddExplorer run per person. A second one hands over what it was asked for and closes, so a
+   folder from another program comes as a tab.
 2. `Finder` opens the engine, which loads the list of last time in a moment, answers from it at once, and catches up with
    the disk behind it.
-3. The shortcut opens `SearchWindow`. Every letter asks the engine; an answer that comes too late is dropped.
-4. `ResultList` only makes the rows that can be seen, however many there are.
+3. `ExplorerWindow` has tabs (`Tab`), each with one or two `Pane`s. A pane shows a `Location`: a folder, a search, the first page
+   or the trash. `FolderModel` reads a folder in portions and watches it, `Arranger` sorts and groups on another thread.
+4. `ItemsView` draws all four views and only makes the cells that can be seen, however many files there are. `ItemPictures`
+   brings icons and thumbnails later, and only for what is still in sight.
+5. `Commands` is everything that can be done with files, the same for keys, menus and dragging. `JobsPanel` shows what takes
+   longer than a moment.
+6. The shortcut opens `SearchWindow`, from anywhere. Every letter asks the engine; an answer that comes too late is dropped.
+   The box in the explorer asks the same engine, and walks through folders that are not in the list, like a stick.
 
 ## Decisions
 
@@ -47,6 +59,11 @@ site                         the website
   piece of memory and are gone through on all processors. SQLite holds the texts from inside files, where it is good.
 - **`oddex` is its own program,** because on Windows a program is either for the terminal or for windows. It asks the app
   that runs, and reads the saved list when none does.
+- **A list of our own** instead of WPF's: the same code has to run on the toolkit for Linux and macOS, and a grid that only makes
+  what can be seen is not part of WPF.
+- **Folders and files are not tied to the search.** The explorer works before the list of names is ready, and without it.
+- **The default for folders** is three keys in the part of the registry that belongs to the person. What was there is kept and put
+  back. Never tried on the computer of the owner, only on a registry in a file and in Actions.
 - **WebP on Windows** is only shown and not read for words: OddSnap's reader would add 10 MB.
 
 ## Building

@@ -283,7 +283,7 @@ internal sealed class SpaceWindow : Window
         _delete.Content = chosen > 1 ? Words.T("Delete {0}", Words.Number(chosen)) : Words.T("Delete");
     }
 
-    private void DeleteChosen()
+    private async void DeleteChosen()
     {
         var paths = _page == SpacePage.Duplicates ? _boxes.Where(one => one.Box.IsChecked == true).Select(one => one.Path).ToList() : _list.Chosen.Select(row => row.Path).ToList();
         if (paths.Count == 0)
@@ -292,24 +292,26 @@ internal sealed class SpaceWindow : Window
         string where = Words.T(OperatingSystem.IsWindows() ? "You can get it back from the Recycle Bin." : "You can get it back from the Trash.");
         if (!ThemedConfirmDialog.Confirm(this, paths.Count == 1 ? "Delete this?" : "Delete these?", what + "\n\n" + where, "Delete", "Cancel"))
             return;
-        int gone = 0;
         string? problem = null;
-        foreach (string path in paths)
+        if (_page == SpacePage.Duplicates && paths.Where(path => !AnotherCopyIsThere(path, paths)).ToList() is { Count: > 0 } last)
         {
-            try
-            {
-                if (_page == SpacePage.Duplicates && !AnotherCopyIsThere(path, paths))
-                    throw new IOException(Words.T("{0} was kept, because its other copy has changed since.", Path.GetFileName(path)));
-                FileActions.Delete(path);
-                _finder.Engine.RefreshEntry(path);
-                gone++;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
-            {
-                problem = ex.Message;
-            }
+            problem = Words.T("{0} was kept, because its other copy has changed since.", Path.GetFileName(last[0]));
+            paths = [.. paths.Except(last)];
         }
 
+        try
+        {
+            if (paths.Count > 0)
+                await FileActions.DeleteAsync(paths);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            problem = ex.Message;
+        }
+
+        int gone = paths.Count(path => !File.Exists(path) && !Directory.Exists(path));
+        foreach (string path in paths)
+            _finder.Engine.RefreshEntry(path);
         if (_page == SpacePage.Duplicates)
         {
             _found = [.. _found!.Select(group => group with { Paths = [.. group.Paths.Where(File.Exists)] }).Where(group => group.Paths.Count > 1)];

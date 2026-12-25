@@ -1,6 +1,7 @@
-# Research: what OddSearch has to be
+# Research: what OddExplorer has to be
 
-Written on 24 December 2026. The long version with every source is [RESEARCH-competition.md](RESEARCH-competition.md).
+Written on 24 December 2026. The long versions with every source: [RESEARCH-explorers.md](RESEARCH-explorers.md) about file
+explorers, [RESEARCH-competition.md](RESEARCH-competition.md) about searching.
 
 ## Why OddSnap works
 
@@ -11,42 +12,42 @@ Written on 24 December 2026. The long version with every source is [RESEARCH-com
 - **Sensible from the start.** The settings are there for the few who look. Nobody has to.
 - **It keeps what you have.** Settings and pictures survive crashes and full disks.
 
-For a search app this means: one shortcut, one box, the right file on top, Enter. No question about what to index, no
-progress bar to wait for, no explanation needed.
+A file explorer is different in one thing: people already know how one works. So the keys, the menus and the places are those
+of their system, and what is new needs no explanation: the search box finds the file, undo brings it back.
 
-## What others do
+## What others get wrong, and what we do
 
-| | What people like | What they miss |
-| --- | --- | --- |
-| [Everything](https://www.voidtools.com/faq/) (Windows, free, closed) | Finds every name at once, small | A table of names, no order by what you probably want, no typing mistakes, needs a service or administrator rights |
-| [Windows Search](https://www.windowscentral.com/microsoft/windows-11/microsoft-broke-windows-11-search-by-trying-to-fix-it) | It is there | Slow, web results |
-| [Spotlight](https://discussions.apple.com/thread/256178172) | It is there, looks inside files | Files that are not found, an index that has to be built again |
-| Alfred, Raycast | Quick to use | [Rely on the index of Spotlight](https://dev.to/pickuma/raycast-vs-alfred-which-macos-productivity-launcher-wins-in-2026-2d5k), the full version costs money |
-| [Cling](https://github.com/FuzzyIdeas/Cling) (Mac) | Own index, quick, open | The free version stops at 500 results, only names |
-| [FSearch](https://linuxiac.com/fsearch-returns-after-a-three-year-hiatus-with-version-0-3/) (Linux) | Everything for Linux | Only names |
-| [Baloo](https://bugs.kde.org/show_bug.cgi?id=500665), [LocalSearch](https://discourse.gnome.org/t/localsearch-3-is-eating-my-battery-in-gnome-51/40445) (Linux) | Built in | People turn them off because of the load |
+| What people complain about | What we do |
+| --- | --- |
+| Windows that wait for a disk, the network or a program that added a menu entry | Nothing that touches a disk runs on the thread of the window. Entries of other programs come late and may be left out |
+| Search that is slow or does not find it | Our own list of names, in memory. It answers between two key presses |
+| Copies that stop at the first problem, or leave files out without a word | One queue goes on with the rest and lists what did not work, and why |
+| Undo with holes: replaced files are gone, and history ends with a restart | Replaced files go to the trash and come back with undo, also after a restart |
+| "Replace" on a Mac deletes what was only in the old folder | Merging is what is offered first |
+| Views that are forgotten, tabs that are lost | Each folder keeps its view, and the tabs of last time come back |
+| Common entries one click deeper, menus that move under the pointer | Our own short menu is there at once, and what others added has a place of its own in it |
+| Windows only, or paid | Free, open and the same on Windows, Mac and Linux |
 
-**Every good one must** find all files and not most of them, answer while you type, stay current by itself, and cost
-nothing while you do something else.
+## What every good one has, and so do we
 
-**They all get wrong** at least one of these: names or contents but not both well, no order that helps, no tolerance for
-typing mistakes, an index of somebody else, a load nobody asked for, or a price for the part that matters.
-
-**Someone switches** for the same free app on all their computers, a first result that is the right one, and search inside
-files that only runs where they asked for it.
+Tabs, two sides, the keys of the system, undo and redo, folders that show changes at once, a preview with the space bar,
+renaming many with a preview, network and cloud folders, drives with their free space, thumbnails, file names in every
+alphabet, everything by keyboard and for screen readers.
 
 ## What this decides for the first version
 
-1. Our own list of names on all three systems, never the index of the system.
-2. Order before completeness: how well it matches, what was opened from here often or lately, what is new. Names that are
-   close come when nothing fits exactly.
-3. No administrator rights. Reading the table of the disk directly is quicker, but [Windows allows it only to
-   administrators](https://learn.microsoft.com/en-us/windows/win32/fileio/using-the-change-journal-identifier). It is used
-   when OddSearch happens to have them, and never asked for.
-4. Inside files only in folders that someone chose, one file at a time, with low priority. This is what people hate most
-   about the built in ones.
-5. Files that are only in the cloud are listed and never opened, so nothing is downloaded.
-6. Large files and duplicates, because the list already knows the sizes. The person decides what goes, and it goes to the
-   Recycle Bin.
-7. Not in the first version: starting programs, a calculator, plugins, web search, tags, moving files around. Others do
-   these well, and each would cost the simple first action.
+1. **Never lose a file.** This comes before every other quality. See [FILES-SPEC.md](FILES-SPEC.md).
+2. **Our own list of names** on all three systems, never the index of the system. Good order first: how well it matches, what was
+   opened often or lately, what is new.
+3. **No administrator rights.** Reading the table of the disk directly is quicker, but [Windows allows it only to
+   administrators](https://learn.microsoft.com/en-us/windows/win32/fileio/using-the-change-journal-identifier).
+4. **Inside files** only in folders that someone chose, one file at a time, with low priority.
+5. **Files that are only in the cloud** are listed and never opened, so nothing is downloaded by itself.
+6. **It never makes itself the default.** That is one switch in the settings, and turning it off puts everything back.
+7. **Not in the first version:** looking into archives like into folders, servers (FTP, SFTP), tags, themes, plugins, starting
+   programs, a tree of folders. A tree is asked for most in other explorers, so it comes first afterwards.
+
+## What not to say
+
+"The only free explorer for all three systems" (Ferail, Sigma File Manager and Double Commander exist) and "nobody checks copies"
+(Total Commander can).

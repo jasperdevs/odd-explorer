@@ -1,10 +1,17 @@
-20261225-121408
-right 420 303
-key Esc
-click 400 153
+20261225-121434
+click 420 233
+key Space
+key Right
 wait 300
+key Down
 key Esc
-key Alt+Left
 key Ctrl+L
-type %USERPROFILE%\Files\Photos
+type C:\Users\runneradmin\Files\Mixed
 key Enter
+type orchard garden
+key Space
+wait 300
+key Down
+wait 500
+key Down
+wait 500

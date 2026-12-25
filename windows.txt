@@ -1,9 +1,15 @@
-20261225-122951
-start
-wait 1500
-click 571 230
-click 549 82
-wait 1200
-key Ctrl+T
-wait 500
-key Ctrl+W
+20261225-123017
+key Tab
+key Tab
+key Tab
+key Tab
+key F6
+key Down
+key Down
+key Enter
+key Alt+D
+key Esc
+key Down
+key Shift+F10
+key Down
+key Esc

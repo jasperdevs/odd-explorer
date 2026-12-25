@@ -1,11 +1,17 @@
-20261225-190156
-click 384 260
-click 384 305
-click 384 350
-wait 1000
-click 384 260
-wait 800
-click 1026 693
-wait 2500
-click 1045 260
-wait 2500
+20261225-190239
+click 767 464
+wait 2000
+key Escape
+wait 1200
+click 800 750
+key Ctrl+Z
+wait 2000
+key Ctrl+L
+type %USERPROFILE%\Files\Dups
+key Enter
+wait 1500
+key Ctrl+Shift+Z
+key Ctrl+Y
+wait 2000
+key Ctrl+Z
+wait 1500

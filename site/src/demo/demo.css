@@ -1,5 +1,5 @@
 /* The copy of the app that the page shows at work. Sizes are the app's own, times --u, which is smaller in the pictures.
-   It is always dark, like every picture of the family. The colors are the real window's, on a Mac with the grey accent. */
+   It is always dark, like every picture of the family. The colors are the real window's, with the blue that a Mac comes with. */
 .app {
   --top: #0a0a0a; --base: #202020; --text: #fff; --soft: #b4b4b4; --edge: #343434; --fill: #3a3a3a; --hover: #2d2d2d; --tile: #2d2d2d; --field: #2d2d2d; --rim: transparent; --card: #2b2b2b; --pop: #2c2c2c; --track: #4a4a4a; --full: #ff8a80;
   --accent: #c4c9ce; --on-accent: #1b1b1b; --round: 8; --control: 4; --side: calc(212 * var(--u));
@@ -7,13 +7,13 @@
   border-radius: calc(var(--round) * var(--u)); background: var(--base); color: var(--text); font-size: calc(14 * var(--u)); line-height: 1.35; text-align: start; text-wrap: initial;
   box-shadow: 0 0 0 1px rgb(128 140 155 / 0.4), 0 calc(24 * var(--u)) calc(60 * var(--u)) rgb(0 0 0 / 0.4); cursor: default; user-select: none;
 }
-.app.mac { --top: #3d3d3d; --base: #252525; --field: #434343; --rim: #505050; --card: #303030; --round: 14; --control: 7; }
-/* On a Mac the sidebar is a sheet of glass from the top to the bottom, with the color behind the window in it. */
+.app.mac { --accent: #0a84ff; --on-accent: #fff; --top: #3d3d3d; --base: #252525; --field: #434343; --rim: #505050; --card: #303030; --round: 14; --control: 7; }
+/* On a Mac the sidebar goes from the top to the bottom. Plain grey: the color of the page never shines through. */
 .app.mac:has(.app-side) > :is(.app-top, .app-bar, .app-main, .app-foot) { padding-inline-start: var(--side); }
 .app.mac:has(.app-side) > .app-main { position: static; }
 .app.mac:has(.app-side) > .app-bar { padding-inline-start: calc(var(--side) + 8 * var(--u)); }
 .app.mac:has(.app-side) > .app-foot > :first-child { margin-inline-start: calc(14 * var(--u)); }
-.app.mac:has(.app-side) .app-side { position: absolute; z-index: 1; inset: calc(7 * var(--u)) auto calc(7 * var(--u)) calc(7 * var(--u)); width: calc(var(--side) - 7 * var(--u)); padding-top: calc(42 * var(--u)); border: 1px solid rgb(255 255 255 / 0.13); border-radius: calc(11 * var(--u)); background: color-mix(in srgb, var(--brand-dark) 72%, #1c1c1c); --soft: #c0cbcf; --hover: rgb(255 255 255 / 0.09); --fill: rgb(255 255 255 / 0.17); --track: rgb(255 255 255 / 0.2); }
+.app.mac:has(.app-side) .app-side { position: absolute; z-index: 1; inset: 0 auto 0 0; width: var(--side); padding-top: calc(49 * var(--u)); border-inline-end-color: #171718; background: #26272b; --hover: rgb(255 255 255 / 0.09); --fill: rgb(255 255 255 / 0.17); --track: rgb(255 255 255 / 0.2); }
 .app.mac:has(.app-side) .app-window-buttons { position: absolute; z-index: 2; left: calc(21 * var(--u)); top: calc(22 * var(--u)); margin: 0; }
 .app small { color: var(--soft); font-size: calc(12 * var(--u)); line-height: 1.3; }
 .app :is(p, pre, ul, dl, dd) { margin: 0; }
@@ -100,6 +100,8 @@
 .app .app-side button.drive { height: calc(37 * var(--u)); }
 .app .app-side button:is(:hover, .hot) { background: var(--hover); }
 .app .app-side button.on { background: var(--fill); }
+.app.mac .app-side button.on { --soft: #fff; background: var(--accent); }
+.app.mac .app-side button.on i > i { background: #fff; }
 .app-side .app-icon { color: var(--soft); }
 .app-side button > span { flex: 1; overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .app-side span > i { display: block; overflow: hidden; height: calc(3 * var(--u)); margin-top: calc(1 * var(--u)); border-radius: calc(2 * var(--u)); background: var(--track); }

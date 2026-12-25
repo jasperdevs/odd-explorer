@@ -3,8 +3,8 @@
     python tools/site_pictures.py <folder with pictures> <folder for the result>
 
 The windows are drawn by the tests, with ODDEXPLORER_TEST_PICTURES=<folder>, ODDEXPLORER_TEST_GLASS=1 and
-ODDEXPLORER_TEST_SCALE=2. With glass the sidebar of the Mac is a hole in the picture, and what macOS does there is done
-here: what is behind the window, blurred, with a little of the color of a sidebar on it. Needs Pillow.
+ODDEXPLORER_TEST_SCALE=2. With glass the sidebar of the Mac is a hole in the picture. A plain grey goes there: the color
+around the window never shines through. Needs Pillow.
 """
 import os
 import sys
@@ -12,7 +12,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SOLID, LIGHT = (6, 122, 148), (24, 129, 156)
+SOLID, LIGHT, SIDEBAR = (6, 122, 148), (24, 129, 156), (38, 39, 43)
 TITLES = {"RenameMany": "Rename", "SpaceDuplicates": "Duplicates"}
 S = 2  # everything is drawn twice as large and made smaller at the end
 
@@ -71,14 +71,9 @@ def put(picture, window, x, y, width, system, buttons=26):
         shadow.paste(mask.point(lambda a: a * dark // 255), (left, top + int(far * S)))
         picture.paste((0, 14, 20, 255), (0, 0), shadow.filter(ImageFilter.GaussianBlur(soft * S)))
     if system == "mac":
-        # What macOS puts behind the glass of a sidebar.
-        area = (max(0, left), max(0, top), min(picture.width, left + window.width), min(picture.height, top + window.height))
-        behind = Image.new("RGBA", window.size, SOLID + (255,))
-        behind.paste(picture_without_shadow(picture).crop(area), (area[0] - left, area[1] - top))
-        behind = behind.filter(ImageFilter.GaussianBlur(40 * S))
-        glass = Image.blend(behind, Image.new("RGBA", window.size, (38, 39, 42, 255)), 0.66)
-        glass.alpha_composite(window)
-        window = glass
+        grey = Image.new("RGBA", window.size, SIDEBAR + (255,))
+        grey.alpha_composite(window)
+        window = grey
     pen = ImageDraw.Draw(window)
     u = k * S
     if system == "mac" and buttons:
@@ -103,16 +98,6 @@ def put(picture, window, x, y, width, system, buttons=26):
     ImageDraw.Draw(edge).rounded_rectangle((0, 0, window.width - 1, window.height - 1), radius * u, outline=(255, 255, 255, 52), width=S)
     picture.alpha_composite(edge, (max(0, left), max(0, top)), (max(0, -left), max(0, -top)))
     return window.height / S
-
-
-CLEAN = {}
-
-
-def picture_without_shadow(picture):
-    size = (picture.width // S, picture.height // S)
-    if size not in CLEAN:
-        CLEAN[size] = ground(*size)
-    return CLEAN[size]
 
 
 def dot(picture, x, y, r, color):
@@ -156,7 +141,7 @@ def main():
         "folders": ("ExplorerGrid", 60, 56, 1080, None),
         "two-sides": ("ExplorerFull", 60, 56, 1080, None),
         "columns": ("ExplorerColumns", 60, 56, 1080, None),
-        "copying": ("ExplorerJobs", -120, 56, 1240, None),
+        "copying": ("ExplorerJobs", 60, 56, 1080, None),
         "search": ("Search", 110, 110, 980, None),
         "preview": ("QuickPicture", 200, 90, 800, None),
         "rename": ("RenameMany", 150, 90, 900, None),

@@ -316,7 +316,7 @@ internal sealed class JobsPanel : Border
         ProblemKind.ReadError => Words.T("It could not be read. The drive may be damaged."),
         ProblemKind.WriteError => Words.T("It could not be written. The drive may be damaged or write-protected."),
         ProblemKind.CheckFailed => Words.T("The copy was not the same as the original, so it was removed. The original is still there."),
-        ProblemKind.MayBeTorn => Words.T("This copy may not be complete. The power went away before it was on the disk, and the original was not found."),
+        ProblemKind.MayBeTorn => Words.T("This copy may not be complete. The power went away before it was on the disk. It was left as it is, so please look at it."),
         ProblemKind.DriveGone => Words.T("The drive or the network went away. The originals are still there."),
         ProblemKind.NameNotAllowed => Words.T("That drive does not take this name"),
         ProblemKind.TooLargeForDrive => Words.T("That drive takes no files over 4 GB"),

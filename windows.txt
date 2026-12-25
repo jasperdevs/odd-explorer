@@ -1,45 +1,17 @@
-20261225-134846
-click 898 664
-wait 900
-click 898 664
-wait 2500
-key Ctrl+L
-type C:\Users\runneradmin\Files\Mixed
-key Enter
-wait 900
+20261225-135210
 key Ctrl+,
-wait 1500
-click 965 516
-wait 300
+wait 1200
+click 985 570
 key Ctrl+Alt+K
-wait 500
+wait 400
 key Esc
-wait 800
+wait 600
 key Ctrl+Alt+K
-wait 1500
-type garden
-wait 900
-move 500 330
-wait 1500
-key Down
-wait 300
-key Esc
-wait 500
-shell New-Item -ItemType Directory C:\Users\runneradmin\Files\Nothing | Out-Null
-key Ctrl+L
-type C:\Users\runneradmin\Files\Nothing
-key Enter
-wait 900
-key Menu
-wait 1000
-key Esc
-wait 300
-key Ctrl+L
-type C:\Users\runneradmin\Files\Mixed
-key Enter
-wait 900
-move 440 306
-wait 1300
-key Space
 wait 1200
 key Esc
+wait 400
+key Ctrl+,
+wait 1200
+click 430 216
+type size
+wait 600

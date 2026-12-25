@@ -1,5 +1,9 @@
-20261225-144138
+20261225-144249
+key Ctrl+comma
+wait 700
 click 398 303
+wait 400
+wheel 720 500 10
 wait 400
 click 1060 258
 click 1060 310
@@ -7,18 +11,9 @@ click 1060 361
 click 1060 414
 click 1060 483
 click 1060 535
-wait 600
-click 398 215
-type delet
-wait 600
-key Ctrl+A
-type zzz
-wait 400
-key Escape
-wait 300
-key Escape
 wait 500
-key Ctrl+L
-type /home/runner/Files/Job
-key Enter
-wait 800
+key Escape
+wait 600
+click 430 700
+key Ctrl+A
+wait 400

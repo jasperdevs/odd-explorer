@@ -1,19 +1,13 @@
-20261225-143659
-double 430 264
-wait 700
-click 430 296
-key Ctrl+C
+20261225-143758
+click 1235 204
+wait 1200
+shell find Job/Pack
 key Alt+Up
-double 430 264
 wait 500
-drag 430 232 430 264
+key Ctrl+F
+wait 300
+type note
+wait 1200
+key Down
+key Enter
 wait 1500
-key Escape
-double 430 264
-wait 800
-click 430 232
-key Space
-wait 800
-key Escape
-key Delete
-wait 800

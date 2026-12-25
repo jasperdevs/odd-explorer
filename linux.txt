@@ -1,16 +1,3 @@
-20261225-142526
-wait 500
-key Home
-key Delete
+20261225-142634
 wait 1000
-shell ls -la Target
-key Ctrl+V
-wait 400
-click 1255 689
-wait 600
-shell ls -la Target
-key Ctrl+V
-wait 100
-key Escape
-wait 500
 shell ls -la Target

@@ -112,7 +112,46 @@ internal sealed class SurfaceView : Avalonia.Controls.Control
             ShowControls(controls);
         }
 
+        if (Empty is { } empty)
+            context.Custom(new Beyond(new SKColor(empty.R, empty.G, empty.B)));
         context.Custom(new Picture(recorder.EndRecording(), new Avalonia.Rect(Bounds.Size)));
+    }
+
+    /// <summary>
+    /// The color of what this is in, only where nothing would be black. When a window has become larger, Avalonia draws the
+    /// picture it still has before the new one, and nothing beside it.
+    /// </summary>
+    public Media.Color? Empty
+    {
+        get => _empty;
+        set
+        {
+            if (_empty == value)
+                return;
+            _empty = value;
+            InvalidateVisual();
+        }
+    }
+
+    private Media.Color? _empty;
+
+    private sealed class Beyond(SKColor color) : ICustomDrawOperation
+    {
+        // Larger than any screen.
+        public Avalonia.Rect Bounds => new(0, 0, 16384, 16384);
+        // The edge of the window is still for the mouse.
+        public bool HitTest(Avalonia.Point point) => false;
+        public bool Equals(ICustomDrawOperation? other) => ReferenceEquals(this, other);
+        public void Dispose() { }
+
+        public void Render(ImmediateDrawingContext context)
+        {
+            if (context.TryGetFeature(typeof(ISkiaSharpApiLeaseFeature)) is not ISkiaSharpApiLeaseFeature feature)
+                return;
+            using var lease = feature.Lease();
+            using var paint = new SKPaint { Color = color };
+            lease.SkCanvas.DrawRect(0, 0, 16384, 16384, paint);
+        }
     }
 
     private List<SystemControl> _controls = [];
@@ -512,7 +551,11 @@ internal sealed class WindowHost : AvaloniaWindow
         ShowInTaskbar = _window.ShowInTaskbar;
         Background = _window.AllowsTransparency ? null : _window.Background is System.Windows.Media.SolidColorBrush { Color: var color } ? new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromArgb(color.A, color.R, color.G, color.B)) : null;
         if (!_window.AllowsTransparency && _window.Background is System.Windows.Media.SolidColorBrush { Color: { A: 255 } empty })
+        {
             HostApp.FillEmpty?.Invoke(Handle, empty);
+            Surface.View.Empty = HostApp.FillEmpty is null ? null : empty;
+        }
+
         // The title bar goes with the window: light text on dark.
         if (_window.Background is System.Windows.Media.SolidColorBrush { Color: { A: > 0 } back })
             RequestedThemeVariant = back.R * 0.299 + back.G * 0.587 + back.B * 0.114 < 128 ? ThemeVariant.Dark : ThemeVariant.Light;
@@ -665,8 +708,8 @@ internal sealed class PopupSurface : ViewSurface
         {
             var inside = new Avalonia.Rect(finalSize).Deflate(surface._shadow);
             surface.Root.Arrange(new Rect(0, 0, inside.Width, inside.Height));
-            if (HostApp.FillEmpty is { } fill && PanelOf(surface.Root)?.Background is Media.SolidColorBrush { Color: { A: 255 } color } && color != _empty && Avalonia.Controls.TopLevel.GetTopLevel(this)?.TryGetPlatformHandle()?.Handle is { } window)
-                fill(window, (_empty = color).Value);
+            if (HostApp.FillEmpty is { } fill && PanelOf(surface.Root)?.Background is Media.SolidColorBrush { Color: { A: 255 } color } && color != surface.View.Empty && Avalonia.Controls.TopLevel.GetTopLevel(this)?.TryGetPlatformHandle()?.Handle is { } window)
+                fill(window, (surface.View.Empty = color).Value);
             Child?.Arrange(inside);
             return finalSize;
         }
@@ -676,8 +719,6 @@ internal sealed class PopupSurface : ViewSurface
             if (surface._shadow > 0)
                 context.DrawRectangle(null, null, new Avalonia.RoundedRect(new Avalonia.Rect(Bounds.Size).Deflate(surface._shadow), PanelOf(surface.Root)?.CornerRadius.TopLeft ?? 0), Shadow);
         }
-
-        private Media.Color? _empty;
 
         /// <summary>The panel that everything else is on.</summary>
         private static Controls.Border? PanelOf(Media.Visual visual) => visual is Controls.Border { Background: not null } panel ? panel : visual.VisualChildrenCountCore > 0 ? PanelOf(visual.GetVisualChildCore(0)) : null;

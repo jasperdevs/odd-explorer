@@ -1,11 +1,16 @@
-20261225-190243
-click 420 215
-type delet
-key Down
+20261225-190321
 key Enter
+wait 1500
+key Escape
+wait 700
+shell ls -la *.json; head -c 300 *.json
+key Ctrl+L
+type ~/Files/Words
+key Enter
+wait 1500
+right 500 280
 wait 1200
-click 395 262
-wheel 800 500 -30
-wait 500
-click 1033 594
-wait 2000
+key Escape
+right 700 650
+wait 1200
+key Escape

@@ -1,18 +1,27 @@
-20261225-124042
-click 763 204
-wait 1500
-click 800 650
-key Ctrl+L
-type /home/runner/Files/Try
+20261225-124109
 key Enter
 wait 500
-key End
+right 430 392
+wait 300
+click 522 762
+wait 1500
 key Enter
-wait 800
+wait 700
 key Down
 wait 300
-key Down
-key Backspace
-wait 500
 key Alt+Up
 wait 400
+key Ctrl+L
+type /home/runner/Files/Mixed
+key Enter
+wait 400
+click 1138 160
+wait 300
+click 1173 262
+wait 1500
+wheel 700 500 -5
+wait 700
+click 1274 160
+wait 300
+click 1200 571
+wait 1500

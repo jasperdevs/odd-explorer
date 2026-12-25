@@ -1,23 +1,13 @@
-20261225-193219
-key Escape
-click 480 307
-wait 500
-click 1133 204
-wait 1200
-key Ctrl+L
-type ~/Files/Mixed
-key Enter
-wait 500
-click 1174 160
-click 1224 417
-wait 500
-click 1018 514
-wait 1200
-key Ctrl+End
+20261225-193315
+click 1044 413
 wait 700
-key Ctrl+Home
-wait 500
-click 385 231
-wait 800
+key Down
+key Return
+wait 1500
+key Escape
+wait 1000
+click 1174 160
+wait 900
+key Escape
 key Ctrl+comma
-wait 1200
+wait 900

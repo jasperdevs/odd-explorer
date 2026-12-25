@@ -43,6 +43,35 @@ public class ToolkitTests
         }
     });
 
+    /// <summary>A menu opens right where the mouse is, and a tip below it: under the mouse it would close itself, again and again.</summary>
+    [Theory]
+    [InlineData(System.Windows.Controls.Primitives.PlacementMode.MousePoint, 0)]
+    [InlineData(System.Windows.Controls.Primitives.PlacementMode.Mouse, 18)]
+    public void WhatOpensAtTheMouseIsNotUnderIt(System.Windows.Controls.Primitives.PlacementMode placement, double below) => AppThread.Run(() =>
+    {
+        AppThread.UseLook("linux", dark: true);
+        var window = new Window { Width = 400, Height = 300, Content = new Border { Background = Brushes.Black } };
+        window.Show();
+        var popup = new System.Windows.Controls.Primitives.Popup { PlacementTarget = (Border)window.Content, Placement = placement, Child = new Border { Width = 60, Height = 40 } };
+        try
+        {
+            AppThread.Settle();
+            // Only we are told. Avalonia keeps its own place of the mouse, which is off by the shadow around a window.
+            System.Windows.Input.Mouse.Moved(window.Surface!, new Point(120, 90));
+            popup.IsOpen = true;
+            AppThread.Settle();
+            var view = PopupSurface.All.Single().View;
+            var at = Avalonia.VisualExtensions.TranslatePoint(view, new Avalonia.Point(), ((ViewSurface)window.Surface!).View);
+            Assert.Equal(new Avalonia.Point(120, 91 + below), at);
+        }
+        finally
+        {
+            popup.IsOpen = false;
+            window.Close();
+            AppThread.Settle();
+        }
+    });
+
     /// <summary>Escape during a drag on X reaches into Avalonia by name. Look at DragEscape.cs when this fails after an update of it.</summary>
     [Fact]
     public void AvaloniaStillHasWhatEscapeNeedsDuringADrag()

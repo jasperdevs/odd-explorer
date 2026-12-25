@@ -81,3 +81,7 @@ Found here, and to be fixed there, because the toolkit is theirs:
   new `WindowHost`.
 - On Linux the desktop is told the smallest size of a window without the edge or shadow around it, so making a window as small
   as possible has the desktop and Avalonia undo each other. `XWindows.SetSmallest`, called when the frame or the size changes.
+- On Linux with a compositor, as every desktop has one, what opens at the mouse is 24 pixels too far to the left and too high:
+  Avalonia's `PlacementMode.Pointer` counts the shadow around the window. A menu has an entry under the mouse at once, and a tip
+  lies under it: the window hears that the mouse left, closes the tip, and so on, so tips are never seen and the row blinks.
+  `PopupSurface` now takes the place from `Mouse.GetPosition`.

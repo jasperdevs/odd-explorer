@@ -696,6 +696,12 @@ internal sealed class PopupSurface : ViewSurface
         var area = target.TransformToAncestor(_below.Root).TransformBounds(new Rect(target.RenderSize));
         bool rightToLeft = target is FrameworkElement { IsRightToLeft: true };
         var placement = !rightToLeft ? owner.Placement : owner.Placement switch { PlacementMode.Left => PlacementMode.Right, PlacementMode.Right => PlacementMode.Left, var other => other };
+        // Where the mouse is, as it was told here. What Avalonia takes for it is off by the shadow that is drawn around a window
+        // on Linux: a menu would open with an entry under the mouse, and a tip under it closes itself, again and again.
+        // Right after something closed under the mouse nothing is known here, until it moves.
+        var mouse = Mouse.GetPosition(null) == default ? default : Mouse.GetPosition(_below.Root);
+        if (mouse != default && placement is not (PlacementMode.Bottom or PlacementMode.Top or PlacementMode.Right or PlacementMode.Left or PlacementMode.Center))
+            area = new Rect(mouse, new Size(1, 1));
         _popup = new AvaloniaPopup
         {
             Child = _frame,
@@ -708,7 +714,7 @@ internal sealed class PopupSurface : ViewSurface
                 PlacementMode.Right => AvaloniaPlacement.RightEdgeAlignedTop,
                 PlacementMode.Left => AvaloniaPlacement.LeftEdgeAlignedTop,
                 PlacementMode.Center => AvaloniaPlacement.Center,
-                _ => AvaloniaPlacement.Pointer
+                _ => mouse != default ? AvaloniaPlacement.BottomEdgeAlignedLeft : AvaloniaPlacement.Pointer
             },
             HorizontalOffset = (rightToLeft ? -owner.HorizontalOffset : owner.HorizontalOffset) + placement switch
             {

@@ -1,43 +1,82 @@
 <p align="center">
-  <img src="assets/logo/oddexplorer-square.png" alt="" width="96" />
+  <img src="assets/readme/banner.webp" alt="OddExplorer, a free file explorer for Windows, Mac, and Linux" width="100%" />
 </p>
 
-<h1 align="center">OddExplorer</h1>
-
 <p align="center">
-  A file explorer with instant search. For Windows, Mac, and Linux.
+  OddExplorer is free, open source, and modern.
   <br />
-  Free and open source. No account, no ads. The list of your files stays on your computer.
+  Tabs, two folders side by side, and a search that finds the file while you type.
+  <br />
+  No account, no ads. The list of your files stays on your computer.
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/explorer-dark.webp" />
-    <img src="assets/readme/explorer-light.webp" alt="OddExplorer with a folder of documents on the left and pictures of a trip on the right" width="870" />
-  </picture>
+  <a href="https://jasperdevs.github.io/odd-explorer/"><img src="assets/readme/website.svg" alt="Website" height="48" /></a>
+  &nbsp;
+  <a href="https://discord.gg/SbqR2C2wBC"><img src="assets/readme/discord.svg" alt="Join the Discord" height="48" /></a>
 </p>
 
-**OddExplorer is being built.** There is nothing to download yet. It comes from the maker of [OddSnap](https://getoddsnap.com/), and its [website](https://jasperdevs.github.io/odd-explorer/) says more.
+<p align="center">
+  <img src="assets/readme/all-three.webp" alt="OddExplorer on Windows, Mac, and Linux" width="100%" />
+</p>
+
+**OddExplorer is being built.** There is nothing to download yet. It comes from the maker of [OddSnap](https://getoddsnap.com/).
 
 ## What it will do
 
-- **Find the file while you type.** Words in any order, small typing mistakes are fine, and files you open often come first.
-- **Tabs, two folders side by side**, and list, details, grid and column views. Each folder remembers its own.
-- **Copies you can trust.** One queue with pause. It goes on after a problem, says what did not work, and checks that each copy is right.
-- **Undo for everything**, also for files that were replaced.
-- **Quick preview.** Press the space bar on a picture, video, song, PDF, text, archive or folder. The arrows go on to the next one, and F fills the screen.
-- **Rename many at once** and see the new names first.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="assets/readme/two-sides.webp" alt="" width="100%" />
+      <strong>Two folders side by side</strong><br />Each has its own view, and tabs keep the rest open.
+    </td>
+    <td width="50%" valign="top">
+      <img src="assets/readme/search.webp" alt="" width="100%" />
+      <strong>Find it while you type</strong><br />Words in any order, and small typing mistakes are fine.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="assets/readme/copying.webp" alt="" width="100%" />
+      <strong>Copies you can trust</strong><br />One queue with pause. It checks each copy and says what did not work.
+    </td>
+    <td width="50%" valign="top">
+      <img src="assets/readme/preview.webp" alt="" width="100%" />
+      <strong>Quick preview</strong><br />Press the space bar on a picture, video, song, PDF, text, archive, or folder.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="assets/readme/rename.webp" alt="" width="100%" />
+      <strong>Rename many at once</strong><br />See the new names first.
+    </td>
+    <td width="50%" valign="top">
+      <img src="assets/readme/duplicates.webp" alt="" width="100%" />
+      <strong>Get space back</strong><br />Your largest files and folders, and files that are there more than once.
+    </td>
+  </tr>
+</table>
+
+- **Undo for everything**, also for files that were replaced, and also after a restart.
+- **List, details, grid, and columns.** Each folder remembers its view.
 - **The menu and the keys of your system.** On Windows also the entries that other apps added.
-- **Space:** your largest files and folders, and files that are there more than once.
-- **On the command line** too, with `oddex`.
+- **Words inside files**, only in the folders you choose: documents, PDF files, code, and pictures.
+- **On a Mac the sidebar is glass**, on Windows and Linux everything looks as it does there. Light or dark.
 
 It does not replace the explorer of your system unless you turn that on, and you can turn it off again.
+
+<!-- terminal -->
+<!-- /terminal -->
 
 ## Private
 
 The list of your files is on your computer, and only your account can read it. OddExplorer uses the network for one thing: it asks GitHub whether there is a newer version. You can turn that off.
 
 On Windows, uninstalling it removes that list, the settings and the logs too. On a Mac they are in `~/Library/Application Support/OddExplorer` and on Linux in `~/.config/OddExplorer` and `~/.local/share/OddExplorer`, and you can delete them.
+
+## Help
+
+Ask in the [Discord](https://discord.gg/SbqR2C2wBC). It is one server for all apps. Something is broken? Write it in the [issues](https://github.com/jasperdevs/odd-explorer/issues).
 
 ## Build it
 

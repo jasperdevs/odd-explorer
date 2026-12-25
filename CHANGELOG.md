@@ -1,13 +1,14 @@
 ### New
-- **OddExplorer for Windows, Mac and Linux.** A file explorer that looks like it came with your computer.
+- **OddExplorer for Windows, Mac, and Linux.** A file explorer that looks like it came with your computer.
 - **Search that keeps up with you.** The box finds any file while you type. Words in any order, small typing mistakes are fine, and files you open often come first. A shortcut opens it from anywhere.
 - **Tabs and two folders side by side.** The tabs of last time come back.
-- **List, details, grid and columns.** Each folder remembers its view.
+- **List, details, grid, and columns.** Each folder remembers its view.
 - **Copies you can trust.** One queue with pause. It goes on after a problem, tells you what did not work, and checks that each copy is right.
 - **Undo for everything**, also for files that were replaced, and also after a restart.
-- **Quick preview.** Press the space bar on a picture, video, song, PDF, text, archive or folder. The arrows go on to the next one, and F fills the screen.
+- **Quick preview.** Press the space bar on a picture, video, song, PDF, text, archive, or folder. The arrows go on to the next one, and F fills the screen.
 - **Rename many at once** and see the new names first.
 - **The menu of your system**, with the entries other apps added on Windows, and "Open with".
 - **Space.** Your largest files and folders, and files that are there more than once. You decide what goes.
-- **Inside files.** Documents, PDF files, code and words in pictures, only in the folders you choose.
-- **`oddex`**, the search on the command line.
+- **Inside files.** Documents, PDF files, code, and words in pictures, only in the folders you choose.
+- **`oddexplorer`**, everything it does as a command for the terminal and for scripts.
+- **Settings can go along.** Save them to a file, and open that file on your next computer.

@@ -179,7 +179,7 @@ public class ColumnTests
     public void FiftyThousandFilesDoNotFreezeTheWindow()
     {
         var output = TestContext.Current.TestOutputHelper;
-        AppThread.Run(() => Sort50000(line => output?.WriteLine(line)));
+        TreeTests.EveryTime(() => AppThread.Run(() => Sort50000(line => output?.WriteLine(line))));
     }
 
     private static void Sort50000(Action<string> say)

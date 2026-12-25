@@ -112,9 +112,10 @@ internal sealed class ItemFacts
     {
         var facts = new ColumnFacts?[items.Count];
         int next = -1, done = 0;
-        // Threads of their own: on a slow server they would hold up what else is waiting for a thread.
+        // Threads of their own: on a slow server they would hold up what else is waiting for a thread. The window goes first.
         var readers = Enumerable.Range(0, Math.Min(Readers, items.Count)).Select(_ => Task.Factory.StartNew(() =>
         {
+            Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
             while (!ct.IsCancellationRequested && Interlocked.Increment(ref next) is var at && at < facts.Length)
             {
                 facts[at] = Look(items[at]) ?? Read(items[at], KeyOf(items[at]), ct);

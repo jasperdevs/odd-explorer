@@ -1,30 +1,21 @@
-20261225-171955
-drag 1299 300 500 300
-wait 500
-drag 600 409 600 810
-wait 500
-key Ctrl+Tab
-key Ctrl+L
-type /home/runner/Files/Kinds
-key Enter
-key Ctrl+1
-wait 500
-right 420 424
-click 480 1
-wait 300
-wait 300
-move 600 300
-wait 300
-click 420 456
+20261225-172036
+shell which xdotool wmctrl xwininfo xprop; w=$(xdotool search --onlyvisible --name . | tail -1); xdotool windowsize $w 300 700
+wait 800
+click 420 232
+key Alt+Enter
+wait 600
+wait 900
+shell xdotool search --onlyvisible --name . | while read w; do xdotool getwindowname $w; xdotool getwindowgeometry $w; done | tr '\n' ' '
+wait 1
+shell for w in $(xdotool search --onlyvisible --name .); do xdotool windowsize $w 1164 725; done
+wait 800
+click 420 296
+wait 400
 key Alt+Enter
 wait 1500
 wait 1
-key Escape
-right 420 456
-wait 400
-key Up
-key Up
-wait 300
-key Enter
+right 420 296
+wait 500
+click 500 700
 wait 1500
-wait 300
+wait 1

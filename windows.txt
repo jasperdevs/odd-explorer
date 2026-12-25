@@ -1,17 +1,5 @@
-20261225-160304
-click 1174 130
-wait 500
+20261225-161822
+click 855 357
 key Escape
-wait 300
-key Down
-wait 400
-key Space
-wait 1500
-key Escape
-click 1000 130
-type zzzqqq
-wait 1500
-key Ctrl+Comma
-wait 2000
-type prev
-wait 900
+click 900 666
+shell Get-ChildItem | Select Name,Length | ft -auto; pwd

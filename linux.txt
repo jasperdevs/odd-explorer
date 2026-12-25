@@ -1,16 +1,17 @@
-20261225-150134
-shell mkdir -p Gone; touch Gone/f1.txt Gone/f2.txt
+20261225-150233
+shell mkdir -p Gone2
 key Ctrl+L
-type /home/runner/Files/Gone
+type /home/runner/Files/Gone2
 key Enter
-wait 700
-shell rm -rf Gone
-wait 3000
+wait 1500
+shell rm -rf Gone2
+wait 4000
 key F5
 wait 700
-key Ctrl+Shift+N
-wait 1200
-shell ls -d Gone; ls Gone
-key Escape
 click 230 286
-wait 1000
+wait 800
+click 430 356
+wait 400
+click 1130 222
+wait 1200
+shell ls Clash

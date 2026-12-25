@@ -20,6 +20,8 @@ internal static class MacFacts
             if (Number("kMDItemNumberOfPages") is > 0 and var pages) facts["Pages"] = ((long)pages).ToString();
             foreach (var (name, attribute) in (ReadOnlySpan<(string, string)>)[("Title", "kMDItemTitle"), ("Artist", "kMDItemAuthors"), ("Album", "kMDItemAlbum"), ("Camera", "kMDItemAcquisitionModel"), ("Version", "kMDItemVersion")])
                 if (TextOf(attribute) is { Length: > 0 } text) facts[name] = text;
+            // Spotlight gives a file without a title its name, which everybody can see already.
+            if (facts.TryGetValue("Title", out string? title) && (title == Path.GetFileName(path) || title == Path.GetFileNameWithoutExtension(path))) facts.Remove("Title");
             // The same list holds the musicians of a song and the writers of a document.
             if (Number("kMDItemDurationSeconds") <= 0 && facts.Remove("Artist", out string? author)) facts["Author"] = author;
         }

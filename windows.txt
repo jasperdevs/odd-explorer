@@ -1,19 +1,11 @@
-20261225-143724
-double 430 233
-wait 700
-click 430 265
-key Ctrl+C
+20261225-143818
+click 1235 174
+wait 1200
+shell (gci Job/Pack -rec).FullName
 key Alt+Up
-double 430 233
 wait 500
-drag 430 201 430 233
-wait 1500
-key Escape
-double 430 233
-wait 800
-click 430 201
-key Space
-wait 800
-key Escape
-key Delete
-wait 800
+key Ctrl+F
+wait 300
+type note
+wait 1200
+key Down

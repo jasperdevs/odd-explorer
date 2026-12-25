@@ -1,13 +1,12 @@
-20261225-122608
-click 400 263
-wheel 800 400 30
-click 975 372
-wait 400
-key End
-key Enter
-wait 1500
-shell Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize AppsUseLightTheme 0
-key Esc
-wait 1500
-click 420 480
+20261225-122654
+key Ctrl+,
+wait 600
+click 1455 385
+click 1330 385
 wait 500
+key Home
+key Down
+key Down
+key Enter
+wait 900
+key Esc

@@ -1,27 +1,6 @@
-20261225-142850
-press 520 264
-move 540 250
-move 560 232
-wait 500
-release 560 232
-wait 900
-shell find Job
-key Ctrl+Z
-wait 800
-drag 520 296 560 232 Ctrl
-wait 800
-shell find Job
-click 520 328
-key F2
-wait 300
-type hello
-key Enter
-wait 700
+20261225-142958
+wait 200
 key Delete
-wait 700
-key Ctrl+Z
-wait 700
-key Ctrl+Z
-wait 700
-shell find Job
-wait 100
+wait 300
+key Escape
+wait 500

@@ -1,16 +1,18 @@
-20261225-152300
-click 1058 458
-click 1058 707
+20261225-152348
+key Ctrl+Comma
+wait 800
+click 398 262
 wait 300
-key Escape
+wheel 900 400 20
+wait 300
+click 1037 410
 wait 500
-double 700 600
-wait 900
-key Alt+Left
-wait 400
-click 260 142 Ctrl
-key Delete
-wait 900
+key End
+key Enter
+wait 1500
 key Escape
-wait 400
-shell ls Looks
+wait 700
+key Space
+wait 900
+key Space
+wait 300

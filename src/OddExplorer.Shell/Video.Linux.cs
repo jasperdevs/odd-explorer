@@ -10,7 +10,7 @@ internal sealed unsafe class LinuxVideo : VideoEngine
 {
     private const string Core = "libgstreamer-1.0.so.0", App = "libgstapp-1.0.so.0", GObject = "libgobject-2.0.so.0";
     private const int StateNull = 1, StatePaused = 3, StatePlaying = 4, TimeFormat = 3;
-    private const uint End = 1, Error = 2, Application = 1 << 14, Element = 1 << 15, DurationChanged = 1 << 18, AsyncDone = 1 << 21;
+    private const uint End = 1, Error = 2, Application = 1 << 14, Element = 1 << 15, Tags = 80 << 8 | 0b11110, DurationChanged = 1 << 18, AsyncDone = 1 << 21;
 
     // The first three functions of GstAppSinkCallbacks, then room for those of later versions.
     [StructLayout(LayoutKind.Sequential)] private struct Callbacks { public nint End, FirstSample, Sample; public fixed long More[8]; }
@@ -43,6 +43,10 @@ internal sealed unsafe class LinuxVideo : VideoEngine
     [DllImport(Core)] private static extern nint gst_sample_get_caps(nint sample);
     [DllImport(Core)] private static extern int gst_buffer_map(nint buffer, Map* map, int flags);
     [DllImport(Core)] private static extern void gst_buffer_unmap(nint buffer, Map* map);
+    [DllImport(Core)] private static extern nint gst_element_get_static_pad(nint element, byte* name);
+    [DllImport(Core)] private static extern nint gst_pad_get_sticky_event(nint pad, uint kind, uint index);
+    [DllImport(Core)] private static extern void gst_event_parse_tag(nint said, nint* list);
+    [DllImport(Core)] private static extern int gst_tag_list_get_string(nint list, byte* name, nint* value);
     [DllImport(App)] private static extern void gst_app_sink_set_callbacks(nint sink, Callbacks* callbacks, nint data, nint destroyed);
     [DllImport(App)] private static extern nint gst_app_sink_pull_preroll(nint sink);
     [DllImport(App)] private static extern nint gst_app_sink_pull_sample(nint sink);
@@ -122,46 +126,63 @@ internal sealed unsafe class LinuxVideo : VideoEngine
         }
     }
 
-    /// <summary>Smaller first, then the colors, then upright, so that most of the work is done on fewer pixels.</summary>
+    /// <summary>Smaller first and then the colors, so that most of the work is done on fewer pixels.</summary>
     private nint MakeSink()
     {
-        foreach (string turn in (string[])["videoflip method=automatic ! ", ""])
+        nint error = 0, bin, sink;
+        fixed (byte* text = "videoscale ! video/x-raw,width=[1,1920],height=[1,1920],pixel-aspect-ratio=1/1 ! videoconvert ! video/x-raw,format=BGRA ! appsink name=pictures sync=true max-buffers=1 drop=true\0"u8)
+            bin = gst_parse_bin_from_description(text, 1, &error);
+        if (error != 0)
         {
-            nint error = 0, bin;
-            fixed (byte* text = Glib.Utf8("videoscale ! video/x-raw,width=[1,1920],height=[1,1920],pixel-aspect-ratio=1/1 ! videoconvert ! " + turn + "videoconvert ! video/x-raw,format=BGRA ! appsink name=pictures sync=true max-buffers=1 drop=true"))
-                bin = gst_parse_bin_from_description(text, 1, &error);
-            if (error != 0)
-            {
-                // videoflip is in another package than the rest.
-                Glib.g_clear_error(&error);
-                if (bin != 0) { gst_object_ref_sink(bin); gst_object_unref(bin); }
-                continue;
-            }
-            if (bin == 0) continue;
-            nint sink;
-            fixed (byte* name = "pictures\0"u8) sink = gst_bin_get_by_name(bin, name);
-            _self = GCHandle.Alloc(this);
-            var callbacks = new Callbacks { FirstSample = (nint)(delegate* unmanaged<nint, nint, int>)&FirstSample, Sample = (nint)(delegate* unmanaged<nint, nint, int>)&Sample };
-            gst_app_sink_set_callbacks(sink, &callbacks, GCHandle.ToIntPtr(_self), 0);
-            gst_object_unref(sink);
-            return bin;
+            Glib.g_clear_error(&error);
+            if (bin != 0) { gst_object_ref_sink(bin); gst_object_unref(bin); }
+            return 0;
         }
-        return 0;
+        if (bin == 0) return 0;
+        fixed (byte* name = "pictures\0"u8) sink = gst_bin_get_by_name(bin, name);
+        _self = GCHandle.Alloc(this);
+        var callbacks = new Callbacks { FirstSample = (nint)(delegate* unmanaged<nint, nint, int>)&FirstSample, Sample = (nint)(delegate* unmanaged<nint, nint, int>)&Sample };
+        gst_app_sink_set_callbacks(sink, &callbacks, GCHandle.ToIntPtr(_self), 0);
+        gst_object_unref(sink);
+        return bin;
     }
 
-    [UnmanagedCallersOnly] private static int FirstSample(nint sink, nint data) => Show(gst_app_sink_pull_preroll(sink), data);
-    [UnmanagedCallersOnly] private static int Sample(nint sink, nint data) => Show(gst_app_sink_pull_sample(sink), data);
+    /// <summary>
+    /// How many quarters to the right the pictures have to be turned, as a phone writes it into its videos. GStreamer hands it
+    /// on in front of the pictures. Its own videoflip left them on their side.
+    /// </summary>
+    private static int TurnOf(nint sink)
+    {
+        nint pad;
+        fixed (byte* name = "sink\0"u8) pad = gst_element_get_static_pad(sink, name);
+        if (pad == 0) return 0;
+        int turn = 0;
+        for (uint i = 0; gst_pad_get_sticky_event(pad, Tags, i) is not 0 and var said; i++)
+        {
+            nint list = 0, value = 0;
+            gst_event_parse_tag(said, &list);
+            fixed (byte* name = "image-orientation\0"u8)
+                if (list != 0 && gst_tag_list_get_string(list, name, &value) != 0)
+                    turn = Glib.Take(value) switch { "rotate-90" => 1, "rotate-180" => 2, "rotate-270" => 3, _ => 0 };
+            gst_mini_object_unref(said);
+        }
+        gst_object_unref(pad);
+        return turn;
+    }
+
+    [UnmanagedCallersOnly] private static int FirstSample(nint sink, nint data) => Show(sink, gst_app_sink_pull_preroll(sink), data);
+    [UnmanagedCallersOnly] private static int Sample(nint sink, nint data) => Show(sink, gst_app_sink_pull_sample(sink), data);
 
     /// <summary>On GStreamer's thread. An exception must not go through code that is not ours.</summary>
-    private static int Show(nint sample, nint data)
+    private static int Show(nint sink, nint sample, nint data)
     {
         if (sample == 0) return 0;
-        Quiet.Try(() => { if (GCHandle.FromIntPtr(data).Target is LinuxVideo video) video.Raise(() => video.Copy(sample)); });
+        Quiet.Try(() => { if (GCHandle.FromIntPtr(data).Target is LinuxVideo video) video.Raise(() => video.Copy(sample, TurnOf(sink))); });
         gst_mini_object_unref(sample);
         return 0;
     }
 
-    private void Copy(nint sample)
+    private void Copy(nint sample, int turn)
     {
         nint buffer = gst_sample_get_buffer(sample), caps = gst_sample_get_caps(sample);
         if (buffer == 0 || caps == 0) return;
@@ -172,7 +193,7 @@ internal sealed unsafe class LinuxVideo : VideoEngine
         Map map;
         if (gst_buffer_map(buffer, &map, 1) == 0) return;
         // Four bytes a pixel have no gaps between lines, unless somebody asked for them, and an appsink does not.
-        if (width > 0 && height > 0 && map.Size >= (nuint)width * (nuint)height * 4) Frames.Put(map.Data, width, height, width * 4);
+        if (width > 0 && height > 0 && map.Size >= (nuint)width * (nuint)height * 4) Frames.Put(map.Data, width, height, width * 4, turn);
         gst_buffer_unmap(buffer, &map);
     }
 

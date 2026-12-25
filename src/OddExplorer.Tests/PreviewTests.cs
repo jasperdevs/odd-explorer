@@ -72,7 +72,9 @@ public class PreviewTests
         var quick = window.Quick!;
         AppThread.Until(() => quick.View.HasContent, "Nothing is shown.");
         AppThread.Settle();
-        Assert.Equal(860 * OddSnap.UI.UiScale.Current, quick.Width, 1.0);
+        // The machines of GitHub have a small screen and large text.
+        var room = OddSnap.UI.WindowPlacement.WorkAreaOf(quick);
+        Assert.Equal(Math.Min(room.Width, 860 * OddSnap.UI.UiScale.Current), quick.Width, 1.0);
         Choose(window, "wide.png");
         AppThread.Until(() => quick.View.HasContent, "The picture is missing.");
         AppThread.Settle();

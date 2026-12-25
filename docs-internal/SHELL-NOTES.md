@@ -22,7 +22,7 @@
 - **macOS** is not possible as default for folders: Finder ignores it for most ways to open one.
 - **Videos** are played by GStreamer (playbin and an appsink) and AVPlayer (with a video output). `VideoEngine` has what both share: wishes
   are noted at once and carried out on a thread of the player, and a jump waits for the one before it. Closing waits until the file is
-  free, at most a second. Pictures are copied once, and turned upright by us on macOS, by videoflip on Linux.
+  free, at most a second. Pictures are copied once, and turned upright by us.
 - **AVFoundation tells the main thread** that a video is ready. While that thread is blocked `Open` waits up to 10 s and gives null. The
   tests have a `Program.cs` for that reason: on a Mac they run beside a main thread that handles messages.
 - **Linux without GStreamer**, or without the decoder (`gstreamer1.0-libav` for H.264): `CanPlay` is false, or `Open` gives null.

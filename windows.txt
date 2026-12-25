@@ -1,11 +1,9 @@
-20261225-122144
-click 494 181
+20261225-122221
+click 719 473
 wait 1500
-click 593 181
+wait 5000
+wait 10000
+wait 20000
 wait 1000
-wait 4000
-wait 8000
-click 1027 181
-wait 400
 key Esc
-click 540 240
+wait 500

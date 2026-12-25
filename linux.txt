@@ -1,5 +1,6 @@
-20261225-161822
-click 860 428
+20261225-161918
+key Super+Shift+F
+type copy
 key Escape
 click 900 713
-shell ls -la; pwd; df -h . | tail -1; ls Mixed | head -50
+wait 1500

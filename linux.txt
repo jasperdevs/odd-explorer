@@ -1,10 +1,22 @@
-20261225-185436
-shell ls -la; pwd; echo $XDG_CURRENT_DESKTOP
-shell mkdir -p Many Big Words Nest/a/b/c Dups "Trip 2024"; for i in $(seq 1 40000); do echo $i > Many/f$i.txt; done; head -c 400000000 /dev/urandom > Big/big.bin; head -c 60000000 /dev/urandom > Big/mid.bin
-shell for i in 1 2 3 4 5 6; do echo "note $i about the garden" > Words/note$i.txt; done; echo "the purple elephant sleeps here" > Words/secret.txt; echo "purple elephant again" > Nest/a/b/c/deep.txt; head -c 3000000 /dev/urandom > Dups/one.dat; cp Dups/one.dat Dups/two.dat; cp Dups/one.dat Nest/a/three.dat; python3 -c "import zipfile; z=zipfile.ZipFile('Pack.zip','w'); z.writestr('inside.txt','hello'); z.writestr('sub/more.txt','more')"
-double 582 280
-wait 2000
-key Ctrl+L
-type ~/Files
-key Enter
-wait 2000
+20261225-185652
+shell du -sh --apparent-size Many Photos; ls Many | wc -l; ls Many | head -5; gsettings get org.gnome.desktop.interface color-scheme
+shell gsettings set org.gnome.desktop.interface color-scheme prefer-light
+wait 2500
+click 1276 1011
+wait 700
+key Escape
+click 1276 110
+wait 800
+key Escape
+shell gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+wait 2500
+double 900 68
+wait 1500
+double 900 20
+wait 1500
+key F11
+wait 1500
+key F11
+wait 1500
+drag 1298 760 500 300
+wait 1500

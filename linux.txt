@@ -1,6 +1,14 @@
-20261225-161918
-key Super+Shift+F
-type copy
-key Escape
-click 900 713
-wait 1500
+20261225-162013
+shell mkdir -p Job/Alpha Job/Beta; for i in 1 2 3 4 5 6; do echo "note number $i" > Job/note$i.txt; done; head -c 3000000 /dev/urandom > Job/data.bin; cp Photos/* Job/Alpha/; ls Job/Alpha | wc -l; ls Photos | head -5; pwd
+key Ctrl+L
+type /home/runner/Files/Job
+key Enter
+key Ctrl+Shift+N
+wait 500
+type My new folder
+key Enter
+key F2
+type Renamed folder
+key Enter
+key Ctrl+Z
+key Ctrl+Y

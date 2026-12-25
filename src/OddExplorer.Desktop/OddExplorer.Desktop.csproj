@@ -31,7 +31,7 @@
     <SharedCode Include="$(Shared)Helpers\HotkeyFormatter.cs;$(Shared)Helpers\UiChrome.cs" />
     <SharedCode Include="$(Shared)Services\LocalizationService.cs" />
     <SharedCode Include="$(SharedDesktop)Presentation\*.cs;$(SharedDesktop)Native\*.cs;$(SharedDesktop)Services\LocalizationService.Desktop.cs" />
-    <SharedCode Include="$(SharedDesktop)UI\ButtonBorder.Desktop.cs;$(SharedDesktop)UI\OddSnapWindowChrome.cs;$(SharedDesktop)Helpers\HelperParts.cs" />
+    <SharedCode Include="$(SharedDesktop)UI\ButtonBorder.Desktop.cs;$(SharedDesktop)Helpers\HelperParts.cs" />
     <!-- These tell the system who they are, so they are compiled with our name in it. No sound: that belongs to recordings. -->
     <Renamed Include="$(SharedDesktop)Platform\**\*.cs" Exclude="$(SharedDesktop)Platform\**\*Sound.cs;$(SharedDesktop)Platform\Systems.cs;$(SharedDesktop)Platform\Mac\MacIcons.cs" />
     <SharedCode Include="$(Shared)Helpers\FluentIcons.cs;$(Shared)Helpers\FluentIconData.cs;$(Shared)Helpers\StreamlineIcons.cs;$(Shared)Services\HttpContentReader.cs" />

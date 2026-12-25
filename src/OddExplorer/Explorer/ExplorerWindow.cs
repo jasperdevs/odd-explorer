@@ -1087,6 +1087,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         _quick = new QuickPreview(new PreviewedPane(Active)) { Owner = this };
         _quick.Closed += (_, _) => { _quick = null; Active.FocusItems(); };
         _quick.Show();
+        _quick.Activate();
     }
 
     public void ShowCut(IReadOnlyCollection<string> paths)

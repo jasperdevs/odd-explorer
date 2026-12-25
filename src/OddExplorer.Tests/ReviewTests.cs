@@ -160,6 +160,56 @@ public class ReviewTests
         Assert.True(Directory.Exists(files.PathOf("Documents/Taxes/New folder")));
     });
 
+    /// <summary>What is new goes where the address says, and the address says what the last column shows.</summary>
+    [Fact]
+    public void InColumnsNewThingsGoWhereTheAddressSays() => With("Documents", (window, files) =>
+    {
+        var pane = window.Active;
+        pane.Use(pane.View with { View = ViewKind.Columns });
+        AppThread.Until(() => pane.Items.Items.Any(item => item.Name == "Taxes"), "The column stayed empty.");
+        string taxes = files.PathOf("Documents/Taxes");
+        void ChooseTaxes()
+        {
+            var first = pane.Lists.ElementAt(1);
+            first.Select([first.Items.First(item => item.Name == "Taxes")]);
+            pane.Columns!.Clicked(pane.Columns.All[0]);
+            AppThread.Until(() => pane.Lists.Count() == 3 && pane.Place.Path == taxes && pane.Lists.Last().Count > 0, "The second column stayed empty.");
+        }
+
+        ChooseTaxes();
+        Assert.Equal(taxes, pane.Place.Path);
+        Assert.Equal(taxes, pane.Folder);
+        window.Commands.NewFolder();
+        AppThread.Until(() => pane.Lists.Any(list => list.IsRenaming), "The new folder can't be named.");
+        Assert.True(Directory.Exists(Path.Combine(taxes, "New folder")));
+        Assert.False(Directory.Exists(files.PathOf("Documents/New folder")));
+        pane.Lists.First(list => list.IsRenaming).EndRename(false);
+
+        // A ZIP of it, and a folder with it inside, are beside it.
+        ChooseTaxes();
+        window.Commands.Compress();
+        AppThread.Until(() => File.Exists(files.PathOf("Documents/Taxes.zip")), "There is no ZIP file beside the folder.");
+        AppThread.Settle();
+        ChooseTaxes();
+        window.Commands.NewFolder(withChosen: true);
+        AppThread.Until(() => Directory.Exists(files.PathOf("Documents/New folder/Taxes")), "The folder is not in the new one.");
+    });
+
+    [Fact]
+    public void EnterGoesIntoTheNextColumn() => With("Documents", (window, _) =>
+    {
+        var pane = window.Active;
+        pane.Use(pane.View with { View = ViewKind.Columns });
+        AppThread.Until(() => pane.Items.Items.Any(item => item.Name == "Taxes"), "The column stayed empty.");
+        var first = pane.Items;
+        first.Select([first.Items.First(item => item.Name == "Taxes")]);
+        AppThread.Until(() => pane.Lists.Count() == 3 && pane.Lists.Last().Count > 0, "The second column stayed empty.");
+        first.OpenChosen(elsewhere: false);
+        AppThread.Settle();
+        Assert.Same(pane.Lists.Last(), pane.Items);
+        Assert.Single(pane.Items.Chosen);
+    });
+
     [Fact]
     public void TabsAreKeptWhenAnEmptyWindowClosesLast() => AppThread.Run(() =>
     {

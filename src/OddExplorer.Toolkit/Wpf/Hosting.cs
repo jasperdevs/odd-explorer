@@ -435,12 +435,7 @@ internal sealed class WindowHost : AvaloniaWindow
         XWindows.IsNew(Handle);
         ApplyLook();
         SizeWasSet();
-        Activated += (_, _) =>
-        {
-            Surface.View.Focus();
-            _window.WasActivated(true);
-            _frame?.Update();
-        };
+        Activated += (_, _) => TakeKeys();
         Deactivated += (_, _) =>
         {
             _window.WasActivated(false);
@@ -451,7 +446,7 @@ internal sealed class WindowHost : AvaloniaWindow
         Surface.View.PropertyChanged += (_, e) =>
         {
             if (e.Property == IsEffectivelyEnabledProperty && Surface.View.IsEffectivelyEnabled && IsActive)
-                Surface.View.Focus();
+                TakeKeys();
         };
         PositionChanged += (_, _) => Follow();
         Resized += (_, _) =>
@@ -474,6 +469,23 @@ internal sealed class WindowHost : AvaloniaWindow
             e.Cancel = true;
             _window.Close();
         };
+    }
+
+    /// <summary>
+    /// The system made it the active window. While a dialog is open it is not: somebody clicked beside the dialog. The keys would go
+    /// to what is in here, so the dialog gets them back.
+    /// </summary>
+    private void TakeKeys()
+    {
+        if (!IsEnabled)
+        {
+            Application.OpenWindows.FindLast(window => window.Host is { IsEnabled: true, IsVisible: true })?.Activate();
+            return;
+        }
+
+        Surface.View.Focus();
+        _window.WasActivated(true);
+        _frame?.Update();
     }
 
     protected override Type StyleKeyOverride => typeof(AvaloniaWindow);
@@ -764,6 +776,8 @@ internal sealed class PopupSurface : ViewSurface
         Root.HostIsVisible = true;
         Root.UpdateIsVisible();
         Root.InvalidateMeasure();
+        // It was shown before, and what changed since then has not been laid out.
+        Root.QueueDirtyInside();
         ((Avalonia.Controls.ISetLogicalParent)_popup).SetParent(_below.View);
         _isOpen = true;
         All.Add(this);

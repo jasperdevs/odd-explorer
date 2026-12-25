@@ -37,7 +37,9 @@ internal sealed class ColumnsView : ScrollViewer
 
     public IReadOnlyList<Column> All => _all;
     public ItemsView? Active => _active?.Items;
-    public string ActiveFolder => _active?.Model.Path ?? "";
+
+    /// <summary>The list that shows this folder. null when none does.</summary>
+    public ItemsView? ListOf(string folder) => _all.Find(column => Services.Finder.Same(column.Model.Path, folder))?.Items;
     public FolderModel? Last => _all.LastOrDefault()?.Model;
 
     public void Open(string folder)
@@ -80,6 +82,7 @@ internal sealed class ColumnsView : ScrollViewer
         };
         items.GotKeyboardFocus += (_, _) => Activate(column);
         items.SelectionChanged += () => Selected(column);
+        items.PreviewMouseLeftButtonUp += (_, _) => Clicked(column);
         _prepare(items, () => model.Path);
         _all.Add(column);
         _columns.Children.Add(frame);
@@ -112,6 +115,20 @@ internal sealed class ColumnsView : ScrollViewer
         CloseAfter(at);
         if (folder is not null)
             Append(folder);
+        FolderChanged?.Invoke(_all[^1].Model.Path);
+        SelectionChanged?.Invoke();
+    }
+
+    /// <summary>A click on the folder that is chosen already goes back to it: what is open behind it closes.</summary>
+    internal void Clicked(Column column)
+    {
+        int next = _all.IndexOf(column) + 1;
+        if (next == 0 || next >= _all.Count || column.Items.IsRenaming || column.Items.Chosen.Count != 1 || column.Items.Chosen.First() is not { Opens: true } one || !Services.Finder.Same(_all[next].Model.Path, one.Path)
+            || next == _all.Count - 1 && _all[next].Items.Chosen.Count == 0)
+            return;
+        CloseAfter(next);
+        _all[next].Items.Select([]);
+        Activate(column);
         FolderChanged?.Invoke(_all[^1].Model.Path);
         SelectionChanged?.Invoke();
     }

@@ -92,6 +92,9 @@ public class PreviewTests
         AppThread.Settle();
         IsOnTheScreen(quick);
         var first = Now();
+        // Over its window, unless the edge of the screen is in the way.
+        var all = OddSnap.UI.WindowPlacement.WorkAreaOf(quick);
+        Assert.Equal(Math.Clamp(window.Left + window.ActualWidth / 2, all.Left + first.Width / 2, Math.Max(all.Left, all.Right - first.Width / 2)), first.Left + first.Width / 2, 12.0);
         System.Windows.Rect Now() => new(quick.Left, quick.Top, quick.Width, quick.Height);
         void Next(string name)
         {

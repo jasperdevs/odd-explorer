@@ -126,6 +126,13 @@ internal sealed class QuickPreview : Window
         if (_put is { } before)
             (width, height) = (Math.Max(width, before.Width), Math.Max(height, before.Height));
         (width, height) = (Math.Min(width, room.Width), Math.Min(height, room.Height));
+        // It has no place yet, and gets the one in the middle of its window with this size.
+        if (double.IsNaN(Left) || double.IsNaN(Top))
+        {
+            (Width, Height) = (width, height);
+            return;
+        }
+
         // The middle is the one it had at first, not the one that the edge of the screen pushed it to.
         if (_put is not { } put || Math.Abs(Left - put.Left) > 2 || Math.Abs(Top - put.Top) > 2)
             _middle = new(Left + Width / 2, Top + Height / 2);

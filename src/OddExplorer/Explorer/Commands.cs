@@ -246,7 +246,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
                 if (!job.HasChanged)
                     items.ShowAgain(item);
                 if (job.Problems.Count == 0 && pane.Folder is not null && pane.Chosen.All(one => one == item || one.Name == name))
-                    pane.SelectWhenThere([name]);
+                    pane.SelectWhenThere([name], folder: item.Folder);
             });
         })), TaskScheduler.Default);
     });
@@ -269,6 +269,9 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         // When the name is taken, the queue finds the next one, and Results has it.
         var pane = Pane;
         string[] inside = withChosen ? Chosen : [];
+        // Beside them. In columns a chosen folder is open, and it can't go into itself.
+        if (inside.Length > 0)
+            folder = pane.Chosen[0].Folder;
         var job = Jobs.NewFolder(folder, Words.T("New folder"));
         host.Follow(job);
         When(job, () =>
@@ -278,7 +281,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
             string name = Path.GetFileName(job.Results[0]);
             if (inside.Length > 0)
                 host.Follow(Jobs.Move(inside, Path.Combine(folder, name), Options));
-            pane.SelectWhenThere([name], rename: true);
+            pane.SelectWhenThere([name], rename: true, folder);
         });
     });
 
@@ -304,7 +307,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         var pane = Pane;
         var job = Jobs.NewFile(folder, name, content);
         host.Follow(job);
-        When(job, () => { if (job.Problems.Count == 0 && job.Results.Count > 0) pane.SelectWhenThere([Path.GetFileName(job.Results[0])], rename: true); });
+        When(job, () => { if (job.Problems.Count == 0 && job.Results.Count > 0) pane.SelectWhenThere([Path.GetFileName(job.Results[0])], rename: true, folder); });
     });
 
     public void CopyPath() => Try(() =>
@@ -427,7 +430,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     {
         if (IsReadOnly() || !CanChange)
             return;
-        string folder = Folder ?? Pane.Chosen[0].Folder;
+        string folder = Pane.Chosen[0].Folder; // beside them, also when a chosen folder is open in the next column
         string name = Pane.Chosen is [var one] ? one.IsFolder ? one.Name : Path.GetFileNameWithoutExtension(one.Name) : Location.Folder(folder).Title;
         Watch(Jobs.Compress(Chosen, folder, LooseNames.Clean(name) + ".zip"), Pane, folder);
     });
@@ -728,11 +731,11 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
             // Who chose something else meanwhile, or waited long, goes on with that: the next key must not hit other files.
             if (pane.Folder == place && pane.Chosen.Count > 0 && !pane.Chosen.SequenceEqual(before))
                 return;
-            if (there is null || pane.Folder is not { } now || !Finder.Same(now, there))
+            if (there is null || !pane.Shows(there))
                 return;
             var names = job.Results.Where(path => Finder.Same(Path.GetDirectoryName(path) ?? "", there)).Select(path => Path.GetFileName(path)!).ToList();
             if (names.Count is > 0 and < 5000)
-                pane.SelectWhenThere(names);
+                pane.SelectWhenThere(names, folder: there);
         });
     }
 

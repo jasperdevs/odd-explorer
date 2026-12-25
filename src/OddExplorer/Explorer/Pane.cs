@@ -32,6 +32,7 @@ internal sealed class Pane : Grid, IDisposable
     private IReadOnlyCollection<string>? _selectWhenThere;
     private long _selectUntil;
     private HashSet<Item> _chosenBefore = [];
+    private string? _selectIn;
     /// <summary>What of the waited for ones was there and is chosen already.</summary>
     private HashSet<string>? _chosenHere;
     private SearchResults? _found;
@@ -122,10 +123,14 @@ internal sealed class Pane : Grid, IDisposable
 
     /// <summary>The list that has the keyboard. In columns that is one of several.</summary>
     public ItemsView Items => _columns?.Active ?? _items;
+    internal ColumnsView? Columns => _columns;
     public IEnumerable<ItemsView> Lists => _columns is null ? [_items] : [_items, .. _columns.All.Select(column => column.Items)];
 
-    /// <summary>Where new files go. null on pages that are no folder.</summary>
-    public string? Folder => Place.Kind == PageKind.Folder ? _columns is { ActiveFolder.Length: > 0 } columns ? columns.ActiveFolder : Place.Path : null;
+    /// <summary>Where new files go: what the address says. In columns that is the last one, not the one with the keyboard. null on pages that are no folder.</summary>
+    public string? Folder => Place.Kind == PageKind.Folder ? Place.Path : null;
+
+    /// <summary>Whether what is in this folder is seen here. In columns that is so for each of them.</summary>
+    public bool Shows(string folder) => Folder is { } own && (Finder.Same(own, folder) || _columns?.ListOf(folder) is not null);
     public IReadOnlyList<Item> Chosen => IsLate ? [] : Items.ChosenInOrder;
 
     /// <summary>What stands there still belongs to the place before, because this one is only being read. Nothing may be done with it.</summary>
@@ -432,24 +437,25 @@ internal sealed class Pane : Grid, IDisposable
     }
 
     /// <summary>Files that someone just made or copied here are selected as soon as they show up.</summary>
-    public void SelectWhenThere(IReadOnlyCollection<string> names, bool rename = false)
+    /// <param name="folder">Where they are, when that can be another column than the one with the keyboard.</param>
+    public void SelectWhenThere(IReadOnlyCollection<string> names, bool rename = false, string? folder = null)
     {
         // Who is typing what the files are called, or a name, goes on with that.
         if (!rename && (_narrow.Box.IsKeyboardFocusWithin || Items.IsRenaming))
             return;
-        (_selectWhenThere, _selectUntil, _renameWhenThere) = (names, 0, rename);
+        (_selectWhenThere, _selectUntil, _renameWhenThere, _selectIn) = (names, 0, rename, folder);
         _chosenBefore = [.. Chosen];
         _chosenHere = null;
         // What was just made has to be seen, also when it does not fit to what was typed.
         if (_narrow.IsOpen && names.Any(name => !Arranger.Fits(name, _narrow.Text)))
             _narrow.Close();
-        SelectWaiting(Items);
+        SelectWaiting(folder is not null && _columns?.ListOf(folder) is { } list ? list : Items);
     }
 
     private void SelectWaiting(ItemsView items)
     {
         // The folder before can have a file of the same name.
-        if (IsLate || _selectWhenThere is not { Count: > 0 } names)
+        if (IsLate || _selectWhenThere is not { Count: > 0 } names || _selectIn is { } folder && _columns is { } columns && columns.ListOf(folder) is { } list && list != items)
             return;
         // The time counts from when the folder is there: a server can need longer than that for it.
         if (_selectUntil == 0 && (_columns is not null || _model.State != FolderState.Loading))
@@ -474,8 +480,11 @@ internal sealed class Pane : Grid, IDisposable
             return;
         }
 
+        bool hadKeys = Lists.Any(one => one.IsKeyboardFocusWithin);
         if (!items.SelectNames(names, scroll: _chosenHere is null))
             return;
+        if (hadKeys && !items.IsKeyboardFocusWithin)
+            items.Focus();
         if (items.Chosen.Count < names.Count)
         {
             _chosenHere = [.. items.Chosen.Select(item => item.Name)];
@@ -973,6 +982,13 @@ internal sealed class Pane : Grid, IDisposable
         var folders = items.Where(item => item.Opens || item.IsZip && !item.IsElsewhere && items.Count == 1).ToList();
         if (folders.Count == 1 && items.Count == 1 && !elsewhere)
         {
+            // In columns it is open already, beside this one. Then it goes on in there, as with the right arrow.
+            if (_columns is not null && !folders[0].IsZip && Folder is { } open && Finder.Same(open, folders[0].Path))
+            {
+                _columns.Step(1);
+                return;
+            }
+
             Go(PlaceOf(folders[0]));
             return;
         }

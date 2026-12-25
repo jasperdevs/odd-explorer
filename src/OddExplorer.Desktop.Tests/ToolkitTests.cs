@@ -43,6 +43,48 @@ public class ToolkitTests
         }
     });
 
+    /// <summary>A click beside a question must not give the keys to the files behind it.</summary>
+    [Fact]
+    public void AWindowBehindAQuestionTakesNoKeys() => AppThread.Run(() =>
+    {
+        AppThread.UseLook("linux", dark: true);
+        var (box, answer) = (new TextBox(), new Button { Content = "Yes" });
+        var window = new Window { Width = 300, Height = 200, Content = box };
+        var question = new Window { Width = 200, Height = 100, Content = answer };
+        window.Show();
+        try
+        {
+            AppThread.Settle();
+            box.Focus();
+            // The windows of tests never hear that another one is active, so here it has not been yet.
+            window.WasActivated(false);
+            window.Host!.IsEnabled = false; // as ShowDialog does
+            question.Show();
+            question.Host!.Activate();
+            AppThread.Settle();
+            answer.Focus();
+            question.WasActivated(false);
+            window.Host.Activate();
+            AppThread.Settle();
+            Assert.False(window.IsActive);
+            Assert.True(question.IsActive);
+            Assert.NotSame(box, System.Windows.Input.Keyboard.FocusedElement);
+
+            question.Close();
+            window.Host.IsEnabled = true;
+            window.Host.Activate();
+            AppThread.Settle();
+            Assert.True(window.IsActive);
+            Assert.Same(box, System.Windows.Input.Keyboard.FocusedElement);
+        }
+        finally
+        {
+            question.Close();
+            window.Close();
+            AppThread.Settle();
+        }
+    });
+
     /// <summary>The system says that the window is active while the dialog still blocks it. Without the focus of Avalonia no key arrives.</summary>
     [Fact]
     public void TheKeysComeBackAfterADialog() => AppThread.Run(() =>

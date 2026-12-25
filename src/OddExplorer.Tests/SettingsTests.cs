@@ -98,6 +98,35 @@ public sealed class SettingsTests : IDisposable
         window.Close();
     });
 
+    /// <summary>Each result has its own place, also when the word is changed while they are shown.</summary>
+    [Fact]
+    public void ResultsStandBelowEachOtherWhileTheWordChanges() => AppThread.Run(() =>
+    {
+        AppThread.UseLook(AppThread.Looks[0], dark: true);
+        using var files = new MadeUpFiles();
+        var window = (SettingsWindow)Rooms.Open("Settings", files);
+        foreach (string word in (string[])["discord", "se", "sea", "f", "folder", "d", "discord", "click", "p", "preview", "", "discord", "open"])
+        {
+            window.SettingsSearchBox.Text = word;
+            AppThread.Wait(150);
+            if (word.Length < 2)
+                continue; // it closes, and opens again with others in it
+            double below = -1;
+            foreach (var row in window.SettingsSearchResults.Items.Cast<System.Windows.FrameworkElement>())
+            {
+                if (below > 330)
+                    break; // further down than the box shows
+                double at = row.TranslatePoint(new System.Windows.Point(0, 0), window.SettingsSearchResults).Y;
+                Assert.True(at >= below && row.ActualHeight > 30 && row.ActualWidth > 200, $"{word}: a row of {row.ActualWidth} x {row.ActualHeight} at {at}, the one before ends at {below}.");
+                below = at + row.ActualHeight;
+            }
+
+            Assert.True(window.SettingsSearchPanel.ActualHeight >= Math.Min(below, 330), $"{word}: the box is {window.SettingsSearchPanel.ActualHeight} high for {below}.");
+        }
+
+        window.Close();
+    });
+
     [Fact]
     public void A_backup_that_cannot_be_written_does_not_bring_old_settings_back()
     {

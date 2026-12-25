@@ -1,5 +1,9 @@
-20261225-144210
+20261225-144315
+key Ctrl+comma
+wait 700
 click 398 306
+wait 400
+wheel 720 500 10
 wait 400
 click 1044 256
 click 1044 330
@@ -7,18 +11,9 @@ click 1044 404
 click 1044 478
 click 1044 552
 click 1044 626
-wait 600
-click 398 218
-type delet
-wait 600
-key Ctrl+A
-type zzz
-wait 400
-key Escape
-wait 300
-key Escape
 wait 500
-key Ctrl+L
-type C:\Users\runneradmin\Files\Job
-key Enter
-wait 800
+key Escape
+wait 600
+click 430 700
+key Ctrl+A
+wait 400

@@ -164,6 +164,9 @@ internal sealed class Try(string program, string files, string system, string be
             // A start shows nothing for a while.
             long longest = words[0] == "start" ? 12_000 : 6000, still = words[0] switch { "start" => 2500, "wait" => 0, _ => 450 };
             var clock = Stopwatch.StartNew();
+            while (words[0] == "start" && _film.Shots.Count == 0 && clock.Elapsed.TotalSeconds < 40)
+                Thread.Sleep(20);
+            longest += clock.ElapsedMilliseconds;
             Thread.Sleep((int)still);
             while (clock.ElapsedMilliseconds < longest && _film.SinceChange < still)
                 Thread.Sleep(10);
@@ -216,6 +219,8 @@ internal sealed class Try(string program, string files, string system, string be
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
         string end = process.WaitForExit(60_000) ? $"exit code {process.ExitCode}" : "still running after a minute";
+        if (process.HasExited)
+            process.WaitForExit(); // until all that it said is here
         lock (said)
             return $"{end}, {said.ToString(0, Math.Min(500, said.Length)).ReplaceLineEndings(" ")}";
     }

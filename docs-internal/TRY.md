@@ -4,7 +4,7 @@ Somebody who has never seen the app uses it on a computer of GitHub, by looking 
 
 1. `python tools/film/try.py start FOLDER` builds the last commit and opens it for the first time on Windows and Linux (about 8 minutes).
 2. `python tools/film/try.py linux FOLDER "click 700 430" "key Ctrl+T"` does steps and saves a picture after each in `FOLDER/linux`. Also `windows`, `both`, and `-` to read the steps from the input, one a line.
-3. Places are pixels of the last picture (1440 x 900), counted from the left and the top. The tip of the red arrow is the mouse.
+3. Places are pixels of the last picture (about 1440 x 900), counted from the left and the top. The tip of the red arrow is the mouse.
 4. The mouse: `move X Y`, `click X Y`, `double X Y`, `right X Y`, `middle X Y`, `drag X Y X2 Y2`, `press X Y`, `release X Y`, `wheel -5` or `wheel X Y -5` (less than 0 is down). Keys to hold come last: `click 400 300 Ctrl`.
 5. The keyboard: `key Ctrl+Shift+N`, `key Enter`, `type some words`.
 6. The rest: `wait 2000`, `start` (as from the menu of the system), `shell touch Mixed/new.txt` (bash, or PowerShell on Windows, in the made-up folder `Files`), `end`.

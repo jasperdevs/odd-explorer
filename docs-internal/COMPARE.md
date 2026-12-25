@@ -3,6 +3,10 @@
 What people do with a file explorer every week, and whether OddExplorer does it as easily as Windows Explorer, Files,
 Directory Opus, OneCommander, Finder and Dolphin. Written on 25 December 2026.
 
+**The tables 1 to 5 show how it was before.** What they call missing or worse was then built, see [To build](#to-build), or left out with a reason, see
+[Left out](#left-out). Names like `shell:startup` in the address came last. What others still do better stands in
+[its own part](#where-others-are-still-better).
+
 How to read it:
 
 - Our side comes from reading the code, not from the documents. No app was started, ours neither. What only shows when it runs is not proven here.

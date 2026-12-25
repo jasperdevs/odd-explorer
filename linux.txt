@@ -1,23 +1,47 @@
-20261225-172224
-shell pkill -9 -x OddExplorer; sleep 1; gsettings set org.gnome.desktop.interface color-scheme prefer-light; gsettings get org.gnome.desktop.interface color-scheme
+20261225-172329
+shell pkill -9 -x OddExplorer; sleep 1
 start
 wait 1500
 key Ctrl+L
 type /home/runner/Files/Kinds
 key Enter
-key Ctrl+1
-wait 300
-right 420 392
+key Ctrl+T
+key Ctrl+L
+type /home/runner/Files/Job
+key Enter
 wait 400
-right 420 199
+key Ctrl+Shift+Tab
+wait 300
+click 420 392
+drag 420 392 1115 114
+wait 1000
+key Ctrl+Z
 wait 600
-key Escape
+drag 906 192 700 192
+wait 400
+click 1173 160
 wait 300
-key Escape
-wait 300
-key Ctrl+,
+key Up
+key Enter
+wait 400
+key Down
+key Down
+key Enter
+wait 600
+key Alt+F4
+wait 700
+start
+wait 1500
+key Ctrl+L
+type /home/runner/Files/Kinds/i pack.zip
+key Enter
+wait 700
+click 420 296
+key Ctrl+C
+key Ctrl+L
+type /home/runner/Files/Job
+key Enter
+wait 500
+key Ctrl+V
 wait 1200
-click 410 344
-wait 700
-click 410 384
-wait 700
+shell ls -l Job; cmp "Job/b notes.txt" "Kinds/b notes.txt" && echo SAME

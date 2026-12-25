@@ -93,7 +93,8 @@ public class UndoTests
         using var bench = new Bench();
         var temp = bench.Temp;
         temp.File("a", "A"); temp.File("b", "B"); temp.File("c", "C");
-        bench.Fine(bench.Jobs.Delete([temp["a"], temp["b"], temp["c"]]));
+        bench.Trash.Put(temp["a"]);   // by another program, so that no step knows it
+        bench.Fine(bench.Jobs.Delete([temp["b"], temp["c"]]));
         var items = InTrash(bench, "a", "b", "c");
         bench.Trash.Remove(items[1]);
         var job = bench.Run(bench.Jobs.Restore([items[0] with { From = null }, items[1], items[2]]));
@@ -142,6 +143,102 @@ public class UndoTests
         Assert.Equal(ProblemKind.NotInTrash, Assert.Single(job.Problems).Kind);
         Assert.False(temp.Has("a"));
         Assert.True(File.Exists(other.Path));
+    }
+
+    [Fact]
+    public void Undo_of_a_cut_deletion_for_good_does_not_touch_older_work()
+    {
+        for (int cut = 1; cut < 60; cut++)
+        {
+            using var bench = new Bench();
+            var temp = bench.Temp;
+            temp.File("x", "X"); temp.File("a", "A"); temp.File("d/b", "B"); temp.File("d/c", "C");
+            bench.Fine(bench.Jobs.Copy([temp["x"]], temp.Folder("to")));
+            bench.Disk.StepCount = 0; bench.Disk.CutAt = cut;
+            bench.Run(bench.Jobs.Delete([temp["a"], temp["d"]], true), _ => Choice.Continue);
+            if (!bench.Disk.IsCut) return;
+            bench.Restart();
+            bool isGone = !temp.Has("a") || !temp.Has("d/b") || !temp.Has("d/c");
+            if (isGone) Assert.True(Assert.Single(bench.Jobs.Interrupted).HasFinal);
+            foreach (var one in bench.Jobs.Interrupted) Assert.Null(one.Undo());
+            Assert.Empty(bench.Jobs.Interrupted);
+            Assert.Equal("X", temp.Text("to/x"));
+            Assert.Equal(JobKind.Copy, bench.Jobs.NextUndo!.Kind);
+            bench.Fine(bench.Jobs.Undo());
+            Assert.False(temp.Has("to/x"));
+        }
+        Assert.Fail("It never came to the end");
+    }
+
+    [Theory, InlineData("duplicate"), InlineData("keep both"), InlineData("file")]
+    public void A_cut_copy_with_a_new_name_goes_on_under_that_name(string what)
+    {
+        for (int cut = 1; cut < 120; cut += 2)
+        {
+            using var bench = new Bench();
+            var temp = bench.Temp;
+            for (int i = 0; i < 4; i++) temp.File("d/" + i, "content " + i);
+            temp.File("d/e/f", "F"); temp.File("a", "A"); temp.File("b", "B"); temp.File("to/d/old", "old"); temp.File("to/a", "old a");
+            bench.Jobs.Ready.Wait();
+            bench.Disk.StepCount = 0; bench.Disk.CutAt = cut;
+            bench.Run(what switch
+            {
+                "duplicate" => bench.Jobs.Duplicate([temp["d"]]),
+                "file" => bench.Jobs.Copy([temp["a"], temp["b"]], temp["to"], new JobOptions(Choice.KeepBoth)),
+                _ => bench.Jobs.Copy([temp["d"]], temp["to"], new JobOptions(Choice.KeepBoth)),
+            });
+            if (!bench.Disk.IsCut) return;
+            bench.Restart();
+            if (bench.Jobs.Interrupted.Count == 0) continue;
+            bench.Run(bench.Jobs.Interrupted[0].Continue(), _ => Choice.KeepBoth);
+            if (what == "file") { Assert.Equal(["a", "a (2)", "b", "d"], temp.Names("to")); Assert.Equal("A", temp.Text("to/a (2)")); }
+            else
+            {
+                string folder = what == "duplicate" ? "" : "to/";
+                Assert.Equal(temp.Tree("d"), temp.Tree(folder + "d (2)"));
+                Assert.False(temp.Has(folder + "d (3)"));
+            }
+            for (int i = 0; bench.Jobs.NextUndo != null; i++) { Assert.True(i < 3); bench.Fine(bench.Jobs.Undo()); }
+            Assert.Equal(["a", "d"], temp.Names("to"));
+            Assert.False(temp.Has("d (2)"));
+            temp.NoLeftovers();
+        }
+        Assert.Fail("It never came to the end");
+    }
+
+    /// <summary>A trash that does not tell where things were, as on a Mac.</summary>
+    private sealed class SilentTrash(ITrash trash) : ITrash
+    {
+        public TrashedItem? Put(string path) => trash.Put(path);
+        public void Restore(TrashedItem item, string to) => trash.Restore(item, to);
+        public IReadOnlyList<TrashedItem> List() => [.. trash.List().Select(t => t with { From = null, DeletedUtc = DateTime.MinValue })];
+        public void Remove(TrashedItem item) => trash.Remove(item);
+        public void Empty() => trash.Empty();
+        public bool Works(string path) => trash.Works(path);
+    }
+
+    [Fact]
+    public void The_steps_for_undo_know_where_things_in_the_trash_were()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        var trash = new SilentTrash(bench.Trash);
+        var options = new FileJobsOptions { JournalFolder = temp["_other"], Trash = trash, Disk = bench.Disk };
+        temp.File("d/a", "A"); temp.File("b", "B");
+        var jobs = new FileJobs(options);
+        bench.Fine(jobs.Delete([temp["d/a"]]));
+        jobs.DisposeAsync().AsTask().Wait();
+        trash.Put(temp["b"]);   // by another program
+        jobs = new FileJobs(options);
+        jobs.Ready.Wait();
+        var all = jobs.InTrash().OrderBy(t => t.Entry.Name).ToList();
+        Assert.Equal([temp["d/a"], null], all.Select(t => t.From));
+        Assert.True(all[0].DeletedUtc > DateTime.UtcNow.AddMinutes(-5));
+        // Also with what ITrash itself says.
+        var job = bench.Run(jobs.Restore(trash.List()));
+        Assert.Equal(ProblemKind.PlaceUnknown, Assert.Single(job.Problems).Kind);
+        Assert.Equal("A", temp.Text("d/a"));
+        jobs.DisposeAsync().AsTask().Wait();
     }
 
     [Theory, InlineData(false), InlineData(true)]

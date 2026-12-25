@@ -413,7 +413,7 @@ internal sealed partial class Worker
     {
         if (tree.Recorded) return;
         tree.Recorded = true;
-        Record(_move ? new Done(Did.Carried, tree.From, tree.To, tree.Digest) : new Done(Did.Made, tree.To, null, tree.Digest));
+        Record(_move ? new Done(Did.Carried, tree.From, tree.To, tree.Digest) : new Done(Did.Made, tree.To, null, tree.Digest, From: tree.From));
     }
 
     private void Count(string folder, Action<string, Entry> see)
@@ -506,7 +506,7 @@ internal sealed partial class Worker
         if (tree != null) { tree.Digest.Add(tree.Relative(target), after); return; }
         var digest = new Digest();
         digest.Add("", after);
-        Record(_move ? new Done(Did.Carried, source, target, digest) : new Done(Did.Made, target, null, digest));
+        Record(_move ? new Done(Did.Carried, source, target, digest) : new Done(Did.Made, target, null, digest, From: source));
     }
 
     private void CopyFolder(string source, Entry entry, string folder, string name, Decision way, Tree? tree, Item again)

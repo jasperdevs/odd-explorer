@@ -67,7 +67,7 @@ internal sealed class JobsPanel : Border
                 JobKind.Restore => "Putting files back was cut off",
                 _ => "Something was cut off"
             }, to), FontSize = Sizes.Text, TextWrapping = TextWrapping.Wrap };
-            var about = new TextBlock { Text = Words.T(job.Kind == JobKind.DeleteForever ? "OddExplorer was closed in the middle, {0}. Some files are gone already, the others are still there." : "OddExplorer was closed in the middle, {0}. All files are still there.", Words.FullDate(job.StartedUtc)), FontSize = Sizes.SmallText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) };
+            var about = new TextBlock { Text = Words.T(job.HasFinal || job.Kind == JobKind.DeleteForever ? "OddExplorer was closed in the middle, {0}. Some of it may be gone for good, the rest is still there." : "OddExplorer was closed in the middle, {0}. All files are still there.", Words.FullDate(job.StartedUtc)), FontSize = Sizes.SmallText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) };
             title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
             about.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
             _interrupted.Children.Add(title);

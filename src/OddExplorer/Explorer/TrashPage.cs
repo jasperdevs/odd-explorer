@@ -6,10 +6,10 @@ namespace OddExplorer.Explorer;
 /// <summary>What was deleted, with where it was. The newest is first until someone wants another order.</summary>
 internal static class TrashPage
 {
-    public static Arranged Build(ITrash trash, ViewSettings view, DateTime now)
+    public static Arranged Build(FileJobs jobs, ViewSettings view, DateTime now)
     {
         var items = new List<Arranger.Copy>();
-        foreach (var one in trash.List())
+        foreach (var one in jobs.InTrash())
         {
             // The date is when it was deleted: that is how people look for it.
             string from = one.From ?? one.Path;

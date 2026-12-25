@@ -27,8 +27,9 @@ internal enum Did
     Final,
 }
 
+/// <param name="From">Made: what it is a copy of, so that a copy that was cut off goes on in the same place.</param>
 /// <param name="Time">Trashed: the date of the file, because the trash may give its name there to another one later. 0: not known, or a folder.</param>
-internal sealed record Done(Did What, string Path, string? Other = null, Digest Digest = default, long Time = 0)
+internal sealed record Done(Did What, string Path, string? Other = null, Digest Digest = default, long Time = 0, string? From = null)
 {
     public static Done Trashed(string path, TrashedItem item) => new(Did.Trashed, path, item.Path, default, item.Entry.IsFolder || item.Entry.IsLink ? 0 : item.Entry.ModifiedTicksUtc);
 }
@@ -47,6 +48,8 @@ internal sealed class StoredStep
     /// <summary>Folders at the target that were new or that somebody agreed to merge into. true: new, with everything below.</summary>
     public Dictionary<string, bool> Folders = [];
     public string? File;
+    /// <summary>Something was deleted for good, or that had begun.</summary>
+    public bool HasFinal;
 }
 
 /// <summary>
@@ -178,12 +181,15 @@ internal sealed class Journal : IDisposable
     public void AboutToMove(string from, string to, bool rename) { Line("I", rename ? "r" : "m", from, to); Write(); }
     /// <summary>What was in this folder has moved, and the empty folder goes now.</summary>
     public void AboutToEmpty(string folder) { Line("Z", folder); Write(); }
+    /// <summary>For good, with everything in it.</summary>
+    public void AboutToDelete(string path) { Line("F", path); Write(); }
     /// <summary>Out of the trash, to a name that is free.</summary>
     public void AboutToRestore(string item, string to, Info info) { Line("G", item, to, info.Size + " " + info.Modified); Write(); }
     public void AboutToTrash(string path) { Line("T", path); Write(); }
     /// <summary>A new folder at the target, or one that may be merged into.</summary>
     public void Folder(string from, string to, bool isNew, bool top) { Line("B", from, to, isNew ? "1" : "0", top ? "1" : "0"); Write(); }
-    public void Did(Done done) { Line("A", done.What.ToString(), done.Path, done.Other ?? "", done.Digest.ToString(), done.Time.ToString(CultureInfo.InvariantCulture)); Write(); }
+    public void Did(Done done) { Line(Fields(done)); Write(); }
+    private static string[] Fields(Done done) => ["A", done.What.ToString(), done.Path, done.Other ?? "", done.Digest.ToString(), done.Time.ToString(CultureInfo.InvariantCulture), done.From ?? ""];
     /// <summary>The last action was taken back at once, because the step after it failed.</summary>
     public void DidNot() { Line("X"); Write(); }
     /// <summary>For Undo: this action of the original step is taken back.</summary>
@@ -230,7 +236,8 @@ internal sealed class Journal : IDisposable
         text.Append(Encode("N", step.Count.ToString(CultureInfo.InvariantCulture), step.FirstName));
         if (ending != ".step") foreach (var item in step.Work) text.Append(Encode("W", item.Source, item.ToFolder ?? "", item.Name ?? ""));
         if (ending != ".step") foreach (var (path2, isNew) in step.Folders) text.Append(Encode("M", path2, isNew ? "1" : "0"));
-        foreach (var done in step.Actions) text.Append(Encode("A", done.What.ToString(), done.Path, done.Other ?? "", done.Digest.ToString(), done.Time.ToString(CultureInfo.InvariantCulture)));
+        foreach (var done in step.Actions) text.Append(Encode(Fields(done)));
+        if (step.HasFinal) text.Append(Encode("L"));
         text.Append(Encode("E"));
         using (var file = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
         {
@@ -252,7 +259,7 @@ internal sealed class Journal : IDisposable
         return lines;
     }
 
-    public static Done ToDone(string[] f) => new(Enum.Parse<Did>(f[1]), f[2], f[3] == "" ? null : f[3], Digest.Parse(f[4]), long.Parse(f[5], CultureInfo.InvariantCulture));
+    public static Done ToDone(string[] f) => new(Enum.Parse<Did>(f[1]), f[2], f[3] == "" ? null : f[3], Digest.Parse(f[4]), long.Parse(f[5], CultureInfo.InvariantCulture), f.Length > 6 && f[6] != "" ? f[6] : null);
     public static Item ToItem(string[] f) => new(f[1], f[2] == "" ? null : f[2], f[3] == "" ? null : f[3]);
 
     /// <summary>null: not a whole step.</summary>
@@ -268,6 +275,7 @@ internal sealed class Journal : IDisposable
                 case "W": step.Work.Add(ToItem(f)); break;
                 case "M": step.Folders[f[1]] = f[2] == "1"; break;
                 case "A": step.Actions.Add(ToDone(f)); break;
+                case "L": step.HasFinal = true; break;
             }
         return step;
     }

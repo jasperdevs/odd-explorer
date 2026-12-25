@@ -50,7 +50,7 @@ enum PlaceKind { Home, Desktop, Documents, Downloads, Pictures, Music, Videos, T
 record Drive(string Name, string Path, DriveKind Kind, long Total, long Free, bool IsReady, bool CanEject, string Format)   // -1: not known
 enum DriveKind { Fixed, Removable, Network, Optical, Image }
 
-class FileJobs(FileJobsOptions options) : IAsyncDisposable       // DisposeAsync cancels and waits until all files are clean
+class FileJobs(FileJobsOptions options) : IAsyncDisposable       // DisposeAsync stops all jobs and waits until all files are clean; the next start offers the rest in Interrupted
     IReadOnlyList<Job> All;  void ForgetFinished();  event Action? Changed   // at most 10 times a second, any thread; also for NextUndo
     Job Copy(IReadOnlyList<string> sources, string toFolder, JobOptions? options = null)
     Job Move(IReadOnlyList<string> sources, string toFolder, JobOptions? options = null)
@@ -60,11 +60,13 @@ class FileJobs(FileJobsOptions options) : IAsyncDisposable       // DisposeAsync
     Job NewFolder(string inFolder, string name);  Job NewFile(string inFolder, string name, ReadOnlyMemory<byte> content = default)   // taken: "Name (2)", see Results
     Job Link(IReadOnlyList<string> sources, string toFolder)
     Job Restore(IReadOnlyList<TrashedItem> items)                // out of the trash to From, whose folder is made again; taken: "Name (2)", see Results. Undo: into the trash again
+    IReadOnlyList<TrashedItem> InTrash()                         // like ITrash.List, with From filled in from the undo steps where the system does not tell it (Mac). Reads the disk
     UndoStep? NextUndo, NextRedo;  Job? Undo();  Job? Redo()     // also after a restart; at most 50 steps
     Task Ready;  IReadOnlyList<InterruptedJob> Interrupted       // what was cut off the last time
 class FileJobsOptions { required string JournalFolder; ITrash Trash = Trash.System; IShortcuts? Shortcuts; bool Verify = true; TimeProvider Clock }
 record UndoStep(JobKind Kind, int Count, string FirstName)
-class InterruptedJob { JobKind Kind; string? ToFolder; DateTime StartedUtc; IReadOnlyList<string> Sources; Job Continue(); Job? Undo(); void Forget(); }
+class InterruptedJob { JobKind Kind; string? ToFolder; DateTime StartedUtc; IReadOnlyList<string> Sources; bool HasFinal; Job Continue(); Job? Undo(); void Forget(); }
+                                                                 // HasFinal: some of it is gone for good, or may be. Undo: null when nothing can be taken back; older steps are not touched
 
 class Job                                                        // every property may be read from any thread
     Guid Id; JobKind Kind; JobState State; bool IsFinished; string? ToFolder, FromFolder, CurrentPath

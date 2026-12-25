@@ -17,6 +17,8 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
     /// <summary>For Undo: the step can never be taken back, so it should not stand in the way of older ones.</summary>
     public bool StepIsDead { get; private set; }
     public Dictionary<string, bool> Folders { get; } = [];
+    /// <summary>Something was deleted for good, or that had begun.</summary>
+    public bool HasFinal { get; private set; }
 
     public void Run()
     {
@@ -201,6 +203,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         var items = TopOnly(work);
         job.Items = items.Count;
         RememberDrives(job.FromFolder, null);
+        _rest = items;
         job.SetState(JobState.Running);
         if (forever && !job.Confirmed && items.Count > 0)
         {
@@ -265,6 +268,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
     private bool DeleteTree(string path, Entry entry, Item root, bool isTop = true)
     {
         job.Check();
+        if (isTop) { journal.AboutToDelete(path); HasFinal = true; }
         if (!entry.IsRealFolder)
         {
             try
@@ -391,8 +395,10 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
     {
         job.SetState(JobState.Running);
         var shortcuts = jobs.Options.Shortcuts ?? (OperatingSystem.IsWindows() ? new WindowsShortcuts() : null);
-        foreach (var item in job.Work)
+        for (int i = 0; i < job.Work.Count; i++)
         {
+            var item = job.Work[i];
+            _rest = job.Work.Skip(i);
             job.Check();
             job.CurrentPath = item.Source;
             try
@@ -421,6 +427,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             }
             catch (IOException e) { Fail(e, item.Source, item); }
         }
+        _rest = [];
     }
 
     // ---- Rename, also many at once ----
@@ -448,6 +455,8 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         foreach (var one in list)
             if (!byName.TryAdd(Key(one.From), one)) { one.Ended = true; Fail(new DiskException(ProblemKind.Exists, 0, one.From), one.From, one.Item); }
 
+        _rest = list.Where(r => !r.Ended && r.Item != null).Select(r => r.Item!);   // looked at when the job ends
+        Renamer? aside = null;
         var path = new Stack<Renamer>();
         foreach (var start in list)
         {
@@ -456,13 +465,13 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             // "1 → 2" has to wait for "2 → 3", and so on, to the first name that is free. The path has no recursion because it can be long.
             while (path.TryPeek(out var one))
             {
-                job.Check();
+                if (aside == null) job.Check();   // nothing may stop here while a file stands under a strange name
                 one.OnPath = true;
                 if (byName.TryGetValue(Key(one.To), out var blocker) && blocker != one && !blocker.Ended && blocker.From == blocker.Original)
                 {
                     if (!blocker.OnPath) { path.Push(blocker); continue; }
                     // A circle: this one steps aside, and the others can move up.
-                    try { StepAside(blocker); } catch (IOException e) { Give(blocker, e); }
+                    try { StepAside(blocker); aside = blocker; } catch (IOException e) { Give(blocker, e); }
                 }
                 path.Pop();
                 one.OnPath = false;
@@ -476,6 +485,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         void End(Renamer one)
         {
             one.Ended = true;
+            if (one == aside) aside = null;
             if (one.Original != one.To) Record(new Done(Did.Renamed, one.Original, one.To));
             if (one.Index >= 0) { Undone.Add(one.Index); journal.Undid(one.Index); }
             job.AddResult(one.To);
@@ -485,6 +495,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         void Give(Renamer one, IOException error)
         {
             one.Ended = true;
+            if (one == aside) aside = null;
             if (one.From != one.Original)
             {
                 // It stands aside under a strange name. Its own name first, else one like it: never hidden.

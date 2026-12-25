@@ -465,6 +465,54 @@ public class CopyTests
         Assert.False(temp.Has("x/b"));
     }
 
+    [Theory, InlineData(false), InlineData(true)]
+    public void What_was_not_finished_when_the_app_was_closed_is_offered_at_the_next_start(bool move)
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        for (int i = 0; i < 5; i++) temp.File("one/" + i, Noise(5 << 20));
+        temp.File("two/w", "waiting"); temp.File("three/c", "canceled"); temp.File("bin/x", "X");
+        string to = move ? bench.Drive("to") : temp.Folder("to");
+        var one = temp.Tree("one");
+        bench.Disk.OnRead = (path, _) => { if (path.Contains("one")) Thread.Sleep(20); };
+        Job Work(string name) => move ? bench.Jobs.Move([temp[name]], to) : bench.Jobs.Copy([temp[name]], to);
+        var first = Work("one");
+        while (first.BytesDone < 8 << 20) Thread.Sleep(1);
+        var second = Work("two"); var third = Work("three");
+        var asks = bench.Jobs.Delete([temp["bin"]], true);
+        while (asks.Question == null) Thread.Sleep(1);
+        third.Cancel();
+        third.Completion.Wait();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        bench.Jobs.DisposeAsync().AsTask().Wait();
+        Assert.InRange(clock.Elapsed.TotalSeconds, 0, 3);
+        Assert.All(new[] { first, second, third, asks }, j => Assert.Equal(JobState.Canceled, j.State));
+        temp.NoLeftovers();
+        bench.Disk.OnRead = null;
+
+        bench.Restart();
+        var kind = move ? JobKind.Move : JobKind.Copy;
+        Assert.Equal([kind, JobKind.DeleteForever, kind], bench.Jobs.Interrupted.OrderBy(i => i.Sources[0] == temp["two"] ? 2 : i.Kind == JobKind.DeleteForever ? 1 : 0).Select(i => i.Kind));
+        Assert.DoesNotContain(bench.Jobs.Interrupted, i => i.Sources.Contains(temp["three"]) || i.HasFinal);
+        foreach (var cut in bench.Jobs.Interrupted)
+        {
+            var asked = bench.Asked.Count;
+            bench.Fine(cut.Continue(), q => { Assert.Equal(QuestionKind.DeleteForever, q.Kind); return Choice.Continue; });
+            Assert.Equal(cut.Kind == JobKind.DeleteForever ? 1 : 0, bench.Asked.Count - asked);   // nobody had said yes to that
+        }
+        Assert.Equal(one, temp.Tree("to/one"));
+        Assert.Equal("waiting", temp.Text("to/two/w"));
+        Assert.False(temp.Has("to/three") || temp.Has("bin"));
+        Assert.Equal(!move, temp.Has("one") && temp.Has("two"));
+        bench.Restart();
+        Assert.Empty(bench.Jobs.Interrupted);
+        // One Undo for each, whatever was done before and after.
+        bench.Fine(bench.Jobs.Undo()); bench.Fine(bench.Jobs.Undo());
+        Assert.Null(bench.Jobs.NextUndo);
+        Assert.Equal(one, temp.Tree("one"));
+        Assert.Empty(temp.Names("to"));
+    }
+
     [Fact]
     public void Quick_jobs_do_not_wait_behind_a_long_copy_and_long_ones_on_one_drive_do()
     {

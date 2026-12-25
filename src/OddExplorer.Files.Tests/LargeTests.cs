@@ -13,8 +13,7 @@ public class LargeTests
         var temp = bench.Temp;
         for (int d = 0; d < 20; d++) temp.Folder("from/" + d);
         Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => { if (i % 50 != 0) File.WriteAllText(temp[$"from/{i % 20}/{i}"], "x" + i); else File.Create(temp[$"from/{i % 20}/{i}"]).Dispose(); });
-        string said = "";
-        void Time(string what, Job job) { var clock = Stopwatch.StartNew(); bench.Fine(Wait(job)); said += $"{what} {clock.Elapsed.TotalSeconds:0.0} s, "; }
+        void Time(string what, Job job) { var clock = Stopwatch.StartNew(); bench.Fine(Wait(job)); TestContext.Current.TestOutputHelper!.WriteLine($"{count:N0} files {what}: {clock.Elapsed.TotalSeconds:0.0} s"); }
         Job Wait(Job job) { job.Completion.Wait(600_000); return job; }
         var before = temp.Tree("from");
         Time("copied", bench.Jobs.Copy([temp["from"]], temp.Folder("to")));
@@ -26,6 +25,5 @@ public class LargeTests
         Time("copy to the trash", bench.Jobs.Undo()!);
         Assert.Empty(temp.Names("to"));
         Assert.Equal(before, temp.Tree("from"));
-        TestContext.Current.TestOutputHelper!.WriteLine($"{count:N0} files: {said}");
     }
 }

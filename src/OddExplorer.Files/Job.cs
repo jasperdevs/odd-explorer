@@ -151,6 +151,20 @@ public sealed class Job
     public void Cancel()
     {
         if (IsFinished) return;
+        Stop();
+    }
+
+    /// <summary>The app is being closed: like Cancel, but the rest is offered at the next start. Not when somebody has canceled it already.</summary>
+    internal void EndForNow()
+    {
+        if (IsFinished || _cancel.IsCancellationRequested) return;
+        IsForLater = true;
+        Stop();
+    }
+    internal bool IsForLater { get; private set; }
+
+    private void Stop()
+    {
         _cancel.Cancel();
         _go.Set();
         Question?.Answer(Choice.Cancel);

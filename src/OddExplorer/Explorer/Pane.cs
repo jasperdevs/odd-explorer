@@ -301,7 +301,7 @@ internal sealed class Pane : Grid, IDisposable
     {
         int turn = _searches;
         var view = Space.Memory.For(Place.Saved) with { Group = GroupKey.None };
-        Task.Run(() => TrashPage.Build(Space.Trash, view, DateTime.UtcNow)).ContinueWith(made => Dispatcher.BeginInvoke(() =>
+        Task.Run(() => TrashPage.Build(Space.Jobs, view, DateTime.UtcNow)).ContinueWith(made => Dispatcher.BeginInvoke(() =>
         {
             if (turn != _searches || made.IsFaulted)
                 return;

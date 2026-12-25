@@ -133,7 +133,17 @@ public class RandomTests
                 }
                 if (kind == 1) { _bench.Disk.CutAfter = _random.Next(2) == 0; _bench.Disk.CutAt = at; }
                 var job = Start(all);
-                if (job != null)
+                bool closes = kind == 2 && job != null && _random.Next(2) == 0;
+                if (closes)
+                {
+                    // The app is closed in good order in the middle of it, or while a question is open.
+                    Jobs++;
+                    Thread.Sleep(_random.Next(8));
+                    Story.Add("  the app is closed");
+                    _bench.Restart();
+                    Check();
+                }
+                else if (job != null)
                 {
                     Jobs++;
                     _forAll = _random.Next(3) == 0;
@@ -143,12 +153,15 @@ public class RandomTests
                 }
                 _bench.Disk.Fault = null;
                 Check();
-                if (_bench.Disk.IsCut)
+                if (_bench.Disk.IsCut || closes)
                 {
                     Cuts++;
-                    Story.Add("  the app ends here and starts again");
-                    _bench.Restart();
-                    Check();
+                    if (!closes)
+                    {
+                        Story.Add("  the app ends here and starts again");
+                        _bench.Restart();
+                        Check();
+                    }
                     foreach (var cut in _bench.Jobs.Interrupted.ToList())
                     {
                         int what = _random.Next(3);
@@ -162,7 +175,7 @@ public class RandomTests
                     }
                 }
                 _bench.Disk.CutAt = 0;
-                if (job is { State: JobState.DoneWithProblems } && !_bench.Disk.IsCut && _random.Next(2) == 0)
+                if (!closes && job is { State: JobState.DoneWithProblems } && !_bench.Disk.IsCut && _random.Next(2) == 0)
                 {
                     Story.Add("  again");
                     var again = job.Retry();

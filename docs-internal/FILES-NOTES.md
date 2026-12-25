@@ -6,7 +6,8 @@ For whoever works on `src/OddExplorer.Files` next. The public API is in `FILES-A
 
 1. **There is no call that overwrites.** `Disk` has no "replace": a name that is taken is an answer (`Renaming.Exists`, `false`).
 2. **What exists only once is never removed.** A half copy goes only while its original is there; an original goes only when its copy
-   is on the disk, was read back, and is still as it was then.
+   is on the disk, was read back, and is still as it was then. Size and date are not enough to know a file again:
+   its number (`IsSameFile`) or its content has to agree.
 3. **Written down first.** Where a lost line could cost a file, the journal is on the disk before the step.
 4. **When in doubt, ask or leave it.** "Replace all" is said about the old files, never about something this job has just brought.
 
@@ -41,7 +42,9 @@ meanwhile is copied once more, then reported.
 
 The journal has a line before and after each thing. The next start puts half circles of names back, finds what went to or out of the
 trash, finishes a replacing whose new file is in place, removes parts whose original is there, and offers the rest as `Interrupted`. A
-cut Undo needs no question. If a drive is away, its journal waits (60 days). An unwritable journal does not stop work: on a full disk one must
+cut Undo needs no question. Closing the app is the same for the person: jobs that are running, waiting or asking are saved as `.cut` files
+and offered at the next start, those that somebody canceled are not.
+ If a drive is away, its journal waits (60 days). An unwritable journal does not stop work: on a full disk one must
 still be able to delete. What is missing then is Undo after a crash, not a file.
 
 ## Undo
@@ -62,10 +65,11 @@ any more, and when the putting back is undone it knows the new place in the tras
   `F_FULLFSYNC` on the folder, which not every drive honors.
   Before Linux 5.8, `syncfs` (one wait for a batch) does not tell of write errors; there only reading back notices them.
 - On a Mac nobody may look into the Trash without full disk access. After a cut in the very moment of trashing, the file is in
-  the Trash but Undo does not know it. "Put back" needs `From`, which macOS does not tell: the reason is then `PlaceUnknown`.
+  the Trash but Undo does not know it. "Put back" needs `From`, which macOS does not tell. The undo steps know it for what we
+  deleted ourselves, while they are kept (`FileJobs.InTrash`); for the rest the reason is `PlaceUnknown`.
 - "Put back" is a rename. A trash on another drive than the old place (only other programs do that, on Linux) gives a problem.
 - After a cut in the moment of putting back, the little note in the trash can stay. It is harmless.
-- Continuing a cut *copy* that had chosen "Name (2)" asks about the name again. A move remembers.
+- Going on after a cut remembers the names ("Name (2)") of what had begun to arrive, but not the answers "for all": it asks again.
 - A deletion for good that is cut continues with what is left; there is no undo for it.
 
 ## Tests
@@ -86,4 +90,17 @@ with one name replacing the first on a drive without a trash.
 
 ## Speeds
 
-To be measured again (`ODDEXPLORER_SPEED=1`), after the last changes.
+Release build on the owner's PC (NVMe SSD, NTFS) while other programs kept it busy, so single numbers are off by a factor of two and more.
+"Other drive" is a folder on the same SSD that the tests treat as one. Two rounds each, in seconds.
+
+| | 600 MB, one file | 10,000 files of 4 KB |
+|---|---|---|
+| `File.Copy` | 0.60, 0.29 | 9.0, 11.0 |
+| robocopy | 0.29, 0.49 | 7.7, 6.4 |
+| robocopy, other options | `/J` 1.03, 2.25 | `/MT:8` 3.7, 3.2 |
+| ours, same drive | 2.53, 1.55 | 10.1, 5.5 |
+| ours, other drive, not checked | 0.68, 2.72 | 8.3, 8.4 |
+| ours, other drive, checked | 1.73, 1.02 | 8.0, 8.3 |
+
+Ours waits until the disk has the file, the others do not. 10,000 small files: deleted for good 2.3 and 1.5, moved to another drive 8.8, taken back 9.2.
+1,000 renamed: 2.3.

@@ -37,6 +37,7 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
         var emptied = new List<string>();
         var trashed = new List<string>();
         var folders = new List<(string From, string To)>();
+        var deleted = new List<string>();
         var restored = new List<(string Item, string To, string As)>();
         string folder = "", sourceFolder = "";
         foreach (string[] f in lines)
@@ -51,6 +52,7 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
                 case "k": kept.Remove(f[1]); break;
                 case "I": moves.Add((f[1] == "r", f[2], f[3])); break;
                 case "T": trashed.Add(f[1]); break;
+                case "F": deleted.Add(f[1]); break;
                 case "G": restored.Add((f[1], f[2], f[3])); break;
                 case "B":
                     Step.Folders[f[2]] = f[3] == "1";
@@ -133,13 +135,20 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
             var source = Look(part.Source);
             if (running is not (JobKind.New or JobKind.Link) && source is { } s && (s.Size != there.Size || Math.Abs(s.Modified - there.Modified) > 2 * TimeSpan.TicksPerSecond)) continue;   // not from this job
             var digest = Digest.Of(disk, part.Target)!.Value;
-            Did(carries ? new Done(Files.Did.Carried, part.Source, part.Target, digest) : new Done(Files.Did.Made, part.Target, null, digest));
+            Did(carries ? new Done(Files.Did.Carried, part.Source, part.Target, digest) : new Done(Files.Did.Made, part.Target, null, digest, From: part.Source));
         }
 
         if (OnlyLeftovers) return true;
 
         foreach (var (from, to) in folders)
-            if (!known.Contains(to) && Digest.Of(disk, to) is { } digest) Did(carries ? new Done(Files.Did.Carried, from, to, digest) : new Done(Files.Did.Made, to, null, digest));
+            if (!known.Contains(to) && Digest.Of(disk, to) is { } digest) Did(carries ? new Done(Files.Did.Carried, from, to, digest) : new Done(Files.Did.Made, to, null, digest, From: from));
+
+        foreach (string gone in deleted)
+        {
+            if (Step.Actions.Any(a => a.What == Files.Did.Final && a.Path == gone)) continue;
+            if (Look(gone) is not { } still) Did(new Done(Files.Did.Final, gone));
+            else if (still.Entry.IsRealFolder) Step.HasFinal = true;   // nobody wrote down how much of it is gone already
+        }
 
         foreach (string gone in emptied)
             if (Look(gone) == null && !Step.Actions.Any(a => a.What == Files.Did.Emptied && a.Path == gone)) Did(new Done(Files.Did.Emptied, gone));

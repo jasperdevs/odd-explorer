@@ -1,10 +1,12 @@
-20261225-141747
-key Ctrl+L
-type /home/runner/Files
-wait 700
-key Enter
-wait 800
-key Ctrl+L
-type /home/runner/Filez/xx
-key Enter
-wait 1500
+20261225-141905
+key Escape
+double 520 360
+wait 300
+wheel 700 500 -10
+key End
+key Home
+key PageDown
+type Item 34
+wait 500
+drag 1293 300 1293 550
+wait 500

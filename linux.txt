@@ -1,16 +1,23 @@
-20261225-190321
-key Enter
-wait 1500
-key Escape
-wait 700
-shell ls -la *.json; head -c 300 *.json
-key Ctrl+L
-type ~/Files/Words
-key Enter
-wait 1500
+20261225-190400
 right 500 280
-wait 1200
+click 570 509
+wait 1500
 key Escape
-right 700 650
-wait 1200
+right 500 280
+click 610 631
+wait 1500
+key Escape
+right 500 280
+click 570 337
+wait 1500
+key Escape
+key Escape
+right 500 280
+click 610 720
+wait 1500
+key Escape
+key Escape
+right 500 280
+click 570 676
+wait 1500
 key Escape

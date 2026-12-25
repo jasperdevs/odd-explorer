@@ -1,14 +1,19 @@
-20261225-162515
-move 1207 130
-wait 1200
+20261225-162606
+key Escape
+click 700 700
 click 1207 130
-wait 600
+wait 1000
 click 1275 130
+wait 1000
 key Escape
 click 1140 130
+wait 1000
 key Escape
-click 1174 130
-key Escape
-key F1
-right 420 361
-right 420 201
+click 1207 130
+wait 1000
+click 1207 130
+wait 700
+click 1207 130
+move 1100 400
+click 1275 130
+wait 1000

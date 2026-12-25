@@ -1,39 +1,23 @@
-20261225-172324
-key Escape
-drag 420 361 1078 88
-wait 1000
-key Ctrl+Z
-wait 500
-click 420 393
-click 420 425 Ctrl
-right 420 425
-wait 500
-key Escape
+20261225-172443
 key Ctrl+L
-type C:\Users\runneradmin\Files\Mixed
+type C:\Users\runneradmin\Files\Kinds
 key Enter
 wait 500
-right 1000 780
+drag 893 169 650 169
+wait 500
+click 1173 131
+click 1173 131
+wait 500
 key Escape
-right 937 169
-wait 400
+click 420 361
+click 420 425 Shift
+right 420 425
+wait 600
+click 520 665
+wait 1500
 key Escape
-drag 920 169 700 169
-wait 300
 key Alt+F4
 wait 700
 start
-wait 2000
-key Ctrl+L
-type C:\Users\runneradmin\Files\Kinds\i pack.zip
-key Enter
-wait 700
-click 420 264
-key Ctrl+C
-key Ctrl+L
-type C:\Users\runneradmin\Files\Job
-key Enter
-wait 500
-key Ctrl+V
-wait 1200
-shell ls -r Job | % { $_.Name + ' ' + $_.Length }; (Get-FileHash 'Job/b notes.txt' -ea 0).Hash -eq (Get-FileHash 'Kinds/b notes.txt').Hash
+wait 1800
+shell python -c "import zipfile,glob;[print(f,zipfile.ZipFile(f).testzip(),zipfile.ZipFile(f).namelist()) for f in glob.glob('Kinds/*.zip')]"

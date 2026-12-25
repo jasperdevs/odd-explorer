@@ -1,20 +1,13 @@
-20261225-151947
-click 978 425
-wait 800
-key Home
-key Down
-key Down
-wait 300
-click 1310 70
-wait 300
-click 1192 325
-wait 400
-click 978 338
-wait 500
-key Ctrl+Comma
-wait 900
-type ask
-wait 600
+20261225-152044
+click 432 214
+type delet
+wait 700
 key Ctrl+A
-type tabs
-wait 600
+type click
+wait 700
+key Ctrl+A
+type tab
+wait 700
+key Ctrl+A
+type reset
+wait 700

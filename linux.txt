@@ -1,20 +1,8 @@
-20261225-144844
+20261225-144935
 key Escape
-wait 300
-key Ctrl+comma
-wait 700
-click 398 383
-wait 500
+key Escape
+wait 400
 click 1033 318
 wait 1000
-type /home/runner/Files/Job
-wait 500
-key Right
-click 1128 846
-wait 500
-wait 2500
-key Escape
-wait 500
-key Ctrl+F
-type goldfinch
-wait 1500
+click 223 221
+wait 800

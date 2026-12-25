@@ -1,11 +1,23 @@
-20261225-163733
+20261225-163829
+shell mkdir Big/src,Big/dst | Out-Null; $r=[Random]::new(7); $b=[byte[]]::new(64MB); $f=[IO.File]::Create("$pwd/Big/src/movie.bin"); foreach($i in 1..96){ $r.NextBytes($b[0..0]); [Security.Cryptography.RandomNumberGenerator]::Fill($b); $f.Write($b,0,$b.Length) }; $f.Close(); 1..200 | % { "small $_" | Set-Content "Big/src/s$_.txt" }; (Get-FileHash Big/src/movie.bin -a SHA1).Hash; (gi Big/src/movie.bin).Length
+key Ctrl+L
+type C:\Users\runneradmin\Files\Big\src
 key Enter
-wait 900
-click 437 454
-click 760 505
-wait 500
-wait 900
-shell ls -r C -file | % { $_.FullName.Substring(29) + ' = ' + (gc $_) }
-key Ctrl+Z
-wait 1200
-shell ls -r C -file | % { $_.FullName.Substring(29) + ' = ' + (gc $_) }
+wait 800
+key Ctrl+A
+key Ctrl+C
+key Ctrl+L
+type C:\Users\runneradmin\Files\Big\dst
+key Enter
+wait 800
+key Ctrl+V
+wait 1000
+click 1219 663
+wait 1000
+wait 2000
+shell ls -force Big/dst | select -first 6 | % { $_.Name + ' ' + $_.Length }
+click 1219 663
+wait 1000
+click 1251 663
+wait 1500
+shell ls -force Big/dst | select -first 6 | % { $_.Name + ' ' + $_.Length }; (ls -force Big/dst).Count; (ls Big/src).Count

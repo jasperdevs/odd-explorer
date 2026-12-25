@@ -1,34 +1,19 @@
-20261225-131725
+20261225-131801
 key Ctrl+L
 type /home/runner/Files/Mixed
 key Enter
 wait 900
-move 500 296
-wait 1500
-press 500 296
-move 520 330
-move 1050 450
+key Down
+key Tab
+key Tab
+key Tab
+key Tab
+key F6
+wait 300
+key Ctrl+,
 wait 900
-key Esc
-release 1050 450
-wait 500
-move 500 360
-wait 1500
-key Alt+Up
-wait 600
-click 1172 160
-wait 900
-key Esc
-shell mkdir Nothing
-key Ctrl+L
-type /home/runner/Files/Nothing
-key Enter
-wait 800
-key Menu
+click 430 214
+type dark
 wait 700
 key Esc
-key Ctrl+L
-type /home/runner/Files/T
-wait 700
-key Esc
-key Esc
+wait 400

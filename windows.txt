@@ -1,16 +1,16 @@
-20261225-142557
-wait 500
+20261225-142648
+wait 1000
+shell gci Target -force | % { $_.Name, $_.Length }
 key Home
 key Delete
 wait 1000
-shell (gci Target -force).Name
 key Ctrl+V
-wait 400
+wait 300
 click 1255 665
-wait 600
-shell (gci Target -force).Name
-key Ctrl+V
-wait 100
-key Escape
+wait 200
 wait 500
-shell (gci Target -force).Name
+wait 500
+wait 1000
+wait 1000
+wait 1000
+shell gci Target -force | % { $_.Name, $_.Length }

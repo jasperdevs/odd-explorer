@@ -1,0 +1,44 @@
+# What comes from OddSnap, and what is ours
+
+`external/odd-snap` is a submodule, pinned to a commit of its `main`. Our project files compile what they need straight
+from there. **Never change anything in that folder.** To get improvements to the look, move the pin:
+
+```
+git -C external/odd-snap fetch --depth 1 origin main
+git -C external/odd-snap checkout FETCH_HEAD
+```
+
+Then build and test all three systems, look at the pictures, and commit the new pin. When the versions of Avalonia or
+SkiaSharp changed in `OddSnap.Toolkit.csproj`, change them in our Toolkit and Desktop projects too.
+
+## Compiled as it is
+
+`SharedCode` in `src/OddSearch/OddSearch.csproj` and `src/OddSearch.Desktop/OddSearch.Desktop.csproj` is the list: theme,
+look, sizes, motion, window parts and chrome, dialogs, tray menu, icons, shortcuts, translation, the text recognition of
+each system. `OddSearch.Toolkit` and `OddSearch.Generator` are project files of ours around the sources of OddSnap's
+toolkit and XAML generator, because those show their insides only to programs that are called OddSnap.
+
+## Compiled with our name in it
+
+`Renamed` in the same two files. `src/Renamed.targets` writes a copy with "OddSearch" for "OddSnap" into `obj`, so nothing
+is copied into the repository: the log, updates, What's new, and how the app introduces itself to Linux and macOS. The
+styles in `App.xaml` go the same way.
+
+## Our own version instead of theirs
+
+| Ours | Theirs | Why, and what is different |
+| --- | --- | --- |
+| `src/OddSearch/Own/AppSettings.cs` | `Models/AppSettings.cs` | Theirs is about captures. Ours keeps the names the shared code asks for |
+| `src/OddSearch/Own/SettingsService.cs` | `Services/SettingsService.cs` | The same safe writing, without the moves from old versions and without secrets |
+| `src/OddSearch/Own/AppStoragePaths.cs` | `Services/AppStoragePaths.cs` | Our folders, and one that is only on this computer for the list of files |
+| `src/OddSearch/Own/AppLogo.cs` | `UI/AppLogo.cs` | Our logo |
+| `src/OddSearch/Own/PanelWindow.cs` | `UI/CaptureToolbarWindow.cs` | The search needs only a window without a frame that stays off the taskbar |
+| `src/OddSearch/Own/OddSnapUiCaptureVisibility.cs` | the same | Hiding from recordings makes no sense here. It does nothing |
+| `src/OddSearch/Own/ReadingParts.cs` | parts of `PrivateInfoHider.cs`, `CaptureOutputService.cs` | The text recognition needs one type and one function from there |
+| `src/OddSearch/Own/WebpCodec.Windows.cs` | `Services/WebpCodec.cs` | Theirs brings SkiaSharp, 10 MB, only to read WebP on Windows |
+| `src/OddSearch.Desktop/Own/Systems.cs` | `Platform/Systems.cs` | Without sound, which belongs to recordings |
+| `src/OddSearch.Desktop/Own/SystemParts.cs` | `Services/SystemParts.cs` | Only the parts that the shared code asks for |
+| `src/OddSearch.Desktop/Services/HotkeyService.cs` | `Services/HotkeyService.cs` | One shortcut |
+| `src/OddSearch/UI/SettingsWindow.xaml`, `.xaml.cs` | the same | Frame, sidebar and cards are theirs. The pages are ours and are built in code |
+| `src/OddSearch.Desktop/UI/SettingsWindow.Desktop.cs` | the same | Without the parts about their pages |
+| `src/OddSearch/UI/SetupWizard.xaml`, `.xaml.cs` | the same | The frame is theirs, the three pages are ours |

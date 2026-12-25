@@ -1,0 +1,54 @@
+name: Release
+
+# Push a tag like v0.1.0. It must be the version in Directory.Build.props, and CHANGELOG.md says what is new.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "The tag is $GITHUB_REF_NAME, but Directory.Build.props says $version."; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # A release must not go out with a red test, or with a package that does not install.
+  check:
+    needs: version
+    uses: ./.github/workflows/check.yml
+  packages:
+    needs: version
+    uses: ./.github/workflows/packages.yml
+
+  publish:
+    needs: [version, check, packages]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: Package-*
+          merge-multiple: true
+      - name: Write the text of the release
+        shell: pwsh
+        run: scripts/New-ReleaseBody.ps1 -Version '${{ needs.version.outputs.version }}' -Repository '${{ github.repository }}' -ChangelogPath CHANGELOG.md -OutputPath body.md
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = Get-ChildItem dist -Include 'App-OddSearch-*', 'OddSearch-Update-*.nupkg', 'releases.*.json' -Recurse
+          $files | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } | Set-Content dist/SHA256SUMS.txt
+          gh release create '${{ github.ref_name }}' @($files.FullName) dist/SHA256SUMS.txt --title 'OddSearch ${{ github.ref_name }}' --notes-file body.md --verify-tag
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          scripts/Set-ReleaseLabels.ps1 -Version '${{ needs.version.outputs.version }}' -Repository '${{ github.repository }}'

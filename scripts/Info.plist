@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.jasperdevs.oddsearch</string>
+    <key>CFBundleName</key>
+    <string>OddSearch</string>
+    <key>CFBundleDisplayName</key>
+    <string>OddSearch</string>
+    <key>CFBundleExecutable</key>
+    <string>OddSearch</string>
+    <key>CFBundleIconFile</key>
+    <string>oddsearch.icns</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <!-- In the menu bar only, not in the Dock. -->
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <!-- macOS shows these when a folder is read that it guards, and refuses a program that has none. -->
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>OddSearch makes a list of the names of your files, so that you can find them. It stays on this Mac.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>OddSearch makes a list of the names of your files, so that you can find them. It stays on this Mac.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>OddSearch makes a list of the names of your files, so that you can find them. It stays on this Mac.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>OddSearch makes a list of the names of the files on this drive, so that you can find them. It stays on this Mac.</string>
+    <key>NSNetworkVolumesUsageDescription</key>
+    <string>OddSearch makes a list of the names of the files on this drive, so that you can find them. It stays on this Mac.</string>
+</dict>
+</plist>

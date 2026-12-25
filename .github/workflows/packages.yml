@@ -1,0 +1,105 @@
+name: Packages
+
+# Makes every download, and installs, uses, updates and removes it on a machine of its own. release.yml uses this.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64, os: windows-latest, name: Windows x64 }
+          - { rid: win-arm64, os: windows-11-arm, name: Windows Arm }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - run: dotnet tool install -g vpk --version 0.0.1298
+      # With the last release next to it, Velopack also makes a small package of what changed since.
+      - name: Get the last release to compare with
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          $last = gh release view --repo '${{ github.repository }}' --json tagName --jq .tagName
+          if ($LASTEXITCODE -eq 0) { gh release download $last --repo '${{ github.repository }}' --pattern 'OddSearch-Update-*-${{ matrix.rid }}-full.nupkg' --dir dist }
+          exit 0
+      - name: Pack
+        shell: pwsh
+        run: scripts/pack.ps1 ${{ matrix.rid }} dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Package-${{ matrix.rid }}
+          path: dist/
+          if-no-files-found: error
+      - name: Install, use, update and remove it
+        shell: pwsh
+        run: scripts/try.ps1 -Setup (Get-Item dist/App-OddSearch-Setup-*.exe) -Update (Get-Item dist/*-full.nupkg) -Pictures pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pictures-${{ matrix.rid }}
+          path: pictures/
+          if-no-files-found: ignore
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-22.04, name: Linux x64 }
+          - { rid: linux-arm64, os: ubuntu-22.04-arm, name: Linux Arm }
+          - { rid: osx-arm64, os: macos-15, name: Mac Apple silicon }
+          - { rid: osx-x64, os: macos-15-intel, name: Mac Intel }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - name: Pack
+        run: |
+          dotnet tool install -g vpk --version 0.0.1298
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          bash scripts/pack.sh ${{ matrix.rid }} dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Package-${{ matrix.rid }}
+          path: dist/
+          if-no-files-found: error
+      # On a screen that is only in memory, with a window manager.
+      - name: Try it on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb openbox imagemagick tesseract-ocr dbus-x11 x11-xserver-utils fonts-cantarell fonts-noto-core fonts-noto-cjk
+          chmod +x dist/*.AppImage
+          # Unpacked, because there is no FUSE. Every start uses the same folder, so none may delete it at its end.
+          export APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE"/dist/*.AppImage --appimage-extract > /dev/null)
+          export ODS=$(find "$RUNNER_TEMP/squashfs-root" -name ods -type f | head -1)
+          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -c 'openbox & sleep 1; xsetroot -solid "#4a6fa5"; bash scripts/try.sh dist/App-OddSearch-Linux-*.AppImage pictures'
+      - name: Try it on macOS
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach dist/App-OddSearch-Mac-*.dmg -nobrowse -mountpoint image
+          cp -R image/OddSearch.app /Applications/
+          hdiutil detach image
+          codesign --verify --deep --strict --verbose=2 /Applications/OddSearch.app
+          bash scripts/try.sh /Applications/OddSearch.app/Contents/MacOS/OddSearch pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pictures-${{ matrix.rid }}
+          path: pictures/
+          if-no-files-found: ignore

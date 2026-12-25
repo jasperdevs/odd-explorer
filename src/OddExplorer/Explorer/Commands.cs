@@ -152,10 +152,10 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
             Pane.Items.StartRename(Pane.Chosen[0]);
     }
 
-    public void RenameTo(Item item, string name) => Try(() =>
+    /// <param name="pane">Where it was typed. A click into the other side ends the typing and makes that side the active one.</param>
+    public void RenameTo(Pane pane, ItemsView items, Item item, string name) => Try(() =>
     {
         string folder = item.Folder;
-        var (pane, items) = (Pane, Pane.Items);
         // Looked at beside the window: the folder can be on the network.
         Task.Run(() => Names.Check(folder, name, ignoreExisting: false, itself: item.Name)).ContinueWith(found => pane.Dispatcher.BeginInvoke(() => Try(() =>
         {
@@ -267,13 +267,16 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     // Dropping
 
     /// <summary>What would happen with these files over that folder, or null when nothing would.</summary>
-    public static DropWish? WishFor(string folder, IReadOnlyList<string> files, DropWish? wanted)
+    public static DropWish? WishFor(string folder, IReadOnlyList<string> files, DropWish? wanted, bool isLent = false)
     {
         // Not into itself, nor into something inside itself.
         if (files.Any(file => Finder.Same(file, folder) || IsInside(folder, file)))
             return null;
         if (wanted is { } sure && sure != DropWish.Move)
             return sure;
+        // Documents, a whole drive: with the mouse alone it is a link, as in Windows itself.
+        if (isLent)
+            return wanted is null && !files.All(file => Finder.Same(Path.GetDirectoryName(file) ?? "", folder)) ? DropWish.Link : null;
         if (files.All(file => Finder.Same(Path.GetDirectoryName(file) ?? "", folder)))
             return null; // it is there already
         return wanted ?? (files.All(file => IsSameDrive(file, folder)) ? DropWish.Move : DropWish.Copy);

@@ -33,7 +33,7 @@ internal sealed class Pane : Grid, IDisposable
     private long _selectUntil;
     private SearchResults? _found;
     private int _searches;
-    private bool _renameWhenThere;
+    private bool _renameWhenThere, _openFirst;
 
     /// <summary>A place with what was seen there, so that going back shows exactly that.</summary>
     private sealed class Visit(Location place)
@@ -55,7 +55,18 @@ internal sealed class Pane : Grid, IDisposable
         _model.Changed += FolderChanged;
         _model.StateChanged += () => { ShowMessage(); StateChanged?.Invoke(); };
         _model.Gone += () => { };
-        _slow.Tick += (_, _) => { _slow.Stop(); ShowMessage(); };
+        _slow.Tick += (_, _) =>
+        {
+            _slow.Stop();
+            // The files of the folder before must not stand under the name of this one.
+            if (IsLate && Place.Kind == PageKind.Folder && _columns is null)
+            {
+                _items.Show(Arranged.Nothing, _items.View, fromTop: true);
+                Arrived();
+            }
+
+            ShowMessage();
+        };
         space.SettingsChanged += FollowSettings;
         space.Finder.Changed += FilesChanged;
         Places.Changed += PlacesChanged;
@@ -71,7 +82,30 @@ internal sealed class Pane : Grid, IDisposable
 
     /// <summary>Where new files go. null on pages that are no folder.</summary>
     public string? Folder => Place.Kind == PageKind.Folder ? _columns is { ActiveFolder.Length: > 0 } columns ? columns.ActiveFolder : Place.Path : null;
-    public IReadOnlyList<Item> Chosen => Items.ChosenInOrder;
+    public IReadOnlyList<Item> Chosen => IsLate ? [] : Items.ChosenInOrder;
+
+    /// <summary>What stands there still belongs to the place before, because this one is only being read. Nothing may be done with it.</summary>
+    public bool IsLate { get; private set; }
+
+    /// <summary>Enter was pressed in the search box before the results were there.</summary>
+    public void OpenFirstWhenThere() => _openFirst = true;
+
+    private void Arrived()
+    {
+        if (!IsLate)
+            return;
+        IsLate = false;
+        SelectionChanged?.Invoke();
+    }
+
+    private void OpenFirst()
+    {
+        if (!_openFirst || _items.Count == 0)
+            return;
+        _openFirst = false;
+        _items.Select([_items.Items[0]]);
+        _items.OpenChosen(elsewhere: false);
+    }
     public bool CanGoBack => _at > 0;
     public bool CanGoForward => _at < _visits.Count - 1;
     public ViewSettings View => _columns is not null ? _items.View with { View = ViewKind.Columns } : _items.View;
@@ -87,7 +121,7 @@ internal sealed class Pane : Grid, IDisposable
     public event Action<UIElement?>? MenuRequested;
     public event Action? PreviewRequested;
     public event Action<string, IReadOnlyList<string>, DropWish>? Dropped;
-    public event Action<Item, string>? Renamed;
+    public event Action<ItemsView, Item, string>? Renamed;
     public event Action<string>? Failed;
 
     /// <param name="folder">Where files go that are let go beside the others. Each column has its own.</param>
@@ -97,9 +131,9 @@ internal sealed class Pane : Grid, IDisposable
         items.MenuRequested += beside => MenuRequested?.Invoke(beside);
         items.PreviewRequested += () => PreviewRequested?.Invoke();
         items.ViewChanged += Use;
-        items.Renamed += (item, name) => Renamed?.Invoke(item, name);
+        items.Renamed += (item, name) => Renamed?.Invoke(items, item, name);
         items.Seen = AskForSize;
-        items.WhatWouldHappen = (target, files, wish) => (target?.Path ?? folder()) is { } to && Place.Kind != PageKind.Trash ? Commands.WishFor(to, files, wish) : null;
+        items.WhatWouldHappen = (target, files, wish) => (target?.Path ?? folder()) is { } to && Place.Kind != PageKind.Trash ? Commands.WishFor(to, files, wish, ItemsView.IsLent) : null;
         items.Dropped += (target, files, wish) =>
         {
             if ((target?.Path ?? folder()) is { } to && Place.Kind != PageKind.Trash)
@@ -163,16 +197,19 @@ internal sealed class Pane : Grid, IDisposable
 
     private void Remember()
     {
-        if (_at < 0)
+        if (_at < 0 || IsLate)
             return;
         _visits[_at].Offset = _items.Place;
-        _visits[_at].Selected = [.. _items.Chosen.Take(1000).Select(item => item.Name)];
+        _visits[_at].Selected = [.. _items.Chosen.Take(1000).Select(item => Place.Kind == PageKind.Search ? item.Path : item.Name)];
     }
 
     private void Show(IReadOnlyCollection<string>? select)
     {
         _found = null;
         _searches++;
+        _openFirst = false;
+        IsLate = true;
+        _items.OnlyLends = Place.Kind == PageKind.Home;
         _items.ShowsExtensions = Space.Explorer.ShowExtensions;
         _items.ShowsFolders = Place.Kind is PageKind.Search or PageKind.Trash;
         _selectWhenThere = null;
@@ -187,6 +224,7 @@ internal sealed class Pane : Grid, IDisposable
                 if (_columns is not null)
                 {
                     _columns.Open(Place.Path);
+                    IsLate = false;
                     break;
                 }
 
@@ -206,7 +244,9 @@ internal sealed class Pane : Grid, IDisposable
 
         ShowMessage();
         PlaceChanged?.Invoke();
-        SelectionChanged?.Invoke();
+        // While somebody types, the preview stays until the next results are there, a moment later.
+        if (Place.Kind != PageKind.Search)
+            SelectionChanged?.Invoke();
     }
 
     private void UseColumns(bool columns)
@@ -241,7 +281,8 @@ internal sealed class Pane : Grid, IDisposable
         if (Place.Kind != PageKind.Folder || _columns is not null)
             return;
         _slow.Stop();
-        _items.Show(_model.Shown, _model.View, isNew);
+        _items.Show(_model.Shown, _model.View, isNew || IsLate);
+        Arrived();
         if (_returning is { } visit && _model.State != FolderState.Loading)
         {
             _returning = null;
@@ -292,6 +333,7 @@ internal sealed class Pane : Grid, IDisposable
             if (turn != _searches || made.IsFaulted)
                 return;
             _items.Show(made.Result, HomePage.View, isNew);
+            Arrived();
             SelectWaiting(_items);
             StateChanged?.Invoke();
         }), TaskScheduler.Default);
@@ -306,6 +348,7 @@ internal sealed class Pane : Grid, IDisposable
             if (turn != _searches || made.IsFaulted)
                 return;
             _items.Show(made.Result, view.View == ViewKind.Columns ? view with { View = ViewKind.Details } : view, isNew);
+            Arrived();
             ShowMessage();
             StateChanged?.Invoke();
         }), TaskScheduler.Default);
@@ -357,15 +400,17 @@ internal sealed class Pane : Grid, IDisposable
             var known = isNew ? [] : _items.Items.ToDictionary(item => item.Path, StringComparer.Ordinal);
             _found = found;
             _items.Show(new Arranged([.. found.Rows.Where(row => !row.IsGone).Select(Made)], []), _searchSorted ? _searchView : _searchView with { Sort = (SortKey)(-1) }, isNew);
+            Arrived();
             if (_returning is { } visit)
             {
                 _returning = null;
-                _items.SelectNames(visit.Selected, scroll: false);
+                _items.SelectNames(visit.Selected, scroll: false, arePaths: true);
                 _items.ScrollToOffset(visit.Offset);
             }
 
             ShowMessage();
             StateChanged?.Invoke();
+            OpenFirst();
 
             Item Made(SearchRow row)
             {
@@ -393,6 +438,17 @@ internal sealed class Pane : Grid, IDisposable
     /// <summary>A stick or a network folder that the list of files does not know is looked through on the spot.</summary>
     private async Task WalkAsync(string folder, Filters filters, string text, int turn, bool isNew)
     {
+        // Only names are looked at here. Results that ignore what was asked for would be wrong ones.
+        if (!FolderSearch.Can(text, filters))
+        {
+            (_walked, _isWalked) = (0, true);
+            _items.Show(Arranged.Nothing, _searchView with { Sort = (SortKey)(-1) }, isNew);
+            Arrived();
+            ShowMessage();
+            StateChanged?.Invoke();
+            return;
+        }
+
         var items = new List<Item>();
         using var stop = new CancellationTokenSource();
         var walking = Task.Run(() => FolderSearch.Find(folder, text, filters, MostFound, item => { lock (items) items.Add(item); }, stop.Token));
@@ -414,7 +470,9 @@ internal sealed class Pane : Grid, IDisposable
                 _walked = shown = now.Length;
                 _items.Show(new Arranged(now, []), _searchView with { Sort = (SortKey)(-1) }, isNew);
                 isNew = false;
+                Arrived();
                 StateChanged?.Invoke();
+                OpenFirst();
             }
 
             if (!isDone)
@@ -536,7 +594,7 @@ internal sealed class Pane : Grid, IDisposable
 
     private void Open(IReadOnlyList<Item> items, bool elsewhere)
     {
-        if (Place.Kind == PageKind.Trash)
+        if (Place.Kind == PageKind.Trash || IsLate)
             return;
         var folders = items.Where(item => item.Opens).ToList();
         if (folders.Count == 1 && items.Count == 1 && !elsewhere)
@@ -595,6 +653,9 @@ internal sealed class Pane : Grid, IDisposable
                 break;
             case PageKind.Trash when _items.Count == 0:
                 Say(Words.T("Nothing was deleted"), "");
+                break;
+            case PageKind.Search when _isWalked && _walked == 0 && !FolderSearch.Can(Place.Query, Place.Filters ?? new Filters()):
+                Say(Words.T("Words inside files are not searched here"), Words.T("Add this folder in Settings, under Inside files."));
                 break;
             case PageKind.Search when _isWalked && _walked == 0:
                 Say(Words.T("Nothing found"), Words.T("Try fewer letters or another word."));

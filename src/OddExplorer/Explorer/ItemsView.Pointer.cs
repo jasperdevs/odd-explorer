@@ -193,6 +193,12 @@ internal sealed partial class ItemsView
 
     // Dragging out
 
+    /// <summary>The folders and drives of the first page. They can be copied and linked to, and never go away from their place.</summary>
+    public bool OnlyLends { get; set; }
+
+    /// <summary>What is dragged now may only be copied or linked to.</summary>
+    public static bool IsLent { get; private set; }
+
     private void Drag(bool asks)
     {
         var chosen = ChosenInOrder;
@@ -204,14 +210,14 @@ internal sealed partial class ItemsView
         var list = new System.Collections.Specialized.StringCollection();
         list.AddRange(paths);
         data.SetFileDropList(list);
-        (Dragged, s_asks) = (paths, asks);
+        (Dragged, s_asks, IsLent) = (paths, asks, OnlyLends);
         try
         {
-            System.Windows.DragDrop.DoDragDrop(this, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+            System.Windows.DragDrop.DoDragDrop(this, data, DragDropEffects.Copy | DragDropEffects.Link | (OnlyLends ? 0 : DragDropEffects.Move));
         }
         finally
         {
-            (Dragged, s_asks) = (null, false);
+            (Dragged, s_asks, IsLent) = (null, false, false);
             _rightDrag = false;
         }
     }
@@ -290,7 +296,7 @@ internal sealed partial class ItemsView
         return alt || control && shift ? DropWish.Link : control ? DropWish.Copy : shift ? DropWish.Move : null;
     }
 
-    internal static DropWish? Possible(DragEventArgs e, DropWish? wish) => wish is { } sure ? Drops.Possible(sure, e.AllowedEffects, ours: Dragged is not null) : null;
+    internal static DropWish? Possible(DragEventArgs e, DropWish? wish) => wish is { } sure ? Drops.Possible(sure, e.AllowedEffects, ours: Dragged is not null && !IsLent) : null;
 
     internal static IReadOnlyList<string>? FilesIn(DragEventArgs e) => Dragged ?? (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) && e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] { Length: > 0 } files ? files : null);
 

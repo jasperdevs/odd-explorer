@@ -45,6 +45,9 @@ public partial class App
         WriteDownFailures();
         _settings = new SettingsService();
         _settings.Load();
+        // A copy on a stick writes nothing into the system before somebody says so.
+        if (_settings.IsNew && AppStoragePaths.IsPortable)
+            _settings.Settings.StartWithSystem = false;
         AppDiagnostics.Enabled = _settings.Settings.WriteDiagnosticLogs;
         LocalizationService.ApplyCurrentCulture(_settings.Settings.InterfaceLanguage);
         UiChrome.UseQuickToolTips();
@@ -195,6 +198,7 @@ public partial class App
         UiScale.Set(settings.UiScale);
         FollowSettings();
         UseHotkey();
+        _shared.Memory.Standard = _shared.Explorer.Standard;
         _shared.Changed();
         if (_settingsWindow is null)
             return;

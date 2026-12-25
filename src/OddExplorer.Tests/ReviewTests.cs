@@ -1,8 +1,10 @@
 using System.Windows;
 using DragDropEffects = System.Windows.DragDropEffects;
 using System.Windows.Input;
+using OddExplorer.Engine;
 using OddExplorer.Explorer;
 using OddExplorer.Services;
+using OddExplorer.UI;
 using OddSnap.Services;
 using Xunit;
 
@@ -119,7 +121,7 @@ public class ReviewTests
         const string name = "Invoice 2026-02 Lindner.txt";
         Choose(window, name);
         var item = window.Active.Items.Current!;
-        window.Commands.RenameTo(item, "a/b.txt");
+        window.Commands.RenameTo(window.Active, window.Active.Items, item, "a/b.txt");
         AppThread.Until(() => window.Active.Items.RenameBox?.Text == "a/b.txt", "What was typed is gone.");
         Assert.True(File.Exists(files.PathOf("Documents/Taxes/" + name)));
     });
@@ -230,4 +232,105 @@ public class ReviewTests
         Assert.Equal([journal], Directory.GetFileSystemEntries(folder));
         Directory.Delete(folder, recursive: true);
     }
+
+    [Fact]
+    public void WhatIsOnlyLentNeverMoves() => With("Documents/Taxes", (window, files) =>
+    {
+        string documents = files.PathOf("Documents"), music = files.PathOf("Music");
+        Assert.Equal(DropWish.Move, Commands.WishFor(music, [documents], null));
+        Assert.Equal(DropWish.Link, Commands.WishFor(music, [documents], null, isLent: true));
+        Assert.Equal(DropWish.Copy, Commands.WishFor(music, [documents], DropWish.Copy, isLent: true));
+        Assert.Null(Commands.WishFor(music, [documents], DropWish.Move, isLent: true));
+        Assert.Null(Commands.WishFor(files.PathOf(""), [documents], null, isLent: true)); // it is there already
+        Assert.False(window.Active.Items.OnlyLends);
+        window.Active.Go(Location.Home);
+        Assert.True(window.Active.Items.OnlyLends);
+    });
+
+    [Fact]
+    public void TheFirstFolderDoesNotTakeThePlaceOfAllDrives()
+    {
+        List<string> folders = [];
+        SettingsWindow.Add(folders, "/more", ["/a", "/b"]);
+        Assert.Equal(["/a", "/b", "/more"], folders);
+        SettingsWindow.Add(folders, "/more", ["/a", "/b"]);
+        Assert.Equal(3, folders.Count);
+        List<string> contents = [];
+        SettingsWindow.Add(contents, "/words", usual: null);
+        Assert.Equal(["/words"], contents);
+    }
+
+    [Fact]
+    public void TheListKeepsWhatWasChosen() => AppThread.Run(() =>
+    {
+        var list = new ResultList();
+        list.Show([Row("b"), Row("c"), Row("d")], keepPlace: false);
+        Assert.Equal("b", list.Current?.Name);
+        // Only offered so far: the first one stays the first one.
+        list.Show([Row("a"), Row("b"), Row("c"), Row("d")], keepPlace: true);
+        Assert.Equal("a", list.Current?.Name);
+        list.Move(1, extend: false);
+        list.Move(1, extend: true);
+        Assert.Equal(["b", "c"], list.Chosen.Select(row => row.Name));
+        list.Show([Row("0"), Row("a"), Row("b"), Row("c"), Row("d")], keepPlace: true);
+        Assert.Equal(["b", "c"], list.Chosen.Select(row => row.Name));
+        Assert.Equal("c", list.Current?.Name);
+        list.Show([Row("0"), Row("a"), Row("b"), Row("d")], keepPlace: true);
+        Assert.Equal(["b"], list.Chosen.Select(row => row.Name));
+        Assert.Equal("b", list.Current?.Name);
+
+        static SearchRow Row(string name) => new() { Name = name, Folder = "folder" };
+    });
+
+    [Fact]
+    public void SearchingWithoutTheListUnderstandsTheSameWords()
+    {
+        using var files = new MadeUpFiles();
+        Assert.Equal(["Invoices overview.csv"], Found("*.csv"));
+        Assert.Equal(["Invoice 2026-02 Lindner.txt"], Found("invoice lindner -03"));
+        Assert.Equal(["Invoice photo.png"], Found("invoice kind:picture"));
+        Assert.Equal(["Birthday.mov", "Lake trip, all of it.mp4"], Found("size:>20mb"));
+        Assert.Equal(["Letter to the landlord.txt"], Found("\"to the landlord\""));
+        Assert.False(FolderSearch.Can("oak", new Filters { InsideFiles = true }));
+        Assert.True(FolderSearch.Can("oak", new Filters()));
+
+        string[] Found(string text)
+        {
+            var found = new List<string>();
+            FolderSearch.Find(files.Root, text, new Filters(), 1000, item => { lock (found) found.Add(item.Name); }, TestContext.Current.CancellationToken);
+            return [.. found.Order(StringComparer.Ordinal)];
+        }
+    }
+
+    [Fact]
+    public void NothingCanBeDoneWithTheFilesOfTheFolderBefore() => With("Documents/Taxes", (window, files) =>
+    {
+        Choose(window, "Invoice 2026-02 Lindner.txt");
+        Assert.Single(window.Active.Chosen);
+        window.Active.Go(Location.Folder(files.PathOf("Documents/Letters")));
+        // The new address stands there already, the new files do not.
+        Assert.True(window.Active.IsLate);
+        Assert.Empty(window.Active.Chosen);
+        AppThread.Until(() => !window.Active.IsLate, "The other folder did not open.");
+        Assert.Equal(["Letter to the landlord.txt"], window.Active.Items.Items.Select(item => item.Name));
+    });
+
+    [Fact]
+    public void GoingBackChoosesTheSameFileOfOneName() => With("Documents", (window, files) =>
+    {
+        // Two files of one name in one search: going back chooses the one that was chosen.
+        File.WriteAllText(files.PathOf("Documents/Letters/same name.txt"), "1");
+        File.WriteAllText(files.PathOf("Documents/Recipes/same name.txt"), "2");
+        Assert.True(files.Finder!.Engine.WhenIdleAsync().Wait(TimeSpan.FromSeconds(30)));
+        window.Active.Go(new Location(PageKind.Search, files.PathOf("Documents"), "same name", new Filters { Folder = files.PathOf("Documents") }));
+        AppThread.Until(() => window.Active.Items.Count == 2, "Both are not found.");
+        string second = window.Active.Items.Items[1].Path;
+        window.Active.Items.Select([window.Active.Items.Items[1]]);
+        window.Active.Go(Location.Folder(files.PathOf("Music")));
+        AppThread.Until(() => !window.Active.IsLate, "Music did not open.");
+        window.Active.Back();
+        AppThread.Until(() => !window.Active.IsLate && window.Active.Items.Count == 2, "The search did not come back.");
+        AppThread.Until(() => window.Active.Chosen.Count > 0, "Nothing is chosen.");
+        Assert.Equal([second], window.Active.Chosen.Select(item => item.Path));
+    });
 }

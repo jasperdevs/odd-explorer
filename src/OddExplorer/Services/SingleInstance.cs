@@ -1,5 +1,6 @@
 using System.IO;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -55,6 +56,9 @@ internal static class SingleInstance
         {
             using var pipe = new NamedPipeClientStream(".", Name, PipeDirection.Out, PipeOptions.CurrentUserOnly);
             pipe.Connect((int)timeout.TotalMilliseconds);
+            // Windows lets only the program that was just started bring a window to the front, and that is this one.
+            if (OperatingSystem.IsWindows())
+                AllowSetForegroundWindow(-1);
             using var writer = new StreamWriter(pipe, new UTF8Encoding(false));
             writer.WriteLine(request + "|" + query?.ReplaceLineEndings(" "));
             return true;
@@ -65,6 +69,10 @@ internal static class SingleInstance
             return false;
         }
     }
+
+    [DllImport("user32")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AllowSetForegroundWindow(int process);
 
     public static void Listen(Action<AppRequest, string?> told)
     {

@@ -294,7 +294,7 @@ internal sealed class AddressBar : Border
         e.Handled = true;
     }
 
-    internal void Enter(string text)
+    internal async void Enter(string text)
     {
         string folder = _place.Kind == PageKind.Folder ? _place.Path : "";
         StopTyping();
@@ -302,27 +302,37 @@ internal sealed class AddressBar : Border
         string typed = text.Trim();
         if (typed.Length == 0)
             return;
-        if (typed.ToLowerInvariant() is "cmd" or "powershell" or "pwsh" or "wt" or "terminal" or "bash" && folder.Length > 0 && !Directory.Exists(Path.Combine(folder, typed)))
+        // Everything about the disk is asked beside the window: the address may lead to a computer that is off.
+        int turn = ++_entered;
+        bool isTerminal = folder.Length > 0 && typed.ToLowerInvariant() is "cmd" or "powershell" or "pwsh" or "wt" or "terminal" or "bash";
+        var (path, isFile, isFolderHere) = await Task.Run(() =>
         {
+            try
+            {
+                if (isTerminal && Directory.Exists(Path.Combine(folder, typed)))
+                    return (Path.Combine(folder, typed), false, true);
+                string? read = isTerminal ? null : Location.Read(typed, folder);
+                return (read, read is not null && Files.Folder.Get(read) is { IsFolder: false }, false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                return (Location.Read(typed, folder), false, false); // the page of the folder says what is wrong
+            }
+        });
+        // Whoever went on meanwhile stays where they are.
+        if (turn != _entered || IsTyping || (_place.Kind == PageKind.Folder ? _place.Path : "") != folder)
+            return;
+        if (isTerminal && !isFolderHere)
             TerminalRequested?.Invoke(folder);
-            return;
-        }
-
-        if (Location.Read(typed, folder) is not { } path)
-        {
+        else if (path is null)
             SearchRequested?.Invoke(typed);
-            return;
-        }
-
-        // Whether it is a file is asked beside the window: the address may lead to a computer that is off.
-        Task.Run(() => Files.Folder.Get(path)).ContinueWith(found => Dispatcher.BeginInvoke(() =>
-        {
-            if (found is { IsCompletedSuccessfully: true, Result: { IsFolder: false } })
-                FileRequested?.Invoke(path);
-            else
-                Requested?.Invoke(Location.Folder(path));
-        }), TaskScheduler.Default);
+        else if (isFile)
+            FileRequested?.Invoke(path);
+        else
+            Requested?.Invoke(Location.Folder(path));
     }
+
+    private int _entered;
 
     /// <summary>The folders that start with what is typed.</summary>
     private async void Suggest()
@@ -333,8 +343,7 @@ internal sealed class AddressBar : Border
         string text = _box.Text.Trim('"', ' ');
         int cut = text.LastIndexOfAny(OperatingSystem.IsWindows() ? ['\\', '/'] : ['/']);
         string current = _place.Kind == PageKind.Folder ? _place.Path : "";
-        var folder = cut >= 0 ? Location.Read(text[..(cut + 1)], current) : null;
-        var offers = folder is null ? [] : await Task.Run(() => FoldersIn(folder, text[(cut + 1)..], 8).Select(name => Path.Combine(folder, name)).ToList());
+        List<string> offers = cut < 0 ? [] : await Task.Run(() => Location.Read(text[..(cut + 1)], current) is { } folder ? FoldersIn(folder, text[(cut + 1)..], 8).Select(name => Path.Combine(folder, name)).ToList() : []);
         if (turn != _asked || !IsTyping)
             return;
         (_offers, _offer) = (offers, -1);
@@ -374,7 +383,7 @@ internal static class DropTarget
         part.Drop += (_, e) =>
         {
             Leave();
-            if (folder() is not { } target || ItemsView.FilesIn(e) is not { } files || ItemsView.Possible(e, Commands.WishFor(target, files, ItemsView.WishOfKeys())) is not { } wish)
+            if (folder() is not { } target || ItemsView.FilesIn(e) is not { } files || ItemsView.Possible(e, Commands.WishFor(target, files, ItemsView.WishOfKeys(), ItemsView.IsLent)) is not { } wish)
             {
                 e.Effects = System.Windows.DragDropEffects.None;
                 return;
@@ -396,7 +405,7 @@ internal static class DropTarget
             }
 
             e.Effects = folder() is { } target && ItemsView.FilesIn(e) is { } files
-                ? Drops.Shown(ItemsView.Possible(e, Commands.WishFor(target, files, ItemsView.WishOfKeys())), e.AllowedEffects)
+                ? Drops.Shown(ItemsView.Possible(e, Commands.WishFor(target, files, ItemsView.WishOfKeys(), ItemsView.IsLent)), e.AllowedEffects)
                 : System.Windows.DragDropEffects.None;
         }
 

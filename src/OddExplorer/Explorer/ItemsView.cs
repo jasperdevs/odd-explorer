@@ -358,10 +358,11 @@ internal sealed partial class ItemsView : Grid
     }
 
     /// <summary>By name: after copying, making a folder, or going up to where someone came from. False when none is there yet.</summary>
-    public bool SelectNames(IReadOnlyCollection<string> names, bool scroll = true)
+    /// <param name="arePaths">For what a search found: many files in different folders have the same name.</param>
+    public bool SelectNames(IReadOnlyCollection<string> names, bool scroll = true, bool arePaths = false)
     {
         var wanted = names.ToHashSet(StringComparer.Ordinal);
-        var found = _shown.Items.Where(item => wanted.Contains(item.Name)).ToList();
+        var found = _shown.Items.Where(item => wanted.Contains(arePaths ? item.Path : item.Name)).ToList();
         if (found.Count == 0)
             return false;
         Select(found, scroll);

@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -31,6 +32,9 @@ internal sealed class ResultList : Border
     private int _current = -1, _anchor = -1;
     private Point? _pressedAt;
     private bool _chooseOnRelease;
+
+    /// <summary>Somebody chose a row. Until then the first one is only offered, and stays the first when another file comes in front.</summary>
+    private bool _isTouched;
 
     /// <summary>Another row is the current one, or its file has changed.</summary>
     public event Action? CurrentChanged;
@@ -75,27 +79,52 @@ internal sealed class ResultList : Border
 
     private void Show(int total, Func<int, int, IReadOnlyList<SearchRow>> read, Func<int, int, IReadOnlyList<SearchRow>> readFromDisk, bool keepPlace)
     {
-        string? before = keepPlace && _current > (StartsEmpty ? -1 : 0) ? Current?.Path : null;
-        int near = _current;
+        // By their paths: the rows have other numbers when a file came or went.
+        bool keeps = keepPlace && _isTouched && _current >= 0;
+        string? before = keeps ? Current?.Path : null;
+        var chosen = keeps ? Chosen.Select(row => row.Path).ToHashSet(StringComparer.Ordinal) : [];
+        var (near, lowest, highest) = (_current, _chosen.Count > 0 ? _chosen.Min() : _current, _chosen.Count > 0 ? _chosen.Max() : _current);
         (_read, _readFromDisk) = (read, readFromDisk);
         Count = Math.Min(total, Limit);
         _canvas.Height = Count * RowHeight;
         _chosen.Clear();
         int index = Count == 0 || StartsEmpty ? -1 : 0;
-        if (before is not null && Count > 0)
+        if (keeps && Count > 0)
         {
-            // It moved a little at most, because some file came or went.
-            int from = Math.Max(0, near - 50);
-            var around = _read!(from, Math.Min(100, Count - from));
-            index = StartsEmpty ? -1 : Math.Min(near, Count - 1);
+            // They moved a little at most, because some file came or went.
+            int from = Math.Clamp(Math.Min(lowest, near) - 50, 0, Count - 1);
+            var around = _read!(from, Math.Min(Math.Max(highest, near) + 50, Count) - from);
+            index = -1;
             for (int i = 0; i < around.Count; i++)
+            {
+                if (chosen.Contains(around[i].Path))
+                    _chosen.Add(from + i);
                 if (around[i].Path == before)
                     index = from + i;
+            }
+
+            if (index < 0 && _chosen.Count > 0)
+                index = _chosen.Min();
+            else if (index < 0 && !StartsEmpty)
+                index = Math.Min(near, Count - 1);
         }
 
         if (!keepPlace)
+        {
+            _isTouched = false;
             _scroller.ScrollToVerticalOffset(0);
-        Choose(index, scroll: false);
+        }
+
+        if (_chosen.Count > 0)
+        {
+            _anchor = index;
+            SetCurrent(index, scroll: false);
+        }
+        else
+        {
+            Choose(index, scroll: false);
+        }
+
         Realize();
     }
 
@@ -104,6 +133,7 @@ internal sealed class ResultList : Border
     {
         if (Count == 0)
             return;
+        _isTouched = true;
         int to = Math.Clamp(_current + by, 0, Count - 1);
         if (extend)
             ExtendTo(to);
@@ -135,7 +165,7 @@ internal sealed class ResultList : Border
     private void SetCurrent(int index, bool scroll)
     {
         _current = index;
-        Current = index < 0 ? null : _readFromDisk?.Invoke(index, 1) is [{ IsGone: false } row, ..] ? row : null;
+        Current = index < 0 ? null : Row(index);
         if (scroll && index >= 0)
         {
             double top = index * RowHeight, height = _scroller.ViewportHeight;
@@ -158,7 +188,8 @@ internal sealed class ResultList : Border
         int first = Math.Max(0, (int)(_scroller.VerticalOffset / RowHeight));
         int count = Math.Min((int)Math.Ceiling(height / RowHeight) + 1, Math.Max(0, Count - first));
         double width = Math.Max(0, _scroller.ViewportWidth > 0 ? _scroller.ViewportWidth : ActualWidth);
-        var rows = count > 0 ? _readFromDisk!(first, count) : [];
+        // What the list of files knows stands there at once. The disk is asked beside the window: it can be a computer that is off.
+        var rows = count > 0 ? _read!(first, count) : [];
         while (_rows.Count < count)
         {
             var row = new ResultRow();
@@ -187,6 +218,55 @@ internal sealed class ResultList : Border
         }
 
         PaintChosen();
+        if (count > 0)
+            AskDisk(first, count);
+    }
+
+    private bool _asks;
+    private (int First, int Count)? _askNext;
+
+    /// <summary>One question at a time. What was scrolled past meanwhile is never asked.</summary>
+    private async void AskDisk(int first, int count)
+    {
+        if (_asks)
+        {
+            _askNext = (first, count);
+            return;
+        }
+
+        _asks = true;
+        try
+        {
+            for ((int First, int Count)? next = (first, count); next is { } part; next = _askNext)
+            {
+                _askNext = null;
+                var source = _readFromDisk!;
+                var rows = await Task.Run(() => source(part.First, part.Count));
+                if (source != _readFromDisk)
+                    continue;
+                foreach (var row in _rows)
+                    if (row.Visibility == Visibility.Visible && row.Index - part.First is >= 0 and var at && at < rows.Count)
+                    {
+                        if (rows[at].IsGone)
+                            row.Opacity = 0.4;
+                        else
+                            row.Show(row.Index, rows[at], ShowsSizesOfFolders);
+                    }
+                if (_current - part.First is >= 0 and var current && current < rows.Count && Current is { } known && (rows[current].IsGone || rows[current].Path == known.Path && (rows[current].Size, rows[current].ModifiedUtc) != (known.Size, known.ModifiedUtc)))
+                {
+                    Current = rows[current].IsGone ? null : rows[current];
+                    CurrentChanged?.Invoke();
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or IOException or InvalidOperationException)
+        {
+            // The search was closed meanwhile.
+        }
+        finally
+        {
+            _asks = false;
+        }
     }
 
     private void PaintChosen()
@@ -200,6 +280,7 @@ internal sealed class ResultList : Border
         if (sender is not ResultRow { Index: >= 0 } row)
             return;
         e.Handled = true;
+        _isTouched = true;
         if (e.ClickCount == 2)
         {
             _pressedAt = null;

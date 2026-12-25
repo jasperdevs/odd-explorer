@@ -121,12 +121,12 @@ public class ExplorerTests
     public void RenameKeepsTheChoiceAndRefusesTakenNames() => With("Documents/Taxes", (window, files) =>
     {
         Choose(window, "Invoices overview.csv");
-        window.Commands.RenameTo(window.Active.Chosen[0], "Invoice 2026-02 Lindner.txt");
+        window.Commands.RenameTo(window.Active, window.Active.Items, window.Active.Chosen[0], "Invoice 2026-02 Lindner.txt");
         AppThread.Until(() => window.Said.Contains("already", StringComparison.Ordinal), "It does not say why.");
-        window.Commands.RenameTo(window.Active.Chosen[0], "All of them.csv");
+        window.Commands.RenameTo(window.Active, window.Active.Items, window.Active.Chosen[0], "All of them.csv");
         AppThread.Until(() => window.Active.Chosen is [{ Name: "All of them.csv" }], "The new name is not there.");
         Idle(files);
-        window.Commands.RenameTo(window.Active.Chosen[0], "ALL OF THEM.csv"); // the same letters in capitals
+        window.Commands.RenameTo(window.Active, window.Active.Items, window.Active.Chosen[0], "ALL OF THEM.csv"); // the same letters in capitals
         AppThread.Until(() => Names(window).Contains("ALL OF THEM.csv"), "Capitals did not change.");
         Assert.Equal(3, window.Active.Items.Count);
     });

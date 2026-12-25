@@ -346,6 +346,14 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             {
                 e.Handled = true;
                 var items = Active.Items;
+                if (Active.IsLate)
+                {
+                    // What stands there is not the answer to what was typed.
+                    if (e.Key == System.Windows.Input.Key.Enter)
+                        Active.OpenFirstWhenThere();
+                    return;
+                }
+
                 if (items.Count == 0)
                     return;
                 if (items.Chosen.Count == 0)
@@ -367,7 +375,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         pane.MenuRequested += beside => _menu.Open(pane, beside);
         pane.PreviewRequested += ShowQuickPreview;
         pane.Dropped += (folder, files, wish) => LetGo(pane, folder, files, wish);
-        pane.Renamed += _commands.RenameTo;
+        pane.Renamed += (items, item, name) => _commands.RenameTo(pane, items, item, name);
         pane.Failed += sentence => Say(sentence);
         bool IsShown(Pane one) => _tab.Active == one;
     }
@@ -381,9 +389,11 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         }
 
         // After dragging with the right button.
+        bool isLent = ItemsView.IsLent;
         var menu = ItemMenu.New();
         menu.Items.Add(ItemMenu.Entry("Copy here", () => _commands.Drop(pane, folder, files, DropWish.Copy)));
-        menu.Items.Add(ItemMenu.Entry("Move here", () => _commands.Drop(pane, folder, files, DropWish.Move)));
+        if (!isLent)
+            menu.Items.Add(ItemMenu.Entry("Move here", () => _commands.Drop(pane, folder, files, DropWish.Move)));
         menu.Items.Add(ItemMenu.Entry("Link here", () => _commands.Drop(pane, folder, files, DropWish.Link)));
         menu.Items.Add(new Separator());
         menu.Items.Add(ItemMenu.Entry("Cancel"));

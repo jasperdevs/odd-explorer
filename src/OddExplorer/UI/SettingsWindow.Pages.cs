@@ -200,7 +200,7 @@ public partial class SettingsWindow
 
         Section(page, "Where to search");
         page.Children.Add(_searched);
-        Card(page, "\uE710", "Add a folder", "Another folder or drive, also one on the network.", Press("Browse", () => AddFolder(Settings.Folders)));
+        Card(page, "\uE710", "Add a folder", "Another folder or drive, also one on the network.", Press("Browse", () => AddFolder(Settings.Folders, EngineDefaults.Roots())));
 
         Section(page, "Leave out");
         page.Children.Add(_leftOut);
@@ -242,14 +242,22 @@ public partial class SettingsWindow
         }
     }
 
-    private void AddFolder(List<string> folders)
+    /// <param name="usual">What an empty list stands for. It stays, and the new folder comes to it.</param>
+    private void AddFolder(List<string> folders, IReadOnlyList<string>? usual = null)
     {
         var dialog = new Microsoft.Win32.OpenFolderDialog { Title = Words.T("Choose a folder") };
         if (dialog.ShowDialog(this) != true || string.IsNullOrEmpty(dialog.FolderName))
             return;
-        if (!folders.Any(folder => Finder.Same(folder, dialog.FolderName)))
-            folders.Add(dialog.FolderName);
+        Add(folders, dialog.FolderName, usual);
         FoldersChanged();
+    }
+
+    internal static void Add(List<string> folders, string folder, IReadOnlyList<string>? usual)
+    {
+        if (folders.Count == 0 && usual is not null)
+            folders.AddRange(usual);
+        if (!folders.Any(one => Finder.Same(one, folder)))
+            folders.Add(folder);
     }
 
     private void FoldersChanged()
@@ -346,14 +354,44 @@ public partial class SettingsWindow
 
         Section(page, "Uninstall");
         var uninstall = Dangerous(Press("Uninstall", () => UninstallRequested?.Invoke()));
-        uninstall.IsEnabled = !Installation.IsDevelopmentCopy && !AppStoragePaths.IsPortable;
-        Card(page, "\uE74D", "Uninstall OddExplorer", AppStoragePaths.IsPortable ? "This copy keeps everything in its own folder. Delete that folder to remove it." : "Removes the app, its settings, and the list of your files. Your files stay.", uninstall);
+        uninstall.IsEnabled = !Installation.IsDevelopmentCopy;
+        if (AppStoragePaths.IsPortable)
+        {
+            _leaveCard = Card(page, "\uE74D", "Leave this PC", "Stops starting with the computer and opening folders of other apps. After that, delete the folder of this copy, and nothing is left.", Press("Leave", LeaveComputer));
+        }
+        else
+        {
+            Card(page, "\uE74D", "Uninstall OddExplorer", "Removes the app, its settings, and the list of your files. Your files stay.", uninstall);
+        }
 
         _logo = new System.Windows.Controls.Image { Width = 28, Height = 24, Source = AppLogo.Picture };
         System.Windows.Media.RenderOptions.SetBitmapScalingMode(_logo, System.Windows.Media.BitmapScalingMode.HighQuality);
         var last = Card(page, _logo, "OddExplorer " + UpdateService.GetCurrentVersionLabel(), "Free and open source file explorer");
         last.Margin = new Thickness(0, 20, 0, 4);
         ShowVersion();
+    }
+
+    private Border _leaveCard = null!;
+
+    /// <summary>A portable copy has no uninstaller. What it wrote into the system goes, so that its folder can be deleted.</summary>
+    private void LeaveComputer()
+    {
+        try
+        {
+            // Only what leads to this copy: an installed one beside it keeps its own.
+            Installation.SetStartsWithSystem(false);
+            Installation.SetCommand(false);
+            if (Shell.DefaultForFolders.IsOn)
+                Shell.DefaultForFolders.TurnOff();
+            Settings.StartWithSystem = false;
+            _service.Save();
+            Replaced?.Invoke();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            AppDiagnostics.LogError("settings.leave", ex);
+            Tell(_leaveCard, ex.Message, isProblem: true);
+        }
     }
 
     internal const string Discord = "https://discord.gg/SbqR2C2wBC";

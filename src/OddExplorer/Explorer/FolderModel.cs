@@ -20,6 +20,9 @@ internal sealed class FolderModel : IDisposable
     private int _arranging;
     private bool _again, _isNew;
 
+    /// <summary>What happened while the folder was read. The list that is on its way may be older than that.</summary>
+    private readonly List<FolderChanges> _meanwhile = [];
+
     /// <summary>What is in it, or its order. "true" when it is another folder, so the view starts at the top.</summary>
     public event Action<bool>? Changed;
     public event Action? StateChanged;
@@ -61,6 +64,7 @@ internal sealed class FolderModel : IDisposable
         string path = Path;
         _watcher?.Dispose();
         _watcher = null;
+        _meanwhile.Clear();
         if (isOther)
         {
             _all.Clear();
@@ -151,8 +155,17 @@ internal sealed class FolderModel : IDisposable
                 _all.Remove(name);
         }
 
+        foreach (var entry in rest)
+            Put(entry);
         SetState(FolderState.Ready, null);
-        Add(rest);
+        FolderChanges[] meanwhile = [.. _meanwhile];
+        _meanwhile.Clear();
+        foreach (var changes in meanwhile)
+            if (!changes.ReadAgain)
+                Use(changes);
+        Arrange();
+        if (meanwhile.Any(changes => changes.ReadAgain))
+            Refresh();
     }
 
     private void Put(Entry entry)
@@ -172,12 +185,24 @@ internal sealed class FolderModel : IDisposable
             return;
         }
 
+        if (State == FolderState.Loading)
+        {
+            _meanwhile.Add(changes);
+            return;
+        }
+
         if (changes.ReadAgain)
         {
             Refresh();
             return;
         }
 
+        Use(changes);
+        Arrange();
+    }
+
+    private void Use(FolderChanges changes)
+    {
         foreach (string name in changes.Removed)
             _all.Remove(name);
         foreach (var (old, entry) in changes.Renamed)
@@ -196,7 +221,6 @@ internal sealed class FolderModel : IDisposable
 
         foreach (var entry in changes.AddedOrChanged)
             Put(entry);
-        Arrange();
     }
 
     /// <summary>One at a time. When something changes meanwhile, it is done once more after that, not once for each change.</summary>

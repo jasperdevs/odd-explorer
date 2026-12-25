@@ -1,13 +1,12 @@
-20261225-152104
-click 432 216
-type delet
-wait 700
+20261225-152150
 key Ctrl+A
-type click
+type ask
 wait 700
+key Enter
+wait 900
 key Ctrl+A
-type tab
+type size
 wait 700
-key Ctrl+A
-type reset
-wait 700
+key Down
+key Enter
+wait 900

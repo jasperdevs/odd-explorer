@@ -49,6 +49,7 @@ public partial class SettingsWindow : Window
     {
         (_service, _finder, _space) = (service, finder, space);
         InitializeComponent();
+        MenuCard.Dress(SettingsSearchPanel);
         WindowReveal.ShowWhenDrawn(this);
         OddSnapUiCaptureVisibility.Track(this);
         OddSnapWindowChrome.ExtendIntoTitleBar(this);

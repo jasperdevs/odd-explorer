@@ -298,10 +298,7 @@
                         <Popup x:Name="SettingsSearchPopup" PlacementTarget="{Binding ElementName=SettingsSearchBox}"
                                Placement="Bottom" VerticalOffset="6"
                                StaysOpen="True" AllowsTransparency="True">
-                            <Border x:Name="SettingsSearchPanel" Background="{DynamicResource SolidBackgroundFillColorQuarternaryBrush}"
-                                    BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}"
-                                    BorderThickness="{DynamicResource SurfaceOutlineThickness}" CornerRadius="8" Padding="4"
-                                    MinWidth="260" MaxWidth="320" MaxHeight="340">
+                            <Border x:Name="SettingsSearchPanel" MinWidth="260" MaxWidth="320" MaxHeight="340">
                                 <ListBox x:Name="SettingsSearchResults" Background="Transparent" BorderThickness="0"
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                          PreviewMouseLeftButtonUp="SettingsSearchResults_MouseUp"

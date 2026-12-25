@@ -23,7 +23,7 @@ internal sealed class AddressBar : Border
 {
     private readonly StackPanel _parts = new() { Orientation = System.Windows.Controls.Orientation.Horizontal };
     private readonly TextBox _box = new() { FontSize = Sizes.Text, BorderThickness = new Thickness(0), Background = System.Windows.Media.Brushes.Transparent, Padding = new Thickness(6, 0, 6, 0), MinHeight = 0, Height = 30, VerticalContentAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed, FocusVisualStyle = null };
-    private readonly Popup _popup = new() { Placement = PlacementMode.Bottom, StaysOpen = true, AllowsTransparency = true };
+    private readonly Popup _popup = new() { Placement = PlacementMode.Bottom, VerticalOffset = 4, StaysOpen = true, AllowsTransparency = true };
     private readonly StackPanel _suggested = new();
     private readonly System.Windows.Threading.DispatcherTimer _spring = new() { Interval = TimeSpan.FromMilliseconds(900) };
     private Location _place = Location.Home;
@@ -49,9 +49,8 @@ internal sealed class AddressBar : Border
         AutomationProperties.SetName(this, Words.T("Address"));
         Child = new Grid { Children = { _parts, _box } };
 
-        var list = new Border { Child = _suggested, Padding = new Thickness(4), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Margin = new Thickness(0, 4, 0, 0) };
-        list.SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorQuarternaryBrush");
-        list.SetResourceReference(BorderBrushProperty, "SurfaceStrokeColorFlyoutBrush");
+        var list = new Border { Child = _suggested };
+        MenuCard.Dress(list);
         _popup.Child = list;
         _popup.PlacementTarget = this;
 

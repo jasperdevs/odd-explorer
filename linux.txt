@@ -1,27 +1,34 @@
-20261225-131654
+20261225-131725
 key Ctrl+L
 type /home/runner/Files/Mixed
 key Enter
 wait 900
-type garden o
-key Shift+Down
-key Shift+Down
-key Ctrl+C
-key Ctrl+L
-type /home/runner/Files/Target
-key Enter
-wait 700
-key Ctrl+V
-wait 700
-key Ctrl+V
+move 500 296
+wait 1500
+press 500 296
+move 520 330
+move 1050 450
 wait 900
 key Esc
-key Esc
-key Esc
-wait 400
-key Ctrl+Z
-wait 900
-shell ls Target
-key Ctrl+L
+release 1050 450
 wait 500
+move 500 360
+wait 1500
+key Alt+Up
+wait 600
+click 1172 160
+wait 900
+key Esc
+shell mkdir Nothing
+key Ctrl+L
+type /home/runner/Files/Nothing
+key Enter
+wait 800
+key Menu
+wait 700
+key Esc
+key Ctrl+L
+type /home/runner/Files/T
+wait 700
+key Esc
 key Esc

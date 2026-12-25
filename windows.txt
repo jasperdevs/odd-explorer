@@ -1,29 +1,29 @@
-20261225-191743
-wait 500
-shell rm Empty\real.bin; rm Big\real.bin; $o=[IO.File]::Create((Resolve-Path Big).Path+'\real.bin'); 1..13 | % { $i=[IO.File]::OpenRead((Resolve-Path Big\big.bin).Path); $i.CopyTo($o,4MB); $i.Close() }; $o.Close(); Get-Date -Format HH:mm:ss.f
+20261225-191929
 key Ctrl+L
-type %USERPROFILE%\Files\Big
+type %USERPROFILE%\Files\Looks
 key Enter
-wait 700
-click 470 266
-wait 300
-key Ctrl+C
+wait 1000
+key Home
+key Space
 wait 1500
-wait 3000
-wait 3000
-wait 3000
-wait 3000
-wait 3000
-shell Get-Date -Format HH:mm:ss.f
-key Ctrl+L
-type %USERPROFILE%\Files\Empty
-key Enter
-wait 1000
-key Ctrl+V
-click 1252 662
-wait 500
-wait 1000
-wait 2000
-wait 3000
-wait 3000
-shell ls -Force Empty,Target | Out-String
+key Down
+wait 1200
+key Down
+wait 1500
+key Down
+wait 1500
+key Down
+wait 1200
+key Down
+wait 1500
+key Down
+wait 1500
+key Down
+wait 1200
+key Down
+wait 1200
+key Down
+wait 1200
+key Escape
+key Alt+P
+wait 1500

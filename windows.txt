@@ -1,10 +1,12 @@
-20261225-141808
-key Ctrl+L
-type C:\Users\runneradmin\Files
-wait 700
-key Enter
-wait 800
-key Ctrl+L
-type C:\Users\nobody\xx
-key Enter
-wait 1500
+20261225-141925
+key Escape
+double 480 329
+wait 300
+wheel 700 500 -10
+key End
+key Home
+key PageDown
+type Item 34
+wait 500
+drag 1293 300 1293 550
+wait 500

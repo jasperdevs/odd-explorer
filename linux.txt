@@ -1,11 +1,25 @@
-20261225-192131
-click 960 569
-wait 900
+20261225-192204
+click 1252 652
+key Ctrl+V
+wait 1000
+click 436 546
 click 854 569
-wait 900
-key Escape
-wait 900
-shell head Target/*; ls Target
+wait 1200
+shell cat Target/note?.txt; ls Target | wc -l
 key Ctrl+Z
 wait 1200
-shell head -c 20 Target/note2.txt; ls Target
+shell cat Target/note?.txt; ls Target | wc -l
+key Ctrl+Shift+Z
+wait 1200
+shell cat Target/note?.txt; ls Target | wc -l
+key Ctrl+Z
+wait 900
+key Ctrl+V
+wait 900
+click 742 569
+wait 900
+click 629 569
+wait 900
+click 710 552
+wait 1200
+shell cat Target/note?.txt; ls Target

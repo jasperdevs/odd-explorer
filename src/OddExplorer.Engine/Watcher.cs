@@ -39,13 +39,17 @@ internal sealed class ChangeFeed : IDisposable
     private bool _tooManyAgain;
     private int _reading;
     private long _readings;
+    // Folders to be read once it is quiet in them (see CatchUpLater): when that was asked, and when something last happened there.
+    private readonly Dictionary<string, (long Asked, long Last)> _waiting;
+    private readonly HashSet<string> _missed;
+    private readonly Timer _quietTimer;
+    private readonly int _quietMilliseconds;
+    private const int LongestWait = 2000;
     private volatile bool _disposed;
 
     /// <summary>Events were lost for this root: scan it again.</summary>
     public Action<string>? Missed;
-    /// <summary>A new folder appeared: read what is in it.</summary>
-    public Action<string>? NewFolder;
-    /// <summary>These folders are known, but something may have changed in them unreported: catch up with them.</summary>
+    /// <summary>These folders are new, or something may have changed in them unreported: catch up with them.</summary>
     public Action<IReadOnlyCollection<string>>? CatchUpWith;
     /// <summary>Something in this folder changed, and only a look at all of its names tells what: read it again.</summary>
     public Action<string>? LookAgainIn;
@@ -66,9 +70,20 @@ internal sealed class ChangeFeed : IDisposable
         _batchMilliseconds = Math.Max(1, batchMilliseconds);
         _watches = new Dictionary<string, Watch>(caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
         _timer = new Timer(_ => Apply(), null, Timeout.Infinite, Timeout.Infinite);
+        _waiting = new Dictionary<string, (long, long)>(_watches.Comparer);
+        _missed = new HashSet<string>(_watches.Comparer);
+        _quietTimer = new Timer(_ => CatchUpWhereQuiet(), null, Timeout.Infinite, Timeout.Infinite);
+        _quietMilliseconds = OperatingSystem.IsWindows() ? _batchMilliseconds * 5 / 4 : 0;
     }
 
-    public bool HasPending => !_queue.IsEmpty || Volatile.Read(ref _scheduled) != 0;
+    public bool HasPending
+    {
+        get
+        {
+            if (!_queue.IsEmpty || Volatile.Read(ref _scheduled) != 0) return true;
+            lock (_waiting) return _waiting.Count > 0;
+        }
+    }
 
     public bool IsWatching(string root)
     {
@@ -149,7 +164,7 @@ internal sealed class ChangeFeed : IDisposable
         if (_disposed) return;
         if (error is InternalBufferOverflowException)
         {
-            Missed?.Invoke(watch.Root); // events were lost: the scan finds what they were about
+            MissedLater(watch.Root); // events were lost: the scan finds what they were about
             return;
         }
         // Linux and macOS report every single folder they could not watch and go on with the rest. A folder
@@ -259,12 +274,103 @@ internal sealed class ChangeFeed : IDisposable
         if (_reading == 0) LookOnceMore();
     }
 
+    /// <summary>
+    /// Has folders read, on Windows only once nothing has happened in them for a quarter of a second, but after two
+    /// seconds at the latest. To be read, the folders in them have to be open, and Windows lets nobody rename a folder
+    /// while one in it is open. Who unpacks or installs something fills a folder and renames it right after. The
+    /// files that are made in it are reported one by one and do not wait for this: only what a folder brought
+    /// along when it was moved here does.
+    /// </summary>
+    private void CatchUpLater(HashSet<string> folders)
+    {
+        if (_quietMilliseconds == 0)
+        {
+            CatchUpWith?.Invoke(folders);
+            return;
+        }
+        long now = Environment.TickCount64;
+        lock (_waiting)
+        {
+            if (_waiting.Count == 0) Wait(_quietMilliseconds);
+            foreach (string folder in folders) _waiting.TryAdd(folder, (now, now));
+        }
+    }
+
+    // Events are lost when very much happens at once, so this waits for a quiet moment too.
+    private void MissedLater(string root)
+    {
+        if (_quietMilliseconds == 0)
+        {
+            Missed?.Invoke(root);
+            return;
+        }
+        lock (_waiting)
+        {
+            _missed.Add(root);
+            CatchUpLater([root]);
+        }
+    }
+
+    private void Wait(int milliseconds)
+    {
+        try { _quietTimer.Change(milliseconds, Timeout.Infinite); }
+        catch (ObjectDisposedException) { }
+    }
+
+    // Something happened at these paths: every folder above them that waits, waits on.
+    private void NotQuiet(List<Change> batch)
+    {
+        lock (_waiting)
+        {
+            if (_waiting.Count == 0) return;
+            long now = Environment.TickCount64;
+            foreach (Change change in batch)
+                for (string? at = change.Path; at is not null; at = Path.GetDirectoryName(at))
+                    if (_waiting.TryGetValue(at, out var wait)) _waiting[at] = (wait.Asked, now);
+        }
+    }
+
+    private void CatchUpWhereQuiet()
+    {
+        if (_disposed) return;
+        lock (_waiting)
+        {
+            long now = Environment.TickCount64;
+            // One that lies in another one waits for that, and is read with it.
+            var quiet = _waiting.Where(one => now - one.Value.Last >= _quietMilliseconds || now - one.Value.Asked >= LongestWait).Select(one => one.Key).ToList();
+            var ready = new HashSet<string>(quiet.Where(folder => !LiesInOneThatWaits(folder)), _waiting.Comparer);
+            // Asked before they leave the list: whoever waits until nothing is left to do must not see a gap.
+            foreach (string root in ready.Where(_missed.Remove).ToList())
+            {
+                ready.Remove(root);
+                Missed?.Invoke(root);
+            }
+            if (ready.Count > 0) CatchUpWith?.Invoke(ready);
+            foreach (string folder in quiet) _waiting.Remove(folder);
+            if (_waiting.Count > 0) Wait(Math.Max(1, _quietMilliseconds / 4));
+        }
+
+        bool LiesInOneThatWaits(string folder)
+        {
+            // A root that lies in another one is not read with that one.
+            string? at = folder;
+            while (!IsRoot(at) && (at = Path.GetDirectoryName(at)) is not null)
+                if (_waiting.ContainsKey(at)) return true;
+            return false;
+        }
+
+        bool IsRoot(string folder)
+        {
+            lock (_watches) return _watches.ContainsKey(folder);
+        }
+    }
+
     // Cheaper than to replay every single change: the folders are looked at again.
     private void MissedEverywhere()
     {
         List<string> roots;
         lock (_watches) roots = _watches.Keys.ToList();
-        foreach (string root in roots) Missed?.Invoke(root);
+        foreach (string root in roots) MissedLater(root);
     }
 
     private void Enqueue(Change change)
@@ -311,6 +417,7 @@ internal sealed class ChangeFeed : IDisposable
         var batch = new List<Change>();
         while (batch.Count < 20_000 && _queue.TryDequeue(out Change change)) batch.Add(change);
         if (batch.Count == 0) return;
+        NotQuiet(batch);
         bool reading;
         long readings;
         lock (_again) (reading, readings) = (_reading > 0, _readings);
@@ -340,7 +447,9 @@ internal sealed class ChangeFeed : IDisposable
         string[] asked = [.. known.Keys];
         (int What, string Root)[] answers = _ix.Look(asked);
         for (int i = 0; i < asked.Length; i++) known[asked[i]] = answers[i];
-        bool Concerns(string path) => (known[path].What & CoreIndex.Concerns) != 0;
+        // What lies in a folder of this same batch counts too: the index does not know that one yet, but will when its turn comes.
+        var made = new HashSet<string>(_watches.Comparer);
+        bool Concerns(string path) => (known[path].What & CoreIndex.Concerns) != 0 || (Path.GetDirectoryName(path) is { } folder && made.Contains(folder));
 
         var steps = new List<CoreIndex.Step>();
         var inDoubt = new HashSet<CoreIndex.Step>();
@@ -365,6 +474,7 @@ internal sealed class ChangeFeed : IDisposable
                     continue;
                 }
                 done[change.Path] = steps.Count;
+                made.Add(change.Path);
                 steps.Add(new CoreIndex.Step { Path = change.Path });
                 if (NameInDoubt(change, known[change.Path].What)) inDoubt.Add(steps[^1]);
             }
@@ -372,7 +482,9 @@ internal sealed class ChangeFeed : IDisposable
             {
                 // After a rename the same paths may need another look.
                 done.Clear();
-                if (Concerns(change.Path) || Concerns(change.OldPath)) steps.Add(new CoreIndex.Step { Path = change.Path, OldPath = change.OldPath });
+                if (!Concerns(change.Path) && !Concerns(change.OldPath)) continue;
+                made.Add(change.Path);
+                steps.Add(new CoreIndex.Step { Path = change.Path, OldPath = change.OldPath });
             }
         }
         if (steps.Count == 0) return;
@@ -400,14 +512,12 @@ internal sealed class ChangeFeed : IDisposable
 
         // 3. Make the index agree, in one go with nobody in between (index_apply in core/engine/src/asked.rs).
         (bool changed, string[] newFolders, string[] moved) = _ix.Apply(steps, _excluded(), _mounts ??= Volumes.MountPoints());
-        foreach (string folder in newFolders) NewFolder?.Invoke(folder);
         // Linux watches every folder on its own. A scan can find and read a new folder before .NET gets to watching it,
         // and what is made in it between the two is never reported. That it was made is, right after the watch is set.
-        var behind = new HashSet<string>(moved, StringComparer.Ordinal);
+        var behind = new HashSet<string>([.. newFolders, .. moved], StringComparer.Ordinal);
         foreach (CoreIndex.Step step in steps)
             if (step.Now is { } now && (now.Flags & F.Folder) != 0 && named.Contains(step.Path)) behind.Add(step.Path);
-        behind.ExceptWith(newFolders);
-        if (behind.Count > 0) CatchUpWith?.Invoke(behind);
+        if (behind.Count > 0) CatchUpLater(behind);
         foreach (string folder in again ?? []) LookAgainIn?.Invoke(folder);
         if (changed) Changed?.Invoke();
     }
@@ -512,6 +622,7 @@ internal sealed class ChangeFeed : IDisposable
             try { watch.Watcher?.Dispose(); } catch (Exception e) when (e is IOException or InvalidOperationException) { }
         }
         _timer.Dispose();
+        _quietTimer.Dispose();
         lock (_applyGate) { } // let a running batch finish
     }
 }

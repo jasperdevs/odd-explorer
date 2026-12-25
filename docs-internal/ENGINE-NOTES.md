@@ -124,6 +124,20 @@ runs while nothing happens.
 - Linux watches every folder on its own. A scan can read a new folder before .NET gets to watching it, and nobody
   reports what is made in it between the two. So an event that says a folder was made is no news when the index has
   the folder already, but it is caught up with too: .NET reports it after it has set the watch.
+- Windows lets nobody rename a folder while anything below it is open, however shortly and with whatever rights.
+  Installers, unpackers and git fill a folder and rename it right after, which is when the engine looks at what is
+  new: about five in a thousand of those renames were refused because of us. So (`core/border/src/quiet.rs`):
+  - A single path is asked about without opening it (`NtQueryInformationByName`, Windows 10 1709 and later; where it is
+    not known, the path is opened as before). That goes for the watcher, for rows on the screen and for the time of a
+    folder when catching up. It also takes an eighth of the time, as no virus scanner looks at it.
+  - A folder that has to be listed has to be open. The engine asks for an oplock on it (read and handle), so whoever
+    wants to rename a folder above it waits until it is closed, some tens of microseconds, and is not refused. Between
+    the opening and the oplock a rename can still be refused; `FILE_FLAG_OPEN_REQUIRING_OPLOCK` did not help there.
+  - A scan leaves a folder in which something changed within the last quarter of a second for last, for a second at
+    the longest (`BUSY` in `core/engine/src/fill.rs`).
+  - What the watcher has read (new folders, renamed ones, everything after lost events) waits until nothing has happened
+    in it for a quarter of a second, two seconds at the longest. Files made in a new folder are reported one by one
+    and do not wait; only what a folder brought along when it was moved here does.
 - Where capitals do not count, a rename that only changes capitals leaves the old path "there", and asking for a
   file by path gives back the spelling one asked with. Windows reports such a rename with both names. macOS often
   reports two separate events, which arrive as "made" for a file the index already has (the first run on Actions

@@ -8,6 +8,8 @@ mod call;
 mod crew;
 #[cfg(windows)]
 pub mod folder;
+#[cfg(windows)]
+pub mod quiet;
 mod shelf;
 mod trouble;
 

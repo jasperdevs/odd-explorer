@@ -57,6 +57,8 @@ internal static class NameRules
 /// One look at the disk, for one path: what it is right now, whether it is really gone, how its name is written.
 /// Reading whole folders into the index is Rust's work (core/engine/src/fill.rs); this is for the single paths
 /// that the system reports as changed and that the app asks about.
+/// On Windows nothing may be opened for that if there is another way: while anything below a folder is open, nobody
+/// can rename the folder, and an installer does that right after filling it (core/border/src/quiet.rs).
 /// </summary>
 internal static class DiskNow
 {
@@ -103,6 +105,8 @@ internal static class DiskNow
             bool gone = CoreIndex.LookAt(path, out bool notThere) is { } there ? wasFolder && (there.Flags & F.Folder) == 0 : notThere;
             return gone && Answers(rootPath);
         }
+        if (Quietly(path, out bool nothing) is { } seen) return wasFolder && (seen.Flags & (F.Folder | F.Link)) == 0 && Answers(rootPath);
+        if (nothing) return Answers(rootPath);
         try
         {
             FileAttributes now = File.GetAttributes(path);
@@ -121,6 +125,7 @@ internal static class DiskNow
     internal static bool Answers(string rootPath)
     {
         if (!CanAsk(rootPath)) return CoreIndex.LookAt(rootPath, out _) is { } root && (root.Flags & F.Folder) != 0;
+        if (Quietly(rootPath, out _) is { } there && (there.Flags & F.Link) == 0) return (there.Flags & F.Folder) != 0;
         try { return Directory.Exists(rootPath); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException) { return false; }
     }
@@ -135,6 +140,11 @@ internal static class DiskNow
         string? parent = Path.GetDirectoryName(path);
         string name = Path.GetFileName(path);
         if (string.IsNullOrEmpty(parent) || name.Length == 0) return null;
+        if (OperatingSystem.IsWindows())
+        {
+            string[] alike = CoreIndex.Names(parent, name) ?? [];
+            return alike.Contains(name, StringComparer.Ordinal) ? name : alike.FirstOrDefault();
+        }
         try
         {
             string? other = null;
@@ -159,7 +169,15 @@ internal static class DiskNow
 
     /// <summary>Every name in a folder, as the disk spells it.</summary>
     public static IEnumerable<string> Names(string folder) =>
+        OperatingSystem.IsWindows() ? CoreIndex.Names(folder, null) ?? [] :
         new FileSystemEnumerable<string>(folder, (ref FileSystemEntry entry) => entry.FileName.ToString(), s_options);
+
+    /// <summary>Windows: a look at a path without opening it. Null when nothing has this name (`notThere`), and when only opening it can tell.</summary>
+    private static CoreIndex.Seen? Quietly(string path, out bool notThere)
+    {
+        notThere = false;
+        return OperatingSystem.IsWindows() ? CoreIndex.LookAt(path, out notThere) : null;
+    }
 
     public static CoreIndex.Seen? Probe(string path) => Probe(path, out _);
 
@@ -171,7 +189,8 @@ internal static class DiskNow
     public static CoreIndex.Seen? Probe(string path, out bool notThere)
     {
         if (!CanAsk(path)) return CoreIndex.LookAt(path, out notThere);
-        notThere = false;
+        if (Quietly(path, out notThere) is { } seen) return seen;
+        if (notThere) return null;
         try
         {
             var info = new FileInfo(path);

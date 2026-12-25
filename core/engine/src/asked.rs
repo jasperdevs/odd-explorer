@@ -173,7 +173,7 @@ fn seen(ask: &mut Ask) -> Result<Option<Seen>> {
 }
 
 /// What the disk says about one path right now, in the order in which `seen` reads it, and whether the disk says
-/// clearly that nothing has this name. The app asks this only about names that .NET cannot ask with (`list::look`).
+/// clearly that nothing has this name (`list::look`).
 pub fn disk_look(ask: &mut Ask, call: &Call) -> Result<Answer> {
     let path = units(ask)?;
     call.check()?;
@@ -182,6 +182,21 @@ pub fn disk_look(ask: &mut Ask, call: &Call) -> Result<Answer> {
     let enter = flags & (FOLDER | NO_ENTER) == FOLDER;
     let answer = Answer::new().yes(found.is_ok()).number(size).number(changed);
     Ok(answer.count((flags & !NO_ENTER).into()).yes(enter).yes(found == Err(true)))
+}
+
+/// The names in a folder as the disk spells them, all or only those that are `like` this one but for capitals. Only
+/// asked on Windows, because the folder is then open in a way that nobody is refused for (`odd_border::quiet`). Gives
+/// no when the folder cannot be read.
+pub fn disk_names(ask: &mut Ask, call: &Call) -> Result<Answer> {
+    let (folder, like) = (units(ask)?, maybe_path(ask)?);
+    call.check()?;
+    let mut lister = list::Lister::default();
+    let read = lister.list(&folder, None) == list::State::Read;
+    let listing = &lister.listing;
+    let names = listing.items.iter().map(|item| item.units(&listing.names).collect::<Units>());
+    let names: Vec<_> =
+        names.filter(|name| like.as_ref().is_none_or(|like| crate::fold::same_without_capitals(name, like))).collect();
+    Ok(Answer::new().yes(read).list(names.iter(), |to, name| to.bytes(&bytes_of(name))))
 }
 
 /// One entry was looked at on the disk, and the index is brought in line with what came back: it is there (its

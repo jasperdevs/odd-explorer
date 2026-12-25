@@ -254,6 +254,41 @@ public class WatchTests
     }
 
     [Fact]
+    public void Looking_at_what_is_in_a_folder_refuses_nobody_who_renames_it()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Only Windows refuses to rename a folder while something in it is open.");
+        using TempFolder tree = Tree();
+        if (DiskNow.Probe(tree.Path) is null || !Volumes.FolderTimesTrusted(tree.Path)) Assert.Skip("A file system that has to open what it looks at.");
+        bool stop = false;
+        var looking = new Thread(() =>
+        {
+            while (!Volatile.Read(ref stop))
+                foreach (string name in new[] { "docs", "other" })
+                {
+                    DiskNow.Probe(tree.Sub(name, "old", "notes.txt"));
+                    DiskNow.Probe(tree.Sub(name, "old", "deep"));
+                    DiskNow.ReallyGone(tree.Sub(name, "old", "not there"), tree.Path);
+                }
+        });
+        looking.Start();
+        int refused = 0;
+        for (int i = 0; i < 1000; i++)
+        {
+            string from = tree.Sub(i % 2 == 0 ? "docs" : "other"), to = tree.Sub(i % 2 == 0 ? "other" : "docs");
+            for (int again = 0; ; again++)
+                try { Directory.Move(from, to); break; }
+                catch (IOException) when (again < 1000) { if (again == 0) refused++; }
+        }
+        Volatile.Write(ref stop, true);
+        looking.Join();
+        // A virus scanner may do it now and then. When the files were opened, it was more than every second time.
+        Assert.True(refused < 50, $"{refused} of 1000 renames were refused");
+        Assert.Null(DiskNow.TrueName(tree.Sub("no such folder", "file.txt")));
+        Assert.Equal("notes.txt", DiskNow.TrueName(tree.Sub("docs", "old", "NOTES.TXT")));
+        Assert.Equal(2, DiskNow.Names(tree.Sub("docs", "old")).Count());
+    }
+
+    [Fact]
     public async Task What_changes_while_folders_are_read_is_looked_at_once_more_afterwards()
     {
         using var data = new TempFolder("data");

@@ -35,7 +35,7 @@ internal static class HomePage
         PlaceKind.Downloads => Words.T("Downloads"),
         PlaceKind.Pictures => Words.T("Pictures"),
         PlaceKind.Music => Words.T("Music"),
-        PlaceKind.Videos => Words.T("Videos"),
+        PlaceKind.Videos => Words.T(OperatingSystem.IsMacOS() ? "Movies" : "Videos"),
         PlaceKind.Trash => Location.TrashName,
         _ => place.Name
     };

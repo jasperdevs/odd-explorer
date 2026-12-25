@@ -31,11 +31,11 @@ export const files = [
  */
 export const numbers = {
   /** The Windows installer, in MB. */
-  size: { value: null, how: "" },
+  size: { value: 24, how: "The installer for Windows, 64-bit. Setup also gets .NET from Microsoft when the computer does not have it." },
   /** From the click to a window that shows a folder, in seconds. */
   start: { value: null, how: "" },
   /** Memory while it waits, in MB. */
-  memory: { value: null, how: "" },
+  memory: { value: 33, how: "On Windows, waiting in the background with a few hundred files in the list. A million files add about 78 MB." },
 };
 
 /**

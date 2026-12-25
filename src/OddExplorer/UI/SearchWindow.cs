@@ -79,9 +79,11 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
         Put(rows, BuildFilterRow(), 1);
         Put(rows, BuildBody(), 2);
         Put(rows, BuildFooter(), 3);
-        _border = new Border { Child = rows, BorderThickness = Look.Outline };
+        // Windows draws a line and a shadow around it. Elsewhere it needs its own, or it melts into a window behind it.
+        _border = new Border { Child = rows, BorderThickness = OperatingSystem.IsWindows() ? Look.Outline : new Thickness(1) };
+        Loaded += (_, _) => AddShadow();
         _border.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
-        _border.SetResourceReference(Border.BorderBrushProperty, "SurfaceStrokeColorFlyoutBrush");
+        _border.SetResourceReference(Border.BorderBrushProperty, OperatingSystem.IsWindows() ? "SurfaceStrokeColorFlyoutBrush" : "ControlStrokeColorSecondaryBrush");
         Content = _border;
         LocalizationService.ApplyTo(this);
         OddSnapWindowChrome.Apply(this);
@@ -144,6 +146,8 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
         else
             Open();
     }
+
+    partial void AddShadow();
 
     internal void Leave()
     {

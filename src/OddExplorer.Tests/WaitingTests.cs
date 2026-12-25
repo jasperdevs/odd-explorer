@@ -100,6 +100,30 @@ public sealed class WaitingTests
         AppThread.Until(() => folder is null ? window.Active.Place == Location.Trash : window.Active.Folder == files.PathOf(folder), "It went to " + window.Active.Place);
     });
 
+    /// <summary>The small pictures of the size before were made last, and stayed.</summary>
+    [Fact]
+    public void AfterZoomingAllPicturesHaveTheNewSize() => With("Pictures/2026 Lake trip", (window, files) =>
+    {
+        string one = Directory.GetFiles(files.PathOf("Pictures/2026 Lake trip"), "*.png")[0];
+        string folder = files.PathOf("Many");
+        Directory.CreateDirectory(folder);
+        for (int i = 0; i < 30; i++)
+            File.Copy(one, Path.Combine(folder, $"Photo {i:00}.png"));
+        var pane = window.Active;
+        pane.Go(Location.Folder(folder));
+        AppThread.Until(() => pane.Items.Count == 30, "The pictures are not there.");
+        foreach (int size in (int[])[96, 144, 208])
+        {
+            pane.Use(pane.View with { View = ViewKind.Grid, GridSize = size });
+            AppThread.Settle();
+        }
+
+        AppThread.Until(() => ItemPictures.Shared.IsIdle, "The pictures do not come.");
+        AppThread.Settle();
+        var widths = pane.Items.Cells.Select(cell => cell.WidthOfPicture).Distinct().ToList();
+        Assert.True(widths.Count == 1 && widths[0] >= 200, "They are of different sizes: " + string.Join(", ", widths));
+    });
+
     [Fact]
     public void SavingTheSettingsDoesNotWaitForTheDisk()
     {

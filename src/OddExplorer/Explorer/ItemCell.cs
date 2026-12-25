@@ -188,7 +188,7 @@ internal abstract partial class ItemCell : Grid
     private void ShowPicture(Item item, ViewSettings view, bool isOther)
     {
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX * UiScale.Current;
-        int size = Math.Min(512, (int)Math.Ceiling(PictureSize(view) * scale));
+        int size = _pictureSize = Math.Min(512, (int)Math.Ceiling(PictureSize(view) * scale));
         // Smaller than that nothing could be seen on a folder.
         bool thumbnail = PictureSize(view) >= (item.IsFolder ? 96 : 48) || item.Kind == Engine.FileKind.Picture;
         Fallback.Kind = item.Kind;
@@ -203,12 +203,18 @@ internal abstract partial class ItemCell : Grid
         if (known is not null || isOther)
             Set(known, isThumbnail);
         if (!isFinal)
-            ItemPictures.Shared.Ask(item, size, thumbnail, () => Item == item, (picture, isContent) =>
+            ItemPictures.Shared.Ask(item, size, thumbnail, IsWanted, (picture, isContent) =>
             {
-                if (Item == item)
+                if (IsWanted())
                     Set(picture, isContent);
             });
+
+        // While somebody zooms, the ones of the size before can come last.
+        bool IsWanted() => Item == item && _pictureSize == size;
     }
+
+    private volatile int _pictureSize;
+    internal int WidthOfPicture => (Picture.Source as System.Windows.Media.Imaging.BitmapSource)?.PixelWidth ?? 0;
 
     private void Set(ImageSource? picture, bool isThumbnail)
     {

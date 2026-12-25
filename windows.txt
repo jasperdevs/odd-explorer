@@ -1,21 +1,23 @@
-20261225-193347
-click 1008 452
+20261225-193429
+shell Remove-Item Target\new.bin
 wait 500
-key Up
-key Enter
-wait 700
-key Escape
-key Ctrl+L
-type %USERPROFILE%\Files\Big
-key Enter
-wait 700
-shell fsutil file createnew Big\new.bin 5000000000
-type new
-wait 300
-key Ctrl+C
-key Ctrl+L
-type %USERPROFILE%\Files\Target
-key Enter
-wait 700
 key Ctrl+V
-wait 1200
+wait 900
+click 1252 662
+wait 1000
+wait 2000
+wait 5000
+shell ls -Force Target -Name; Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize AppsUseLightTheme 1
+click 146 240
+wait 600
+click 223 494
+wait 1500
+click 420 260
+wait 900
+key Alt+F4
+wait 1000
+start
+wait 3000
+click 1276 130
+wait 900
+key Escape

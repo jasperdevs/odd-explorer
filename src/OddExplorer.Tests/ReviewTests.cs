@@ -610,6 +610,8 @@ public class ReviewTests
         button.Focus();
         pressed.GetSetMethod(true)!.Invoke(button, [true]);
         AppThread.Wait(100);
+        if (!window.IsActive)
+            Assert.Skip("Another window of this computer came to the front.");
         Assert.True(button.IsKeyboardFocused && button.IsPressed, "The click comes to nothing.");
         pressed.GetSetMethod(true)!.Invoke(button, [false]);
         window.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent });

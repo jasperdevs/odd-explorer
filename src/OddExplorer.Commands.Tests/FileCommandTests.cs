@@ -344,7 +344,7 @@ public sealed class FileCommandTests : IDisposable
         var encode = typeof(Files.FileJobs).Assembly.GetType("OddExplorer.Files.Journal")!.GetMethod("Encode", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!;
         File.WriteAllText(Path.Combine(journal, "1.report"), (string)encode.Invoke(null, [new[] { "MayBeTorn", copy }])!);
         for (int i = 0; i < 2; i++)
-            Assert.Contains(copy + ": This copy may not be complete.", (await _room.Do("unfinished")).Error);
+            Assert.Contains(copy + ": This copy may not be complete, or", (await _room.Do("unfinished")).Error);
         await _room.Do("unfinished", "leave");
         Assert.Contains("Nothing was cut off", (await _room.Do("unfinished")).Error);
         Assert.Equal("half", File.ReadAllText(copy));

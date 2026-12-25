@@ -130,7 +130,8 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         PreviewMouseLeftButtonUp += (_, _) => GiveKeysToFiles();
         LostKeyboardFocus += (_, _) => GiveKeysToFiles();
         GotKeyboardFocus += (_, _) => GiveKeysToFiles(); // from a menu that was closed
-        ItemMenu.Closed += GiveKeysToFiles; // on Linux nobody has the keyboard then
+        ItemMenu.Closed += MenuClosed; // on Linux nobody has the keyboard then
+        Activated += (_, _) => GiveKeysToFiles();
         PreviewKeyDown += Pressed;
         PreviewMouseDown += (_, e) =>
         {
@@ -158,7 +159,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         Closing += (_, _) => Remember();
         Closed += (_, _) =>
         {
-            ItemMenu.Closed -= GiveKeysToFiles;
+            ItemMenu.Closed -= MenuClosed;
             space.Finder.StatusChanged -= EngineChanged;
             space.SettingsChanged -= LayOutMiddle;
             Places.Changed -= PlacesChanged;
@@ -987,6 +988,13 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         _hintSize.FontFamily = _searchHint.FontFamily;
         _hintSize.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
         _searchHint.Text = _search.ActualWidth > 0 && _hintSize.DesiredSize.Width + 8 > _search.ActualWidth ? Words.T("Search") : whole;
+    }
+
+    /// <summary>And once more a moment later: the window can be the active one again only after its menu has gone.</summary>
+    private void MenuClosed()
+    {
+        GiveKeysToFiles();
+        Task.Delay(150).ContinueWith(_ => Dispatcher.BeginInvoke(GiveKeysToFiles), TaskScheduler.Default);
     }
 
     private bool _isGivingKeys;

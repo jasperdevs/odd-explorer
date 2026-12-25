@@ -57,7 +57,7 @@
   </tr>
 </table>
 
-- **Undo for everything**, also for files that were replaced, and also after a restart.
+- **Undo** for copying, moving, renaming, and deleting, also for files that were replaced, and also after a restart. Only what you delete for good is gone.
 - **ZIP files open like folders.** Take one file out, extract all, or drop files on one to add them.
 - **Drop in what is not a file yet**: an attachment from your mail, a picture from the browser.
 - **List, details, grid, and columns.** Each folder remembers its view.

@@ -1,24 +1,35 @@
-20261225-193130
-click 1174 130
-wait 600
-click 1210 374
-wait 900
-key Down
-key Enter
-wait 1000
-key Ctrl+End
-wait 700
+20261225-193215
+key Escape
 key Escape
 key Ctrl+L
-type %USERPROFILE%\Files\Words
+type Downloads
 key Enter
-wait 700
-key Home
-key Delete
-wait 900
+wait 1000
 key Ctrl+L
-type Recycle Bin
+type shell:startup
 key Enter
+wait 1200
+key Escape
+wheel 223 400 30
+wait 500
+click 223 494
 wait 1500
-right 420 201
+click 420 233
+wait 800
+key Ctrl+L
+type %USERPROFILE%\Files\Mixed
+key Enter
+wait 500
+click 1174 130
+click 1210 374
+wait 500
+click 1344 474
+wait 1200
+key Ctrl+End
+wait 700
+key Ctrl+Home
+wait 500
+click 385 200
+wait 800
+key Ctrl+comma
 wait 1200

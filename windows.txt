@@ -1,11 +1,16 @@
-20261225-203041
-double 700 88
-wait 500
+20261225-203152
 key Ctrl+L
-type %USERPROFILE%\Files
+type downloads
 key Enter
-wait 500
-key Alt+Left
-key Alt+Right
-key Alt+Up
+wait 700
+key Ctrl+T
+key Ctrl+L
+type ~\Files\Mixed
+key Enter
+wait 700
+click 1347 64
+wait 700
+key Ctrl+L
+type C:\nonsense\nothing
+key Enter
 wait 500

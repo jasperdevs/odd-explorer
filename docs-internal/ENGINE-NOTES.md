@@ -91,6 +91,19 @@ runs while nothing happens.
   and costs about as much as a listing.
 - A watcher that dies (drive unplugged) is dropped and the root is scanned, which starts a new one. If that fails
   again within a minute the root is left to the look every few minutes instead of scanning in a circle.
+- When is an entry gone? A stick that is pulled out, a computer on the network that is off and a root that was
+  moved away all answer "not there" or an error for every file on them. Taking that for "deleted" threw the files out
+  of the index one by one, as fast as the list on the screen asked about its rows, and a later catching up did not
+  bring them back, because the times of their folders had not changed. So there is one rule in one place
+  (`Scanner.ReallyGone`): an entry leaves only when the disk clearly says that nothing has its name (not found, and
+  no other error) and the root it lies in is there and answers. It is asked wherever something used to be removed
+  because the disk did not answer: `RefreshEntry` (which then also marks the root as not connected, and takes the
+  mark away when a file on it answers again), and a scan that cannot list a folder because it is "not there". The
+  changes that the system reports (`ChangeFeed`) follow the same rule with what they have already: `Scanner.Probe`
+  says whether "nothing" was the system's answer or an error, and each root is asked once for a batch, because a
+  deleted folder reports thousands of paths at once. The root is what decides: .NET also answers "nothing there"
+  for a drive that is not ready and a computer that cannot be reached. The scan in Rust has the same rule
+  (`list::really_gone`).
 
 **Saving** (`IndexFile.cs`). The arrays are written as they are: a header, 14 sections each with length and XXH3
 checksum, an end mark. Written to a temporary file, flushed, moved into place. Loading reads them back and checks

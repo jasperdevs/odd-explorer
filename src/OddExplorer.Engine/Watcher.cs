@@ -233,6 +233,7 @@ internal sealed class ChangeFeed : IDisposable
         public (long Size, long Mtime, ushort Flags, bool Enter)? OldNow;
         public bool NameInDoubt;   // the index has this entry, maybe spelled differently than the disk now
         public string? TrueName;   // how the disk spells it
+        public bool Gone, OldGone; // nothing came back for the path, and the disk says clearly that it is gone
     }
 
     private void ApplyBatch()
@@ -294,12 +295,15 @@ internal sealed class ChangeFeed : IDisposable
         // 2. Ask the disk, without holding any lock.
         Span<Step> span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(steps);
         Spellings? spellings = null;
+        Dictionary<string, bool>? answering = null;
         for (int i = 0; i < span.Length; i++)
         {
-            span[i].Now = Scanner.Probe(span[i].Path);
+            span[i].Now = Scanner.Probe(span[i].Path, out bool notThere);
+            if (notThere) span[i].Gone = RootAnswers(span[i].Path, ref answering);
             if (span[i].OldPath is not null)
             {
-                span[i].OldNow = Scanner.Probe(span[i].OldPath!);
+                span[i].OldNow = Scanner.Probe(span[i].OldPath!, out notThere);
+                if (notThere) span[i].OldGone = RootAnswers(span[i].OldPath!, ref answering);
                 // A rename of capitals only: which of the two spellings is the new one is for the disk to say.
                 if (!_ix.CaseSensitive && span[i].Now is not null && string.Equals(span[i].OldPath, span[i].Path, StringComparison.OrdinalIgnoreCase))
                     span[i].TrueName = (spellings ??= new Spellings()).Of(span[i].Path);
@@ -318,8 +322,8 @@ internal sealed class ChangeFeed : IDisposable
             {
                 ref Step step = ref span[i];
                 if (step.OldPath is not null && TryRename(ref step)) continue;
-                if (step.OldPath is not null) Reconcile(step.OldPath, step.OldNow, null, ref newFolders);
-                Reconcile(step.Path, step.Now, step.TrueName, ref newFolders);
+                if (step.OldPath is not null) Reconcile(step.OldPath, step.OldNow, step.OldGone, null, ref newFolders);
+                Reconcile(step.Path, step.Now, step.Gone, step.TrueName, ref newFolders);
             }
             before = _ix.Version - before;
         }
@@ -330,6 +334,30 @@ internal sealed class ChangeFeed : IDisposable
         if (newFolders is not null)
             foreach (string folder in newFolders) NewFolder?.Invoke(folder);
         if (before != 0) Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// The system said that nothing has this path. That only counts as "gone" while the root it lies in is there:
+    /// a root that is away says the same of every file on it (see Scanner.ReallyGone). A folder that is deleted
+    /// reports thousands of paths at once, so each root is asked once for a batch. No lock is held when this is called.
+    /// </summary>
+    private bool RootAnswers(string path, ref Dictionary<string, bool>? answering)
+    {
+        string? rootPath;
+        _ix.Lock.EnterReadLock();
+        try
+        {
+            int root = _ix.FindRootOf(path, out _);
+            rootPath = root < 0 ? null : _ix.RootPathOf(root);
+        }
+        finally
+        {
+            _ix.Lock.ExitReadLock();
+        }
+        if (rootPath is null) return false;
+        answering ??= new Dictionary<string, bool>(StringComparer.Ordinal);
+        if (!answering.TryGetValue(rootPath, out bool answers)) answering[rootPath] = answers = Scanner.Answers(rootPath);
+        return answers;
     }
 
     // Where capitals do not count, a rename that only changes them leaves the old path "there": the event's path
@@ -440,13 +468,14 @@ internal sealed class ChangeFeed : IDisposable
         return true;
     }
 
-    private void Reconcile(string path, (long Size, long Mtime, ushort Flags, bool Enter)? now, string? trueName, ref List<string>? newFolders)
+    private void Reconcile(string path, (long Size, long Mtime, ushort Flags, bool Enter)? now, bool gone, string? trueName, ref List<string>? newFolders)
     {
         NameIndex ix = _ix;
         int id = ix.FindPath(path);
         if (now is null)
         {
-            if (id >= 0 && (ix.Flags[id] & F.Root) == 0) ix.Remove(id);
+            // Only what the disk clearly says is gone. When its root is away, everything on it gives an error.
+            if (gone && id >= 0 && (ix.Flags[id] & F.Root) == 0) ix.Remove(id);
             return;
         }
         var info = now.Value;

@@ -425,7 +425,8 @@ internal sealed class ResultList : Border
         {
             Index = index;
             _icon.Kind = row.Kind;
-            Opacity = row.IsGone ? 0.4 : 1;
+            // Also when its drive or its computer is not connected.
+            Opacity = row.IsGone || (row.Flags & EntryFlags.Offline) != 0 ? 0.4 : 1;
             _name.Inlines.Clear();
             int at = 0;
             foreach (var match in row.NameMatches)

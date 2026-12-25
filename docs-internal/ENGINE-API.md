@@ -26,7 +26,9 @@ public sealed class SearchEngine : IDisposable
     SearchResults Search(string text, SearchOptions? options = null, CancellationToken ct = default);
     Task<SearchResults?> SearchLatestAsync(SearchQuery query, SearchOptions? options = null); // cancels the call before it; null when a newer call came
 
-    SearchRow? RefreshEntry(string path); // reads size, time and attributes of one entry from disk now; null when it is gone (and removes it)
+    SearchRow? RefreshEntry(string path); // reads size, time and attributes of one entry from disk now; null when it is gone (and removes it).
+                                          // "Gone" is only what the disk clearly says is not there while its root answers. When the root is away
+                                          // (stick pulled out, network computer off) the entry stays and comes back as the index has it, flagged Offline
     void RecordOpened(string path, string? query = null); // the user opened this result for this typed text: feeds ranking
     IReadOnlyList<SearchRow> RecentlyOpened(int count);  // files opened from the app that are still in the index, latest first
     void ForgetOpened();                  // clears everything that was learned from RecordOpened
@@ -49,6 +51,8 @@ public sealed class SearchEngine : IDisposable
 
     SearchRow? Find(string path);         // the entry with exactly this path, null when not indexed; a folder's Size is the sum of everything below
     long? FolderSize(string path);        // bytes below a folder, from the index, at once; null when the folder is not indexed
+    bool HasFolder(string path);          // was this folder really read into the index? false when it is no entry, and when it is one that the scan
+                                          // did not look into (behind a link or junction, another disk, only in a cloud, left out, not reached yet). No disk access
 
     IReadOnlyList<SearchRow> BiggestFiles(int count, string? folder = null, CancellationToken ct = default);
     IReadOnlyList<FolderSize> FolderSizes(string folder, CancellationToken ct = default);    // what is directly in the folder, biggest first, folders with the sum of everything below

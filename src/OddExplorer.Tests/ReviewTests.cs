@@ -352,4 +352,25 @@ public class ReviewTests
             AppThread.Until(() => window.Active.Chosen is [{ Name: "Invoices overview.csv" }], "The folder forgot what was chosen.");
         }
     });
+
+    [Fact]
+    public void AFolderThatTheListLeavesOutIsSearchedOnTheSpot() => AppThread.Run(() =>
+    {
+        using var files = new MadeUpFiles();
+        files.Settings.LeftOut = [files.PathOf("Music")];
+        var window = new ExplorerWindow(files.Space, [Location.Folder(files.PathOf("Music"))]);
+        window.Show();
+        try
+        {
+            Assert.True(files.Finder!.Knows(files.PathOf("Documents")));
+            Assert.False(files.Finder.Knows(files.PathOf("Music")));
+            window.Active.Go(new Location(PageKind.Search, files.PathOf("Music"), "tide", new Filters { Folder = files.PathOf("Music") }));
+            AppThread.Until(() => window.Active.Items.Items is [{ Name: "Ada Moreau - Slow Tide.mp3" }], "The song is not found.");
+        }
+        finally
+        {
+            window.Close();
+            AppThread.Settle();
+        }
+    });
 }

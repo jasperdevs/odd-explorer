@@ -546,10 +546,37 @@ public sealed partial class SearchEngine : IDisposable
         });
     }
 
+    /// <summary>
+    /// Reads size, time and attributes of one entry from the disk now. Null when the entry is not in the index, or
+    /// when the disk says it is gone: then it leaves the index. When the disk gives no clear answer (its root is
+    /// away: a stick pulled out, a computer on the network that is off), the entry stays as it is and comes back as
+    /// the index has it, and the root is marked as not connected.
+    /// </summary>
     public SearchRow? RefreshEntry(string path)
     {
         if (string.IsNullOrEmpty(path) || _disposed) return null;
         var now = Scanner.Probe(path);
+        // Nothing came back. Gone, or only out of reach? Asked here, before the index is held.
+        bool gone = false, rootAway = false;
+        if (now is null)
+        {
+            string? rootPath;
+            bool wasFolder;
+            _ix.Lock.EnterReadLock();
+            try
+            {
+                int id = _ix.FindPath(path);
+                if (id < 0) return null;
+                rootPath = _ix.RootPathOf(_ix.RootOfEntry(id));
+                wasFolder = _ix.IsFolder(id);
+            }
+            finally
+            {
+                _ix.Lock.ExitReadLock();
+            }
+            gone = Scanner.ReallyGone(path, rootPath, wasFolder);
+            rootAway = !gone && rootPath is not null && !Scanner.Answers(rootPath);
+        }
         bool changed = false;
         SearchRow? row = null;
         _ix.Lock.EnterWriteLock();
@@ -559,15 +586,24 @@ public sealed partial class SearchEngine : IDisposable
             if (id < 0) return null;
             long before = _ix.Version;
             bool root = (_ix.Flags[id] & F.Root) != 0;
+            int rootId = _ix.RootOfEntry(id);
             if (now is null)
             {
-                if (!root) _ix.Remove(id);
+                if (gone && !root) _ix.Remove(id);
+                else
+                {
+                    // Kept as it is, and everything below it too. The next scan of the root says more.
+                    if (rootAway) _ix.SetFlag(rootId, F.Offline, true);
+                    row = RowBuilder.Make(_ix, id);
+                }
             }
             else
             {
                 var info = now.Value;
                 if (_ix.IsFolder(id) == ((info.Flags & F.Folder) != 0))
                     _ix.SetInfo(id, info.Size, _ix.IsFolder(id) ? _ix.Mtime[id] : info.Mtime, info.Flags);
+                // It answered, so its root is there again.
+                _ix.SetFlag(rootId, F.Offline, false);
                 row = RowBuilder.Make(_ix, id);
             }
             changed = _ix.Version != before;
@@ -578,6 +614,30 @@ public sealed partial class SearchEngine : IDisposable
         }
         if (changed) NotifyIndexChanged();
         return row;
+    }
+
+    /// <summary>
+    /// Whether this folder was really read into the index, so that what the index says is in it can be taken for
+    /// all of it. False for a folder that is no entry, and for one that is an entry but that the scan did not look
+    /// into: behind a link or a junction, where another disk begins, only in a cloud, left out by the user, or not
+    /// reached yet. Costs one look into the index, no disk.
+    /// </summary>
+    public bool HasFolder(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || _disposed) return false;
+        string full;
+        try { full = NormalizeFolder(path); }
+        catch (Exception e) when (e is ArgumentException or IOException or NotSupportedException or System.Security.SecurityException) { return false; }
+        _ix.Lock.EnterReadLock();
+        try
+        {
+            int id = _ix.FindPath(full);
+            return id >= 0 && (_ix.Flags[id] & (F.Folder | F.Listed | F.NoEnter | F.Deleted)) == (F.Folder | F.Listed);
+        }
+        finally
+        {
+            _ix.Lock.ExitReadLock();
+        }
     }
 
     // ---- learning from what is opened ----

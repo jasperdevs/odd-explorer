@@ -172,7 +172,7 @@ internal sealed class Scanner
         {
             if (!told.Remove(path, out int folder)) return;
             CurrentFolder = path;
-            if (state == Core.Gone) FolderGone(folder);
+            if (state == Core.Gone) FolderGone(folder, path);
             else if (state == Core.Unreadable) Interlocked.Increment(ref Unreadable);
             else
             {
@@ -446,7 +446,7 @@ internal sealed class Scanner
         else state = ListInCSharp(item.Path, listing, ref folderTime);
         if (state == Core.Gone)
         {
-            FolderGone(item.Folder);
+            FolderGone(item.Folder, item.Path);
             return;
         }
         if (state == Core.Unreadable)
@@ -553,19 +553,67 @@ internal sealed class Scanner
         Interlocked.Add(ref Entries, entries.Length);
     }
 
-    private void FolderGone(int folderId)
+    /// <summary>
+    /// A folder could not be listed because it is not there. A root stays and is marked. Any other folder leaves
+    /// the index, but only when the disk clearly says that it is gone while its root still answers: see ReallyGone.
+    /// </summary>
+    private void FolderGone(int folderId, string path)
     {
+        string? rootPath = null;
+        _ix.Lock.EnterReadLock();
+        try
+        {
+            if (!_ix.IsValid(folderId)) return;
+            if ((_ix.Flags[folderId] & F.Root) == 0) rootPath = _ix.RootPathOf(_ix.RootOfEntry(folderId));
+        }
+        finally
+        {
+            _ix.Lock.ExitReadLock();
+        }
+        bool gone = rootPath is not null && ReallyGone(path, rootPath, wasFolder: true);
         _ix.Lock.EnterWriteLock();
         try
         {
             if (!_ix.IsValid(folderId)) return;
             if ((_ix.Flags[folderId] & F.Root) != 0) _ix.SetFlag(folderId, F.Offline, true);
-            else _ix.Remove(folderId);
+            else if (gone) _ix.Remove(folderId);
+            else Interlocked.Increment(ref Unreadable);
         }
         finally
         {
             _ix.Lock.ExitWriteLock();
         }
+    }
+
+    /// <summary>
+    /// True only when the disk says clearly that nothing with this name is there any more (or, for what was a
+    /// folder, that it is a file now), and the root it lies in is there and answers. A stick that is pulled out, a
+    /// computer on the network that is off or a root that was moved away give an error for everything in them. That
+    /// is no reason to forget their files: entries of a root that is away stay in the index (ENGINE-SPEC), and a
+    /// later catching up would not bring them back, because the times of their folders did not change.
+    /// </summary>
+    internal static bool ReallyGone(string path, string? rootPath, bool wasFolder = false)
+    {
+        if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(rootPath)) return false;
+        try
+        {
+            FileAttributes now = File.GetAttributes(path);
+            if (!wasFolder || (now & FileAttributes.Directory) != 0) return false; // it is there
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        {
+            return false; // no answer is not "no"
+        }
+        return Answers(rootPath);
+    }
+
+    /// <summary>Whether a root is there right now. A stick that is pulled out and a computer that is off are not.</summary>
+    internal static bool Answers(string rootPath)
+    {
+        try { return Directory.Exists(rootPath); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException) { return false; }
     }
 
     // Catching up: one stat says whether the folder's list of names changed since it was last listed. If not,
@@ -641,13 +689,25 @@ internal sealed class Scanner
     public static IEnumerable<string> Names(string folder) =>
         new FileSystemEnumerable<string>(folder, (ref FileSystemEntry entry) => entry.FileName.ToString(), s_options);
 
-    public static (long Size, long Mtime, ushort Flags, bool Enter)? Probe(string path)
+    public static (long Size, long Mtime, ushort Flags, bool Enter)? Probe(string path) => Probe(path, out _);
+
+    /// <summary>
+    /// The same, and whether "nothing" means that the system said so: nothing has this name. False when it gave an
+    /// error instead. Even then the root has to answer before an entry may leave the index, see ReallyGone: a drive
+    /// that is not ready also says "nothing".
+    /// </summary>
+    public static (long Size, long Mtime, ushort Flags, bool Enter)? Probe(string path, out bool notThere)
     {
+        notThere = false;
         try
         {
             var info = new FileInfo(path);
             int attributes = (int)info.Attributes;
-            if (attributes == -1) return null;
+            if (attributes == -1)
+            {
+                notThere = true;
+                return null;
+            }
             bool folder = (attributes & (int)FileAttributes.Directory) != 0;
             ushort flags = folder ? F.Folder : (ushort)0;
             if ((attributes & (int)FileAttributes.Hidden) != 0) flags |= F.Hidden;

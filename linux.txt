@@ -1,13 +1,14 @@
-20261225-162255
-key Ctrl+Shift+N
-type Second one
+20261225-162338
+type Trip
 key Enter
-key Ctrl+A
-key F2
-key Escape
-click 420 440
-click 420 480 Ctrl
-right 420 480
-key Escape
-key F2
 wait 300
+key Ctrl+Z
+click 420 392
+click 420 456 Shift
+key Ctrl+C
+double 420 264
+key Ctrl+V
+key Ctrl+Z
+key Ctrl+Y
+key Backspace
+shell ls Job Job/Beta; cat Job/note*.txt

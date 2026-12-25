@@ -1,3 +1,25 @@
-20261225-142634
-wait 1000
-shell ls -la Target
+20261225-142738
+key Alt+Up
+double 520 392
+wait 500
+right 520 296
+wait 500
+key Escape
+right 700 700
+wait 500
+key Escape
+right 460 118
+wait 500
+key Escape
+right 230 254
+wait 500
+key Escape
+right 700 196
+wait 500
+key Escape
+right 520 232
+wait 400
+key Escape
+click 1276 160
+wait 400
+key Escape

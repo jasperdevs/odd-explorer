@@ -1,30 +1,13 @@
-20261225-180727
-click 700 230
-key Ctrl+Shift+N
-type My Fast Folder
-key Enter
-wait 1500
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
+20261225-181825
+key Super+Shift+F
 wait 800
+type zzqqxx
+wait 1500
+key Escape
+wait 300
 click 1278 160
 wait 500
 key Escape
-key Ctrl+Shift+F
 wait 300
+key Ctrl+comma
+wait 1500

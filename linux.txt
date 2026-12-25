@@ -1,9 +1,28 @@
-20261225-170003
-click 900 713
-click 900 713
+20261225-170203
+key Ctrl+L
+type /home/runner/Files/Big/src
+key Enter
+wait 800
+key Ctrl+A
+key Ctrl+C
+key Ctrl+L
+type /home/runner/Files/Big/dst
+key Enter
+wait 600
+key Ctrl+V
+wait 700
+shell pkill -9 -x OddExplorer; ls -lA Big/dst | head -5
+wait 1000
+start
+wait 2500
+shell ls -lA Big/dst | head -4
+click 967 734
 wait 1500
-click 1241 160
-wait 900
-click 1241 160
-shell ps -eo pid,comm,args | grep -i odd | grep -v "grep\|bash" | cut -c1-200; mkdir -p Big/src Big/dst; head -c 6G /dev/urandom > Big/src/movie.bin; for i in $(seq 200); do echo small $i > Big/src/s$i.txt; done; sha1sum Big/src/movie.bin | cut -c1-12
+key Alt+F4
+wait 3000
+shell pgrep -x OddExplorer | wc -l; ls -lA Big/dst | head -4; ls -A Big/dst | wc -l
+wait 8000
+start
+wait 2000
+shell ls -lA Big/dst | head -4; ls -A Big/dst | wc -l; for i in $(seq 200); do echo small $i | cmp - Big/dst/s$i.txt; done; cmp Big/src/movie.bin Big/dst/movie.bin && echo SAME
 wait 1

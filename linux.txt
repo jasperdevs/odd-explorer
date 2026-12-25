@@ -1,19 +1,21 @@
-20261225-123426
-key Alt+Up
-key Ctrl+Shift+N
-type Undo
-key Enter
+20261225-123458
+shell mkdir -p Try/Other; for i in $(seq 60); do echo "Line $i of my shopping list with some words after it"; done > "Try/Shopping list.txt"; echo old > Try/Letter.txt; echo newer > Try/Other/Letter.txt; cp "Photos/Photo 0001.jpg" "Photos/Photo 0002.jpg" "Photos/Photo 0003.jpg" Try/; echo x > Try/.secret
 key Esc
-wait 2500
-key Delete
-click 210 257
+key Ctrl+L
+type /home/runner/Files/Try
+key Enter
 wait 600
-key Down
-key Ctrl+Z
-wait 200
-wait 1500
-key Alt+Left
-click 427 456
+click 427 392
 key Space
-wait 400
-wait 100
+wait 500
+key Up
+wait 500
+key Up
+key Up
+wait 600
+key Esc
+move 427 300
+wait 1000
+key Alt+Up
+wait 600
+key Ctrl+H

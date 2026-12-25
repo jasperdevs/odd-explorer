@@ -1,17 +1,2 @@
-20261225-150846
-shell ls Target; gsettings set org.gnome.desktop.interface color-scheme prefer-light
-wait 1500
-key Tab
-wait 200
-key Tab
-wait 200
-key Tab
-wait 200
-key Down
-wait 200
-key Enter
-wait 700
-key Ctrl+W
-wait 400
-shell gsettings set org.gnome.desktop.interface color-scheme prefer-dark
-wait 1200
+20261225-150945
+shell echo $DBUS_SESSION_BUS_ADDRESS; gsettings get org.gnome.desktop.interface color-scheme; tr '\0' '\n' < /proc/5618/environ | grep -E 'DBUS|XDG|GTK'; pgrep -a portal.py; ps -eo args | grep portal | cut -c1-120

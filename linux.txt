@@ -1,17 +1,24 @@
-20261225-144037
-wheel 720 600 -10
-wait 400
+20261225-144138
 click 398 303
-wait 500
-wheel 720 600 -10
 wait 400
-click 398 343
-wait 500
-wheel 720 600 -10
+click 1060 258
+click 1060 310
+click 1060 361
+click 1060 414
+click 1060 483
+click 1060 535
+wait 600
+click 398 215
+type delet
+wait 600
+key Ctrl+A
+type zzz
 wait 400
-click 398 383
-wait 500
-wheel 720 600 -10
+key Escape
 wait 300
-click 398 440
+key Escape
 wait 500
+key Ctrl+L
+type /home/runner/Files/Job
+key Enter
+wait 800

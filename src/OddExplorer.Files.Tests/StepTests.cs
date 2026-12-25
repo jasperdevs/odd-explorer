@@ -39,6 +39,8 @@ public abstract class StepTests
             b => b.Jobs.Restore([.. new[] { "a", "c", "d" }.Select(n => new TrashedItem(b.Temp["_trash/files/" + n], b.Temp["x/" + n], default, default))]), []),
         new("two of one name", b => { b.Drive("to"); b.Temp.File("x/a", "A"); b.Temp.File("y/a", "B"); b.Temp.File("to/a", "old a"); },
             b => b.Jobs.Move([b.Temp["x/a"], b.Temp["y/a"]], b.Temp["to"], new JobOptions(Choice.KeepBoth)), [], Choice.KeepBoth),
+        new("arrive", b => { b.Temp.File("to/.h/a", "A"); b.Temp.File("to/.h/d/b", "B"); b.Temp.File("to/.h/d/e/c", "C"); b.Temp.File("to/.h/n/g", "G"); b.Temp.File("to/a", "old a"); b.Temp.File("to/d/b", "old b"); },
+            b => b.Jobs.Arrive([b.Temp["to/.h/a"], b.Temp["to/.h/d"], b.Temp["to/.h/n"]], b.Temp["to"], new JobOptions(Choice.Replace)), []),
         new("new file", b => b.Temp.File("x/a", "A"), b => b.Jobs.NewFile(b.Temp["x"], "a", "N"u8.ToArray()), ["N"]),
     ];
 
@@ -93,7 +95,9 @@ public abstract class StepTests
     }
 
     private protected static string Show(SortedDictionary<string, string> tree) => string.Join(" | ", tree.Select(f => f.Key + "=" + f.Value));
-    private protected static bool Same(SortedDictionary<string, string> a, SortedDictionary<string, string> b) => a.SequenceEqual(b);
+    /// <summary>Without what is still in the hidden folder of "arrive": nobody promises to put it back there.</summary>
+    private protected static bool Same(SortedDictionary<string, string> a, SortedDictionary<string, string> b) => a.Where(IsSeen).SequenceEqual(b.Where(IsSeen));
+    private static bool IsSeen(KeyValuePair<string, string> file) => !file.Key.Contains("/.h/");
 }
 
 public class FailingStepTests : StepTests

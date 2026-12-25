@@ -68,10 +68,26 @@ internal static unsafe partial class MacCalls
     [LibraryImport(C, SetLastError = true)] public static partial int getattrlist(byte* path, void* list, void* data, nuint size, uint options);
     [LibraryImport(C, SetLastError = true)] public static partial nint flistxattr(int file, byte* list, nuint size, int options);
     [LibraryImport(C, SetLastError = true)] public static partial nint pathconf(byte* path, int name);
+    [LibraryImport(C, SetLastError = true)] public static partial nint getxattr(byte* path, byte* name, void* value, nuint size, uint position, int options);
+    [LibraryImport(C, SetLastError = true)] public static partial int setxattr(byte* path, byte* name, void* value, nuint size, uint position, int options);
 }
 
 internal sealed unsafe class MacDisk : UnixDisk
 {
+    public override byte[]? Origin(string path)
+    {
+        byte* value = stackalloc byte[1024];
+        fixed (byte* p = Libc.Bytes(path), name = "com.apple.quarantine\0"u8)
+        {
+            nint size = MacCalls.getxattr(p, name, value, 1024, 0, 0);
+            return size > 0 ? new Span<byte>(value, (int)size).ToArray() : null;
+        }
+    }
+    public override void MarkOrigin(string path, byte[] note)
+    {
+        fixed (byte* p = Libc.Bytes(path), name = "com.apple.quarantine\0"u8, value = note) MacCalls.setxattr(p, name, value, (nuint)note.Length, 0, 0);
+    }
+
     private const int CloseOnExec = 0x1000000, NoFollow = 0x100;
     protected override int Creating => 0x200 | 0x800 | 2 | CloseOnExec | NoFollow;
     internal override int Reading => CloseOnExec | NoFollow | 4;

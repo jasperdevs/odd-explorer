@@ -256,6 +256,8 @@ internal sealed class FaultDisk : Disk
     public override string Extras(string path) => _real.Extras(path);
     public override string? LinkText(string path) => _real.LinkText(path);
     public override string? WhoLocks(string path) => _real.WhoLocks(path);
+    public override byte[]? Origin(string path) => _real.Origin(path);
+    public override void MarkOrigin(string path, byte[] note) => _real.MarkOrigin(path, note);
 
     public override DriveFacts Facts(string folder)
     {

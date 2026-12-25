@@ -17,6 +17,10 @@ on:
         description: Also measure Everything (downloads it from voidtools.com)
         type: boolean
         default: true
+      only_copying:
+        description: Only the copying of files, beside the system's own
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,6 +28,7 @@ permissions:
 jobs:
   windows:
     name: Windows
+    if: ${{ !inputs.only_copying }}
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -87,6 +92,7 @@ jobs:
   # The same measurements of our own engine on the other two systems. Everything is a Windows program.
   others:
     name: ${{ matrix.name }}
+    if: ${{ !inputs.only_copying }}
     strategy:
       fail-fast: false
       matrix:
@@ -138,5 +144,76 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: speed-${{ matrix.name }}
+          path: speed
+          if-no-files-found: warn
+
+  # Searching in C# beside searching in Rust on the same made-up names, in turns (SpeedSearch.cs). A job of its own,
+  # so that its numbers are there after a few minutes: the app only searches in Rust if a key press, the middle one
+  # and the 95th of 100, is not slower there than in C# on these quiet machines.
+  searching:
+    name: Searching, ${{ matrix.os }}
+    if: ${{ !inputs.only_copying }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-15-intel, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - name: Get Rust
+        shell: bash
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
+      - name: Build
+        run: dotnet build src/OddExplorer.Bench -c Release
+      - name: Search, C# beside Rust (100,000 and a million names)
+        shell: bash
+        run: |
+          mkdir -p speed
+          bench="dotnet src/OddExplorer.Bench/bin/Release/net9.0/OddExplorer.Bench.dll"
+          for count in 100000 1000000; do
+            $bench speed search $count ${{ inputs.rounds }} --out speed/search-$count.json | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: speed-search-${{ matrix.os }}
+          path: speed
+          if-no-files-found: warn
+
+  # The same files copied by us and by the system: Explorer and robocopy, cp and ditto (CopySpeedTests).
+  copying:
+    name: Copying, ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      ODDEXPLORER_SPEED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - name: Build
+        run: dotnet build src/OddExplorer.Files.Tests -c Release
+      - name: Copy
+        shell: bash
+        run: |
+          mkdir -p speed
+          export ODDEXPLORER_SPEED_OUT="$PWD/speed/copying.md"
+          dotnet src/OddExplorer.Files.Tests/bin/Release/net9.0/OddExplorer.Files.Tests.dll -class OddExplorer.Files.Tests.CopySpeedTests
+          cat speed/copying.md
+          cat speed/copying.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: copying-${{ matrix.os }}
           path: speed
           if-no-files-found: warn

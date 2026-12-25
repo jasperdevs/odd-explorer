@@ -126,10 +126,12 @@ public sealed class FolderWatcher : IDisposable
 
             var removed = new List<string>(); var changed = new List<Entry>(); var moved = new List<(string, Entry)>();
             var now = new Dictionary<string, Entry?>();
+            // Opening thousands takes long, and those that come in thousands are closed already. The ones that go on growing are found below.
+            bool many = touched.Count > MostGrowing;
             Entry? Now(string name)
             {
                 if (now.TryGetValue(name, out var entry)) return entry;
-                entry = See(name);
+                entry = See(name, !many);
                 // With capitals ignored, "a.txt" would be found under its new name "A.txt".
                 if (entry is { } found)
                 {
@@ -164,14 +166,15 @@ public sealed class FolderWatcher : IDisposable
         }
     }
 
-    private Entry? See(string name)
+    /// <param name="opens">Asks the file itself too.</param>
+    private Entry? See(string name, bool opens = true)
     {
         string path = Paths.Join(_path, name);
         try
         {
             if (Disk.Real.Get(path) is not { } entry) return null;
             // While a program has a file open, the folder of NTFS still says the old size. Only the file itself knows.
-            if (OperatingSystem.IsWindows() && !entry.IsFolder && (entry.Flags & (EntryFlags.Link | EntryFlags.OnlineOnly)) == 0 && Disk.Real.Look(path) is { } info)
+            if (opens && OperatingSystem.IsWindows() && !entry.IsFolder && (entry.Flags & (EntryFlags.Link | EntryFlags.OnlineOnly)) == 0 && Disk.Real.Look(path) is { } info)
                 entry = entry with { Size = info.Entry.Size, ModifiedTicksUtc = info.Entry.ModifiedTicksUtc };
             return entry;
         }

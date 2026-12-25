@@ -137,31 +137,69 @@ internal static partial class Program
             }, 0.5);
         }
 
-        // Rows further down a list that is already there. C# keeps every result of a search and only makes the rows.
-        // Rust keeps nothing between two questions: the app keeps the numbers of the best 1000 and asks for their
-        // rows, and for rows beyond them the search runs again.
-        foreach (int first in new[] { 500, 20_000 })
+        // Rows further down a list that is already there. C# keeps a number for every result of a search and only
+        // makes the rows. Rust keeps nothing between two questions: the app keeps the numbers of the best 1000 and
+        // asks for their rows. The first time somebody goes beyond those, the search runs once more and gives the
+        // whole order, 4 bytes for each result, which the app then keeps for that list.
+        var lists = new List<(string Text, ParsedQuery Parsed, byte[][] Needles, CoreIndex.Found Found)>();
+        foreach (string text in broad)
         {
-            var cached = new List<(SearchResults Old, CoreIndex.Found Found, byte[][] Needles, string Text)>();
-            foreach (string text in broad) cached.Add((Old(text, fifty), New(text, fifty), CoreIndex.Needles(QueryParser.Parse(text)), text));
-            var far = new SearchOptions { First = first, Count = 50 };
-            Both($"50 rows from row {first:N0} of a list that is there", inRust =>
+            ParsedQuery parsed = QueryParser.Parse(text);
+            lists.Add((text, parsed, CoreIndex.Needles(parsed), rust.Search(parsed, fifty, threads, now)));
+        }
+        Both("50 rows from row 500 of a list that is there", inRust =>
+        {
+            var list = new List<double>();
+            foreach ((string text, _, byte[][] needles, CoreIndex.Found found) in lists)
             {
-                var list = new List<double>();
+                SearchResults old = Old(text, fifty);
                 for (int pass = 0; pass < 3; pass++)
                 {
-                    foreach ((SearchResults old, CoreIndex.Found found, byte[][] needles, string text) in cached)
+                    long start = Stopwatch.GetTimestamp();
+                    if (inRust) GC.KeepAlive(rust.Show(found.Epoch, found.Best.AsSpan(Math.Min(500, found.Best.Length), Math.Min(50, Math.Max(0, found.Best.Length - 500))), needles));
+                    else GC.KeepAlive(old.GetRows(500, 50));
+                    list.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                }
+            }
+            return list;
+        }, 0.5);
+        const int Far = 20_000;
+        var far = new SearchOptions { First = Far, Count = 50 };
+        Both($"the first 50 rows beyond the best 1,000, from row {Far:N0}: Rust makes the whole order once", inRust =>
+        {
+            var list = new List<double>();
+            foreach ((string text, ParsedQuery parsed, _, _) in lists)
+            {
+                SearchResults old = Old(text, fifty);
+                long start = Stopwatch.GetTimestamp();
+                if (inRust) GC.KeepAlive(rust.Search(parsed, far, threads, now, keep: int.MaxValue).Rows);
+                else GC.KeepAlive(old.GetRows(Far, 50));
+                list.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            }
+            return list;
+        }, 0.5, 1);
+        var whole = lists.ConvertAll(one => (Old: Old(one.Text, fifty), one.Needles, All: rust.Search(one.Parsed, far, threads, now, keep: int.MaxValue)));
+        foreach ((SearchResults old, _, CoreIndex.Found ordered) in whole)
+            if (ordered.Best.Length != ordered.Total || old.Total != ordered.Total) throw new InvalidOperationException("The whole order is not whole.");
+        Both($"50 rows from anywhere after that (rows {Far:N0}, {2 * Far:N0}, the last)", inRust =>
+        {
+            var list = new List<double>();
+            for (int pass = 0; pass < 3; pass++)
+            {
+                foreach ((SearchResults old, byte[][] needles, CoreIndex.Found ordered) in whole)
+                {
+                    foreach (int wanted in new[] { Far, 2 * Far, ordered.Total - 50 })
                     {
+                        int first = Math.Clamp(wanted, 0, Math.Max(0, ordered.Total - 50)), count = Math.Min(50, ordered.Total - first);
                         long start = Stopwatch.GetTimestamp();
-                        if (!inRust) GC.KeepAlive(old.GetRows(first, 50));
-                        else if (first + 50 <= found.Best.Length) GC.KeepAlive(rust.Show(found.Epoch, found.Best.AsSpan(first, 50), needles));
-                        else GC.KeepAlive(New(text, far).Rows);
+                        if (inRust) GC.KeepAlive(rust.Show(ordered.Epoch, ordered.Best.AsSpan(first, count), needles));
+                        else GC.KeepAlive(old.GetRows(first, count));
                         list.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
                     }
                 }
-                return list;
-            }, 0.5);
-        }
+            }
+            return list;
+        }, 0.5);
         OthersRow();
     }
 }

@@ -53,6 +53,8 @@ enum DriveKind { Fixed, Removable, Network, Optical, Image }
 class FileJobs(FileJobsOptions options) : IAsyncDisposable       // DisposeAsync stops all jobs and waits until all files are clean; the next start offers the rest in Interrupted
     IReadOnlyList<Job> All;  void ForgetFinished();  event Action? Changed   // at most 10 times a second, any thread; also for NextUndo and Interrupted, and for what another app or command did
     Job Copy(IReadOnlyList<string> sources, string toFolder, JobOptions? options = null)
+    Job Arrive(IReadOnlyList<string> staged, string toFolder, JobOptions? options = null)   // files that a drop has written into a hidden folder at the target:
+                                                                                             // they only get their names; questions, Continue and Undo are those of Copy
     Job Move(IReadOnlyList<string> sources, string toFolder, JobOptions? options = null)
     Job Duplicate(IReadOnlyList<string> sources)
     Job Delete(IReadOnlyList<string> paths, bool forever = false)   // forever asks first: QuestionKind.DeleteForever

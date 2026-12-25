@@ -81,6 +81,10 @@ public enum ProblemKind
     NotInTrash,
     /// <summary>"Put back": the trash does not say where it was.</summary>
     PlaceUnknown,
+    /// <summary>An archive, or something in it, that is not what it should be: cut off, or packed in a way that we cannot read.</summary>
+    Damaged,
+    /// <summary>It is in an archive with a password.</summary>
+    NeedsPassword,
 }
 
 /// <summary>What did not work with one file, and why. Job.Retry tries exactly these again.</summary>

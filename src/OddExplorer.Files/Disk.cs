@@ -89,6 +89,11 @@ internal abstract class Disk
     /// <summary>Lets the system make a copy that shares the blocks. null: this drive cannot, copy it.</summary>
     public virtual Part? Clone(Source source, string path, CancellationToken ct) => null;
 
+    /// <summary>The note that the system gave a file because it came from the internet. null: it has none.</summary>
+    public virtual byte[]? Origin(string path) => null;
+    /// <summary>What comes out of a file from the internet comes from there too, and the system should ask before it is run.</summary>
+    public virtual void MarkOrigin(string path, byte[] note) { }
+
     public Info Need(string path) => Look(path) ?? throw new DiskException(ProblemKind.Gone, 0, path);
 }
 

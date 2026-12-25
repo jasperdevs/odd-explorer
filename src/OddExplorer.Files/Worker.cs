@@ -36,6 +36,8 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             case JobKind.New: MakeNew(job.Work[0]); break;
             case JobKind.Link: MakeLinks(); break;
             case JobKind.Restore: PutBack(); break;
+            case JobKind.Compress: Compress(); break;
+            case JobKind.Extract: Extract(); break;
             case JobKind.Undo or JobKind.Redo: TakeBack(job.Step!); break;
         }
     }
@@ -78,6 +80,8 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
     /// <summary>Notes what went wrong and goes on with the rest, unless the drive is gone.</summary>
     private void Fail(IOException error, string path, Item? again)
     {
+        // Nobody knows the hidden folder, and it is gone in a moment.
+        if (_staged is { } staged && path.StartsWith(staged.At + Paths.Separator, StringComparison.Ordinal)) (path, again) = (staged.Archive + path[staged.At.Length..], null);
         var problem = Explain(error, path) with { Again = again };
         job.Add(problem);
         if (problem.Kind == ProblemKind.DriveGone) throw new StoppedException();
@@ -642,14 +646,16 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             if (Undone.Contains(i)) continue;
             var done = step.Actions[i];
             if (lost.Contains(i)) { Lost.Add(i); Undone.Add(i); journal.Undid(i); continue; }   // said above, once
-            job.CurrentPath = done.Path;
+            // Of one that was put back, Path is the place in the trash, which tells nobody anything.
+            string place = done.What == Did.Restored ? done.Other! : done.Path;
+            job.CurrentPath = place;
             int problems = job.Problems.Count;
             try
             {
                 switch (done.What)
                 {
                     case Did.Made: TrashMade(done); break;
-                    case Did.Restored: TrashMade(done with { Path = done.Other! }); break;
+                    case Did.Restored: TrashMade(done with { Path = place }); break;
                     case Did.Trashed: if (Restore(done)) break; _refused = true; continue;
                     case Did.Moved: if (MoveBack(done)) break; _refused = true; continue;
                     case Did.Emptied: if (_disk.MakeFolder(done.Path)) Record(new Done(Did.Refilled, done.Path)); break;
@@ -667,7 +673,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
                         continue;
                 }
             }
-            catch (IOException e) { Fail(e, done.Path, null); }
+            catch (IOException e) { Fail(e, place, null); }
             if (job.Problems.Count > problems) continue;
             Undone.Add(i);
             journal.Undid(i);

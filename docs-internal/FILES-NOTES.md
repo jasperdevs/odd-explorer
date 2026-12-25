@@ -39,6 +39,18 @@ meanwhile is copied once more, then reported.
 **Replacing.** The old file goes to the trash when the new one is complete. On a drive without a trash it gets a hidden name
 (`.oddexplorer-kept`) until the new one has its place, and only then goes. When the trash exists but fails, a question comes (`CannotTrash`).
 
+**Arrive.** What Outlook or a browser hands over is already written, into a hidden folder in the target. It is moved from there instead of
+being copied again, and counts as new: Undo puts it into the trash. On another drive it is copied like anything else. The journal has a
+line `Q` for it, so that a continued job knows it too.
+
+## The trash
+
+Things go to the trash together (`ITrash.PutAll`): the shell of Windows needs 15 to 90 ms to begin and end one job of its own, but only
+2 to 3 ms for each file in it, and that only when the file is given as a name in a folder it already knows (a whole path takes 5 ms
+and more to understand). Each file is written down before it is its turn and after it went, so a stop in the middle leaves an exact
+diary. What does not go together is tried again alone, and then asked about or told as always.
+Measured with own files and without the bin: 200 files one by one 15 to 18 s; 2,000 together 4.4 to 5.3 s.
+
 ## After a cut
 
 The journal has a line before and after each thing. The next start puts half circles of names back, finds what went to or out of the

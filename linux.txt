@@ -1,11 +1,14 @@
-20261225-094938
-click 904 717
-click 904 717
-wait 1500
-key Ctrl+L
-type /home/runner/Files/Mixed
-key Enter
-wheel 800 500 -5
-wheel 800 500 5
-right 700 450
+20261225-095029
+shell touch 'Mixed/AAA from outside.txt' && ls Mixed | wc -l
+click 440 240
+click 440 336 Ctrl
+drag 440 304 440 432
+key Ctrl+Z
+press 440 304
+move 600 500
 key Esc
+release 600 500
+jump 3
+click 7
+double 440 336
+end

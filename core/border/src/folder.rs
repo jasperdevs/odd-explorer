@@ -8,20 +8,41 @@
 //! It is here because it needs a call to the system that the standard library doesn't offer, and `unsafe` lives
 //! only in this crate.
 
+use crate::quiet::Event;
 use std::ffi::c_void;
 use std::fs::File;
 use std::io;
 use std::os::windows::io::AsRawHandle;
+use std::ptr::{null, null_mut};
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetFileInformationByHandleEx(file: *mut c_void, class: i32, to: *mut c_void, size: u32) -> i32;
 }
 
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn NtQueryDirectoryFile(
+        file: *mut c_void,
+        event: *mut c_void,
+        call: *mut c_void,
+        with: *mut c_void,
+        status: *mut [isize; 2],
+        to: *mut c_void,
+        size: u32,
+        class: i32,
+        one: u8,
+        like: *const c_void,
+        from_the_start: u8,
+    ) -> i32;
+    fn RtlNtStatusToDosError(status: i32) -> u32;
+}
+
 // Which information to give, as Windows numbers it.
 const BASIC: i32 = 0;
-const ENTRIES: i32 = 14;
-const ENTRIES_FROM_THE_START: i32 = 15;
+const ENTRIES: i32 = 2;
+/// "Later": the event tells when.
+const PENDING: i32 = 0x103;
 
 const FILE_NOT_FOUND: i32 = 2;
 const NO_MORE_FILES: i32 = 18;
@@ -41,13 +62,14 @@ pub struct Entry<'a> {
     pub written: i64,
 }
 
-/// The memory that the system fills with entries, 64 KB. Keep one for each thread and use it again.
-pub struct Block(Vec<u64>);
+/// The memory that the system fills with entries, 64 KB, and the event for a folder that answers later. Keep one for
+/// each thread and use it again.
+pub struct Block(Vec<u64>, Option<Event>);
 
 impl Default for Block {
     fn default() -> Self {
         // Whole numbers of 8 bytes, because the system wants the memory to start at such a border.
-        Self(vec![0; 8 * 1024])
+        Self(vec![0; 8 * 1024], None)
     }
 }
 
@@ -56,26 +78,52 @@ impl Block {
         Self::default()
     }
 
-    /// Calls `each` for everything in the folder, in the system's order, without "." and "..".
+    /// Calls `each` for everything in the folder, in the system's order, without "." and "..". The folder may be
+    /// opened with FILE_FLAG_OVERLAPPED (`quiet::Courtesy` needs that).
     pub fn list(&mut self, folder: &File, mut each: impl FnMut(Entry<'_>)) -> io::Result<()> {
-        let mut class = ENTRIES_FROM_THE_START;
+        if self.1.is_none() {
+            self.1 = Some(Event::new()?);
+        }
+        let event = self.1.as_ref().expect("it was just made");
+        let mut from_the_start = true;
         loop {
             let size = u32::try_from(self.0.len() * 8).expect("64 KB");
-            // SAFETY: the memory is ours, that long, and stays where it is during the call. The handle is open as
-            // long as `folder` is borrowed.
-            let ok = unsafe {
-                GetFileInformationByHandleEx(folder.as_raw_handle(), class, self.0.as_mut_ptr().cast(), size)
+            let mut status = [0; 2];
+            // SAFETY: the memory is ours, that long, and stays where it is until the system is through with it: when
+            // it answers later we wait for that, however long it takes. The handle is open as long as `folder` is
+            // borrowed.
+            let code = unsafe {
+                let code = NtQueryDirectoryFile(
+                    folder.as_raw_handle(),
+                    event.raw(),
+                    null_mut(),
+                    null_mut(),
+                    &mut status,
+                    self.0.as_mut_ptr().cast(),
+                    size,
+                    ENTRIES,
+                    0,
+                    null(),
+                    from_the_start.into(),
+                );
+                if code == PENDING {
+                    assert!(event.wait(None), "the system answers");
+                    (&raw const status[0]).read_volatile() as i32
+                } else {
+                    code
+                }
             };
-            if ok == 0 {
-                let error = io::Error::last_os_error();
+            if code != 0 {
+                // SAFETY: only looks a number up in a table.
+                let error = io::Error::from_raw_os_error(unsafe { RtlNtStatusToDosError(code) }.cast_signed());
                 return match error.raw_os_error() {
                     Some(NO_MORE_FILES) => Ok(()),
                     // An empty drive has not even "." in it.
-                    Some(FILE_NOT_FOUND) if class == ENTRIES_FROM_THE_START => Ok(()),
+                    Some(FILE_NOT_FOUND) if from_the_start => Ok(()),
                     _ => Err(error),
                 };
             }
-            class = ENTRIES;
+            from_the_start = false;
             // SAFETY: the same memory seen as bytes. Every byte of it was written, by `vec!` or by the system, and
             // a byte can have any value.
             let bytes: &[u8] = unsafe { std::slice::from_raw_parts(self.0.as_ptr().cast(), self.0.len() * 8) };

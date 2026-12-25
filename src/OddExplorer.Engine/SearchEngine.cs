@@ -179,7 +179,6 @@ public sealed partial class SearchEngine : IDisposable
             var feed = new ChangeFeed(_ix, _caseSensitive, CurrentExcludes, _options.WatcherBufferBytes, _options.BatchMilliseconds)
             {
                 Missed = root => QueueScan(root, false, false),
-                NewFolder = QueueSubtree,
                 CatchUpWith = QueueCatchUp,
                 LookAgainIn = QueueFolder,
                 Changed = NotifyIndexChanged,
@@ -341,20 +340,10 @@ public sealed partial class SearchEngine : IDisposable
         }
     }
 
-    private void QueueSubtree(string folder)
-    {
-        _jobs?.Add(ct =>
-        {
-            if (_ix.Find(folder) is not { } found || (found.Flags & (F.Folder | F.NoEnter | F.Listed)) != F.Folder) return;
-            Scan([(found.Id, folder, true)], ScanMode.Full, 1, false, null, ct);
-            NotifyIndexChanged();
-        }, false);
-    }
-
     /// <summary>
-    /// Catches up with folders and all that is below them. For one with a new name or place: a file that was made in
-    /// it shortly before was reported with the old path, where nothing is any more, and a scan that was on its way
-    /// there found nothing either. And for one that was read before the system watched it.
+    /// Reads new folders, and catches up with known ones and all that is below them. For one with a new name or place:
+    /// a file that was made in it shortly before was reported with the old path, where nothing is any more, and a scan
+    /// that was on its way there found nothing either. And for one that was read before the system watched it.
     /// </summary>
     private void QueueCatchUp(IReadOnlyCollection<string> folders)
     {

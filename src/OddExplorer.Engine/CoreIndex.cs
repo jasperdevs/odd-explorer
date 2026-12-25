@@ -233,8 +233,9 @@ internal sealed class CoreIndex : IDisposable
         ask.Yes(now.HasValue).Number(now?.Size ?? 0).Number(now?.Mtime ?? 0).Count(now?.Flags ?? 0).Yes(now?.Enter ?? false);
 
     /// <summary>
-    /// One look at the disk for a path that .NET cannot ask with, see DiskNow.CanAsk. Null when nothing came back;
-    /// `notThere` then says whether the disk said clearly that nothing has this name.
+    /// One look at the disk: for a path that .NET cannot ask with (DiskNow.CanAsk), and on Windows for every path, as
+    /// nothing is opened for it. Null when nothing came back; `notThere` then says whether the disk said clearly that
+    /// nothing has this name.
     /// </summary>
     public static Seen? LookAt(string path, out bool notThere)
     {
@@ -245,6 +246,19 @@ internal sealed class CoreIndex : IDisposable
             return (there ? seen : (Seen?)null, answer.Yes());
         });
         return now;
+    }
+
+    /// <summary>The names in a folder as the disk spells them, or only those that are like this one but for capitals. Null when it cannot be read.</summary>
+    public static string[]? Names(string folder, string? like)
+    {
+        Question ask = Named(new Question(), folder);
+        MaybePath(ask, like);
+        return Border.Run("disk_names", ask, static (ref Answer answer) =>
+        {
+            bool read = answer.Yes();
+            string[] names = answer.List(static (ref Answer one) => Units(ref one));
+            return read ? names : null;
+        });
     }
 
     public readonly record struct Root(int Id, string Path, ushort Flags);

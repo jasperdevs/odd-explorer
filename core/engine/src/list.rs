@@ -108,15 +108,11 @@ impl Lister {
 }
 
 /// What the disk says about one path right now: its flags, size and time, as a listing gives them. An error says
-/// whether nothing has this name (true) or there was no clear answer (false). Only asked on Mac and Linux, about
-/// names that .NET cannot ask with; on Windows it can ask with every name.
-#[cfg(not(windows))]
+/// whether nothing has this name (true) or there was no clear answer (false). On Mac and Linux only asked about names
+/// that .NET cannot ask with. On Windows about every path, because nothing is opened for it (`odd_border::quiet`);
+/// not every drive can answer that, and then it is "no clear answer".
 pub fn look(path: &[u16]) -> Result<(u16, i64, i64), bool> {
-    system::look(path).map_err(|error| system::not_found(&error))
-}
-#[cfg(windows)]
-pub fn look(_: &[u16]) -> Result<(u16, i64, i64), bool> {
-    Err(false)
+    system::look(path)
 }
 
 /// True only when the disk says clearly that this folder is gone (nothing has its name any more, or a file
@@ -124,10 +120,14 @@ pub fn look(_: &[u16]) -> Result<(u16, i64, i64), bool> {
 /// that is off or a root that was moved away give an error for everything in them. That is no reason to forget
 /// their files: a later catching up would not bring them back, because the times of their folders did not change.
 pub fn really_gone(folder: &[u16], root: &[u16]) -> bool {
-    let gone = match std::fs::symlink_metadata(system::as_written(folder)) {
-        // A link where the folder was is left to the listing of the folder above, which sees what it is now.
-        Ok(now) => !(now.is_dir() || now.file_type().is_symlink()),
-        Err(error) => system::not_found(&error),
+    // A link where the folder was is left to the listing of the folder above, which sees what it is now.
+    let gone = match look(folder) {
+        Ok((flags, ..)) => flags & (FOLDER | LINK) == 0,
+        Err(true) => true,
+        Err(false) => match std::fs::symlink_metadata(system::as_written(folder)) {
+            Ok(now) => !(now.is_dir() || now.file_type().is_symlink()),
+            Err(error) => system::not_found(&error),
+        },
     };
     gone && system::is_folder(root)
 }
@@ -153,7 +153,7 @@ const TICKS_1601: i64 = 504_911_232_000_000_000;
 #[cfg(windows)]
 mod system {
     use super::*;
-    use odd_border::folder;
+    use odd_border::{folder, quiet};
     use std::ffi::OsString;
     use std::fs::OpenOptions;
     use std::os::windows::ffi::OsStringExt;
@@ -200,7 +200,25 @@ mod system {
         matches!(error.raw_os_error(), Some(2 | 3))
     }
 
+    pub fn look(path: &[u16]) -> Result<(u16, i64, i64), bool> {
+        match quiet::look(path) {
+            quiet::Look::There(known) => {
+                let flags = what_it_is(known.attributes);
+                let size = if flags & FOLDER != 0 { 0 } else { known.size };
+                Ok((flags, size, ticks(known.written)))
+            }
+            quiet::Look::NotThere => Err(true),
+            quiet::Look::Unsure => Err(false),
+        }
+    }
+
     pub fn time(path: &[u16]) -> i64 {
+        // Mostly without opening it: that takes an eighth of the time and stands in nobody's way.
+        match quiet::look(path) {
+            quiet::Look::There(known) => return ticks(known.written),
+            quiet::Look::NotThere => return 0,
+            quiet::Look::Unsure => {}
+        }
         // 0x80: only to ask about it. The flag is what opens a folder.
         let folder =
             OpenOptions::new().access_mode(0x80).share_mode(7).custom_flags(0x0200_0000).open(as_written(path));
@@ -208,44 +226,54 @@ mod system {
     }
 
     pub fn read(lister: &mut Lister, path: &[u16], _changed: Option<i64>) -> io::Result<()> {
-        // 1: the right to list. 7: others may read, write and delete meanwhile. The flag is what opens a folder.
+        // 1: the right to list. 7: others may read, write and delete meanwhile. The flags are what opens a folder, and
+        // what the courtesy needs: who wants to rename a folder above this one waits for us and is not refused.
         let folder =
-            OpenOptions::new().access_mode(1).share_mode(7).custom_flags(0x0200_0000).open(as_written(path))?;
+            OpenOptions::new().access_mode(1).share_mode(7).custom_flags(0x4200_0000).open(as_written(path))?;
+        let folder = quiet::Courtesy::new(folder);
+        let folder = folder.file();
         // The time first: if the folder changes while it is listed, the time is then older than what was seen, and
         // the next catching up lists it again.
         let listing = &mut lister.listing;
-        listing.changed = folder::written(&folder).map_or(0, ticks);
-        lister.block.list(&folder, |entry| {
-            let is_folder = entry.attributes & A_FOLDER != 0;
-            let mut flags = if is_folder { FOLDER } else { 0 };
-            if entry.attributes & A_HIDDEN != 0 {
-                flags |= HIDDEN;
-            }
-            if entry.attributes & A_SYSTEM != 0 {
-                flags |= SYSTEM;
-            }
-            let mut enter = is_folder;
-            // Files of a cloud are reparse points too, but they are no links.
-            let of_a_cloud = entry.attributes & (A_ANY_RECALL | A_PINNED | A_UNPINNED) != 0;
-            if entry.attributes & A_REPARSE != 0 && !of_a_cloud {
-                flags |= LINK;
-                enter = false;
-            }
-            if is_folder {
-                // Listing a folder that is not fetched yet would fetch it.
-                if entry.attributes & (A_RECALL_ON_OPEN | A_OFFLINE) != 0 {
-                    flags |= CLOUD;
-                    enter = false;
-                }
-            } else if entry.attributes & A_ANY_RECALL != 0 {
-                flags |= CLOUD;
-            }
-            if is_folder && !enter {
-                flags |= NO_ENTER;
-            }
+        listing.changed = folder::written(folder).map_or(0, ticks);
+        lister.block.list(folder, |entry| {
+            let flags = what_it_is(entry.attributes);
+            let is_folder = flags & FOLDER != 0;
             let size = if is_folder { 0 } else { i64::try_from(entry.size).unwrap_or(i64::MAX) };
             listing.add(entry.name, flags, size, ticks(entry.written));
         })
+    }
+
+    /// The flags of an entry with these attributes.
+    fn what_it_is(attributes: u32) -> u16 {
+        let is_folder = attributes & A_FOLDER != 0;
+        let mut flags = if is_folder { FOLDER } else { 0 };
+        if attributes & A_HIDDEN != 0 {
+            flags |= HIDDEN;
+        }
+        if attributes & A_SYSTEM != 0 {
+            flags |= SYSTEM;
+        }
+        let mut enter = is_folder;
+        // Files of a cloud are reparse points too, but they are no links.
+        let of_a_cloud = attributes & (A_ANY_RECALL | A_PINNED | A_UNPINNED) != 0;
+        if attributes & A_REPARSE != 0 && !of_a_cloud {
+            flags |= LINK;
+            enter = false;
+        }
+        if is_folder {
+            // Listing a folder that is not fetched yet would fetch it.
+            if attributes & (A_RECALL_ON_OPEN | A_OFFLINE) != 0 {
+                flags |= CLOUD;
+                enter = false;
+            }
+        } else if attributes & A_ANY_RECALL != 0 {
+            flags |= CLOUD;
+        }
+        if is_folder && !enter {
+            flags |= NO_ENTER;
+        }
+        flags
     }
 
     fn ticks(since_1601: i64) -> i64 {
@@ -320,7 +348,11 @@ mod system {
         Ok(())
     }
 
-    pub fn look(path: &[u16]) -> io::Result<(u16, i64, i64)> {
+    pub fn look(path: &[u16]) -> Result<(u16, i64, i64), bool> {
+        ask(path).map_err(|error| not_found(&error))
+    }
+
+    fn ask(path: &[u16]) -> io::Result<(u16, i64, i64)> {
         let path = as_written(path);
         let data = fs::symlink_metadata(&path)?;
         let name = Path::new(&path).file_name().unwrap_or_default();

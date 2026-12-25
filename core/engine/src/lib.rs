@@ -16,8 +16,8 @@ pub mod search;
 pub mod store;
 
 use asked::{
-    disk_look, index_apply, index_biggest_files, index_biggest_folders, index_extensions, index_find, index_inside,
-    index_look, index_paths, index_read, index_readable, index_refresh, index_roots, index_same_size,
+    disk_look, disk_names, index_apply, index_biggest_files, index_biggest_folders, index_extensions, index_find,
+    index_inside, index_look, index_paths, index_read, index_readable, index_refresh, index_roots, index_same_size,
 };
 use kept::{
     index_change, index_close, index_facts, index_load, index_new, index_rows, index_save, index_scan, index_search,
@@ -30,7 +30,7 @@ engine! {
     fold, index_new, index_close, index_facts, index_change, index_rows, index_scan, index_save,
     index_load, index_usage, index_search, index_show, index_roots, index_find, index_paths, index_refresh,
     index_look, index_apply, index_biggest_files, index_biggest_folders, index_inside, index_same_size,
-    index_extensions, index_readable, index_read, disk_look
+    index_extensions, index_readable, index_read, disk_look, disk_names
 }
 
 /// A name or a path, as UTF-16 with the low byte first. Not as `path`, because that would first make a string of

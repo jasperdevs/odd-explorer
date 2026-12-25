@@ -10,7 +10,8 @@ use crate::list::{self, LEFT_OUT, Lister, Listing, State};
 use crate::rules::{Rules, Units};
 use crate::scan::{Done, Pile};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::time::Duration;
 
 const SEPARATOR: u16 = std::path::MAIN_SEPARATOR as u16;
 /// Only while one folder is put in: an entry that the disk still has. Never leaves `apply`.
@@ -281,6 +282,19 @@ struct Waiting {
     list: bool,
     /// Its own time, where the folder above already knows it.
     changed: Option<i64>,
+    /// Windows: something may be going on in it. Whether it is so is asked before it is opened. Not for the folders the
+    /// scan starts with: that one of them is open only bothers who renames a folder above it.
+    maybe_busy: bool,
+}
+
+/// While something below a folder is open, Windows lets nobody rename that folder, and who fills a folder often does
+/// that right after. So a folder in which something happened within this time is read last, when that is over.
+const BUSY: i64 = 250 * 10_000;
+/// How often that is looked at again, a tenth of a second apart, before the folder is read all the same.
+const ROUNDS: usize = 10;
+
+fn is_busy(changed: i64) -> bool {
+    (list::now() - changed).abs() < BUSY
 }
 
 /// Looks at the seeds and at everything below them, from several threads, and brings the index in line. `check`
@@ -301,35 +315,26 @@ pub fn scan<E: Send>(
     };
     let first: Vec<_> = seeds
         .into_iter()
-        .map(|seed| Waiting { list: seed.list || children.is_none(), id: seed.id, path: seed.path, changed: None })
+        .map(|seed| Waiting {
+            list: seed.list || children.is_none(),
+            id: seed.id,
+            path: seed.path,
+            changed: None,
+            maybe_busy: false,
+        })
         .collect();
-    let pile = Pile::new(first);
-    let scan = Scan { index, mode, rules, counts, children: children.as_ref() };
-    let work = || {
-        let mut worker = Worker::default();
-        while let Some(folder) = pile.next() {
-            let _done = Done(&pile);
-            if let Err(error) = check(&folder.path) {
-                pile.stop(Some(error));
-                break;
-            }
-            if folder.list {
-                scan.list(&mut worker, &folder, folder.changed);
-            } else {
-                scan.look(&mut worker, &folder);
-            }
-            pile.add(&mut worker.inside);
-        }
-    };
-    std::thread::scope(|scope| {
-        let others: Vec<_> = (1..threads.max(1)).map(|_| scope.spawn(work)).collect();
-        // One of them is the thread that asked, so with one thread no other is started and its priority counts.
-        work();
-        for other in others {
-            odd_border::join(other);
-        }
-    });
-    pile.end()
+    let mut scan =
+        Scan { index, mode, rules, counts, children: children.as_ref(), wait: cfg!(windows), busy: Mutex::default() };
+    scan.all(first, threads, &check)?;
+    for round in 1..=ROUNDS {
+        let busy = std::mem::take(scan.busy.get_mut().unwrap_or_else(PoisonError::into_inner));
+        let Some(one) = busy.first() else { break };
+        check(&one.path)?;
+        std::thread::sleep(Duration::from_millis(100));
+        scan.wait = round < ROUNDS;
+        scan.all(busy, threads, &check)?;
+    }
+    Ok(())
 }
 
 pub fn read(index: &RwLock<Index>) -> RwLockReadGuard<'_, Index> {
@@ -347,6 +352,9 @@ struct Scan<'a> {
     rules: &'a Rules,
     counts: &'a Counts,
     children: Option<&'a Children>,
+    /// Whether a folder in which something is going on is left for later, in `busy`.
+    wait: bool,
+    busy: Mutex<Vec<Waiting>>,
 }
 
 /// What one thread keeps from folder to folder, so that it asks for memory only at the start.
@@ -361,14 +369,52 @@ struct Worker {
 }
 
 impl Scan<'_> {
+    /// Goes through these folders and everything below them, on several threads.
+    fn all<E: Send>(
+        &self,
+        first: Vec<Waiting>,
+        threads: usize,
+        check: &(impl Fn(&[u16]) -> Result<(), E> + Sync),
+    ) -> Result<(), E> {
+        let pile = Pile::new(first);
+        let work = || {
+            let mut worker = Worker::default();
+            while let Some(folder) = pile.next() {
+                let _done = Done(&pile);
+                if let Err(error) = check(&folder.path) {
+                    pile.stop(Some(error));
+                    break;
+                }
+                if folder.list {
+                    self.list(&mut worker, folder);
+                } else {
+                    self.look(&mut worker, folder);
+                }
+                pile.add(&mut worker.inside);
+            }
+        };
+        std::thread::scope(|scope| {
+            let others: Vec<_> = (1..threads.max(1)).map(|_| scope.spawn(work)).collect();
+            // One of them is the thread that asked, so with one thread no other is started and its priority counts.
+            work();
+            for other in others {
+                odd_border::join(other);
+            }
+        });
+        pile.end()
+    }
+
     /// Reads a folder and puts what it holds into the index.
-    fn list(&self, worker: &mut Worker, folder: &Waiting, changed: Option<i64>) {
+    fn list(&self, worker: &mut Worker, folder: Waiting) {
+        if self.wait && folder.maybe_busy && is_busy(worker.lister.time(&folder.path)) {
+            return self.later(folder);
+        }
         let Worker { lister, found, paths, inside } = worker;
         // Asked before the listing: what changes later than this has a later time, or this one says "just changed".
         let asked = list::now();
-        match lister.list(&folder.path, changed) {
+        match lister.list(&folder.path, folder.changed) {
             State::Read => {}
-            State::Gone => return self.gone(folder),
+            State::Gone => return self.gone(&folder),
             State::Unreadable => {
                 self.counts.unreadable.fetch_add(1, Ordering::Relaxed);
                 return;
@@ -417,7 +463,9 @@ impl Scan<'_> {
                 // that one, so there it is asked from the folder itself.
                 let known = items[at].changed;
                 let changed = if cfg!(windows) || known == 0 { None } else { Some(known) };
-                inside.push(Waiting { id, path, list, changed });
+                // But when it says that the folder is new, it is.
+                let maybe_busy = !list || list::just_changed(known, asked);
+                inside.push(Waiting { id, path, list, changed, maybe_busy });
             }
         });
         self.counts.entries.fetch_add(items.len() as u64, Ordering::Relaxed);
@@ -445,7 +493,7 @@ impl Scan<'_> {
 
     /// Catching up: one question says whether the names in a folder changed since it was last listed. If not,
     /// nothing in it is read, and the folders inside it are looked at the same way.
-    fn look(&self, worker: &mut Worker, folder: &Waiting) {
+    fn look(&self, worker: &mut Worker, folder: Waiting) {
         let now = worker.lister.time(&folder.path);
         {
             let index = read(self.index);
@@ -467,11 +515,18 @@ impl Scan<'_> {
                         path.push(SEPARATOR);
                     }
                     index::units_of(index.raw(child), &mut path);
-                    worker.inside.push(Waiting { id: child, path, list: false, changed: None });
+                    worker.inside.push(Waiting { id: child, path, list: false, changed: None, maybe_busy: true });
                 }
                 return;
             }
         }
-        self.list(worker, folder, (now != 0).then_some(now));
+        if self.wait && folder.maybe_busy && is_busy(now) {
+            return self.later(folder);
+        }
+        self.list(worker, Waiting { changed: (now != 0).then_some(now), maybe_busy: false, ..folder });
+    }
+
+    fn later(&self, folder: Waiting) {
+        self.busy.lock().unwrap_or_else(PoisonError::into_inner).push(folder);
     }
 }

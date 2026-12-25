@@ -1,18 +1,10 @@
-20261225-123616
-press 430 328
-move 500 360
-move 900 400
-move 1050 450
-release 1050 450
-wait 400
-wait 2000
-key Ctrl+Z
-wait 500
-press 430 360
-move 500 380
-move 900 400
-move 1050 450
-release 1050 450
+20261225-123650
+click 1206 160
+key Ctrl+,
+wait 900
+wheel 900 500 -30
 wait 300
-wait 2000
-key Ctrl+Z
+click 1274 160
+wait 400
+key Esc
+wait 300

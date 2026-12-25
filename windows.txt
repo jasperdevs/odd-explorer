@@ -1,10 +1,6 @@
-20261225-121751
-wheel 700 500 -40
-wait 1500
-key End
+20261225-121816
+key Esc
 click 1174 130
-click 1190 152
-wait 400
-click 1174 130
-move 1190 187
-wait 700
+click 1200 168
+click 1200 203
+wait 500

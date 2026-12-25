@@ -406,7 +406,11 @@ public sealed class FileCommandTests : IDisposable
             return;
         Assert.Equal(130, said.Code);
         Assert.True(clock.ElapsedMilliseconds < 1500, $"It took {clock.ElapsedMilliseconds} ms to stop.");
-        Assert.Empty(_room.Names("To"));
+        // It came right after the last byte: then the copy is whole, and stays as those of a longer job do.
+        if (_room.Names("To") is ["big.bin"])
+            Assert.Equal(new FileInfo(big).Length, new FileInfo(_room["To/big.bin"]).Length);
+        else
+            Assert.Empty(_room.Names("To"));
         Assert.True(File.Exists(big));
     }
 }

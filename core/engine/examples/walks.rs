@@ -45,6 +45,8 @@ fn main() {
 }
 
 fn same(path: &Path) -> String {
+    // GitHub's Windows gives the temp folder with a short name of old times: RUNNER~1.
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let text = path.to_string_lossy().trim_end_matches(['/', '\\']).to_string();
     if cfg!(windows) { text.to_lowercase() } else { text }
 }

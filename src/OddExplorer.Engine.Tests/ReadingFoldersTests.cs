@@ -248,7 +248,8 @@ public class ReadingFoldersTests
             Assert.Contains($" | {new DateTime(1999, 12, 31, 23, 59, 59, DateTimeKind.Utc).Ticks} | ", all);
             if (OperatingSystem.IsWindows()) Assert.Contains("d83d", all); // the half sign is still half a sign
             if (OperatingSystem.IsLinux()) Assert.Contains("fffd", all);   // bytes that are no text show as the sign for that
-            Assert.True(old.Count > 760, $"Only {old.Count} lines.");
+            // A Mac cannot have a few of the names.
+            Assert.True(old.Count > 740, $"Only {old.Count} lines.");
         }
         finally
         {

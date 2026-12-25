@@ -11,7 +11,7 @@ on:
 
 concurrency:
   group: check-${{ github.ref }}-${{ github.workflow }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 # On these machines, which belong to nobody, tests may use the real trash, clipboard, registry and menus.
 env:
@@ -42,16 +42,16 @@ jobs:
           sudo apt-get install -yq xvfb dbus-x11 libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme-full libpoppler-glib8 xdg-utils
       - name: Copying, moving, deleting and undo
         if: always()
-        run: dotnet test src/OddExplorer.Files.Tests --logger "console;verbosity=normal"
+        run: dotnet test src/OddExplorer.Files.Tests --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
       - name: Search
         if: always()
-        run: dotnet test src/OddExplorer.Engine.Tests --logger "console;verbosity=normal"
+        run: dotnet test src/OddExplorer.Engine.Tests --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
       - name: What the system adds
         if: always() && runner.os != 'Linux'
-        run: dotnet test src/OddExplorer.Shell.Tests --logger "console;verbosity=normal"
+        run: dotnet test src/OddExplorer.Shell.Tests --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
       - name: What the system adds, on Linux
         if: always() && runner.os == 'Linux'
-        run: xvfb-run -a dbus-run-session -- dotnet test src/OddExplorer.Shell.Tests --logger "console;verbosity=normal"
+        run: xvfb-run -a dbus-run-session -- dotnet test src/OddExplorer.Shell.Tests --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
 
   windows:
     name: Windows
@@ -71,7 +71,7 @@ jobs:
           dotnet list src/OddExplorer package --vulnerable --include-transitive | tee holes.txt
           ! grep -q 'has the following vulnerable' holes.txt
       - name: Test the app
-        run: dotnet test src/OddExplorer.Tests --logger "console;verbosity=normal"
+        run: dotnet test src/OddExplorer.Tests --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
       - name: Start it
         shell: bash
         run: |
@@ -104,7 +104,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -yq xvfb openbox dbus-x11 fonts-cantarell fonts-noto-core fonts-noto-cjk tesseract-ocr libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme-full libpoppler-glib8
       - name: Test the app
-        run: dotnet test src/OddExplorer.Desktop.Tests --logger "console;verbosity=normal"
+        run: dotnet test src/OddExplorer.Desktop.Tests --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
       - name: Build
         run: dotnet build src/OddExplorer.Desktop -c Release
       - name: Start it on Linux

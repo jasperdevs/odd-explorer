@@ -1,17 +1,2 @@
-20261225-135210
-key Ctrl+,
-wait 1200
-click 985 570
-key Ctrl+Alt+K
-wait 400
-key Esc
-wait 600
-key Ctrl+Alt+K
-wait 1200
-key Esc
-wait 400
-key Ctrl+,
-wait 1200
-click 430 216
-type size
-wait 600
+20261225-135319
+end

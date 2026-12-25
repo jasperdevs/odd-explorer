@@ -1,8 +1,17 @@
-20261225-150645
-click 954 740
+20261225-150846
+shell ls Target; gsettings set org.gnome.desktop.interface color-scheme prefer-light
 wait 1500
+key Tab
+wait 200
+key Tab
+wait 200
+key Tab
+wait 200
+key Down
+wait 200
 key Enter
-wait 9000
-shell ls -la Target; cmp big.bin 'Target/big (2).bin' && echo SAME
-key Ctrl+T
-wait 900
+wait 700
+key Ctrl+W
+wait 400
+shell gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+wait 1200

@@ -1,26 +1,2 @@
-20261225-124424
-key Alt+Up
-wait 300
-click 1172 160
-wait 100
-wait 800
-key Esc
-wait 300
-click 1172 160
-wait 800
-key Esc
-click 1138 160
-wait 800
-key Esc
-click 1274 160
-wait 800
-key Esc
-drag 1301 809 600 400
-wait 800
-drag 600 400 1301 809
-wait 500
-key Ctrl+T
-key Alt+F4
-wait 500
-start
-wait 1500
+20261225-124506
+end

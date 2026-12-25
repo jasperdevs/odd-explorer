@@ -83,5 +83,5 @@ public class LargeFolderTests
         }
 
         File.AppendAllText(Result, lines.ToString());
-    });
+    }, minutes: 15); // making 100,000 files alone can take minutes
 }

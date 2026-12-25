@@ -35,7 +35,7 @@ internal static class AppThread
     /// <summary>The looks that the pictures are made in: this program draws both systems everywhere.</summary>
     public static readonly string[] Looks = ["linux", "mac"];
 
-    public static void Run(Action test)
+    public static void Run(Action test, int minutes = 3)
     {
         Exception? problem = null;
         using var done = new ManualResetEventSlim();
@@ -52,7 +52,7 @@ internal static class AppThread
 
             done.Set();
         });
-        if (!done.Wait(TimeSpan.FromMinutes(3)))
+        if (!done.Wait(TimeSpan.FromMinutes(minutes)))
             throw new TimeoutException("The window did not finish.");
         if (problem is not null)
             ExceptionDispatchInfo.Throw(problem);

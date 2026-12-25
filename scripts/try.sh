@@ -33,12 +33,17 @@ quit() {
 # An AppImage that has to unpack itself, as here without FUSE, does not always say where it is. Mounted, it does.
 command=$HOME/.local/bin/oddexplorer
 [ "$(uname)" = Darwin ] || export APPIMAGE=$program
+# The files a fresh account has. What GitHub adds to them would keep ~/.profile from being read.
+if [ "$(uname)" != Darwin ]; then
+    ls -la "$HOME"/.profile "$HOME"/.bash* 2>/dev/null || true
+    rm -f "$HOME/.bash_profile" "$HOME/.bash_login"
+    cp /etc/skel/.profile "$HOME/.profile"
+fi
 # As in a terminal that is opened now.
 new_terminal() {
     if [ "$(uname)" = Darwin ]; then
         env -i HOME="$HOME" USER="$USER" TMPDIR="${TMPDIR:-/tmp}" PATH="$HOME/.local/bin:/usr/bin:/bin" zsh -lc 'oddexplorer "$@"' zsh "$@"
     else
-        [ -f "$HOME/.profile" ] || cp /etc/skel/.profile "$HOME/.profile"
         env -i HOME="$HOME" USER="$USER" DISPLAY="${DISPLAY:-}" XAUTHORITY="${XAUTHORITY:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" \
             APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1 APPIMAGE="$APPIMAGE" ARGV0=oddexplorer bash -lc 'oddexplorer "$@"' bash "$@"
     fi
@@ -49,7 +54,12 @@ look 1-first-start 12
 alive "at the first start"
 quit
 [ -L "$command" ] || fail "The first start did not make $command."
-new_terminal --version | grep '^oddexplorer ' || fail "A new terminal does not find oddexplorer."
+new_terminal --version | grep '^oddexplorer ' || {
+    ls -lL "$command" >&2 || true
+    ls -l "$command" >&2
+    cat "$HOME/.profile" >&2
+    fail "A new terminal does not find oddexplorer."
+}
 
 "$here/files.sh" "$HOME/Files"
 mkdir -p "$settings"

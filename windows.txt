@@ -1,9 +1,13 @@
-20261225-145646
-click 1276 130
-wait 400
-click 1188 520
+20261225-145743
+click 719 482
 wait 3000
-click 1276 130
-wait 400
-click 1188 553
-wait 5000
+click 1052 182
+wait 1500
+click 495 182
+wait 1500
+click 390 182
+wait 1500
+click 700 230
+wait 500
+right 500 230
+wait 500

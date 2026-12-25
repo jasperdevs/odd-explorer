@@ -1,47 +1,29 @@
-20261225-172329
+20261225-172447
 shell pkill -9 -x OddExplorer; sleep 1
 start
 wait 1500
+key Ctrl+Shift+Tab
 key Ctrl+L
 type /home/runner/Files/Kinds
 key Enter
-key Ctrl+T
-key Ctrl+L
-type /home/runner/Files/Job
-key Enter
-wait 400
-key Ctrl+Shift+Tab
-wait 300
-click 420 392
-drag 420 392 1115 114
-wait 1000
-key Ctrl+Z
-wait 600
-drag 906 192 700 192
-wait 400
+wait 500
+drag 893 192 650 192
+wait 500
 click 1173 160
 wait 300
-key Up
-key Enter
-wait 400
-key Down
+click 1230 419
+wait 500
+wait 1
 key Down
 key Enter
 wait 600
 key Alt+F4
 wait 700
 start
-wait 1500
-key Ctrl+L
-type /home/runner/Files/Kinds/i pack.zip
-key Enter
+wait 1800
+click 420 424
+drag 420 424 1050 121
+wait 1000
+key Ctrl+Z
 wait 700
-click 420 296
-key Ctrl+C
-key Ctrl+L
-type /home/runner/Files/Job
-key Enter
-wait 500
-key Ctrl+V
-wait 1200
-shell ls -l Job; cmp "Job/b notes.txt" "Kinds/b notes.txt" && echo SAME
+wait 1

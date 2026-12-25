@@ -1,13 +1,19 @@
-20261225-125645
-shell pkill picom; sleep 1; (setsid picom --backend xrender --no-use-damage > /tmp/picom1.log 2>&1 &); sleep 1; (setsid python3 /tmp/loop.py 70 > /tmp/loop.err 2>&1 &) ; echo started
-wait 50000
-wait 30000
-shell cat /tmp/loop.txt /tmp/loop.err; tail -3 /tmp/picom1.log | cut -c1-200
-shell pkill picom; sleep 1; (setsid picom --backend glx > /tmp/picom2.log 2>&1 &); sleep 1; (setsid python3 /tmp/loop.py 70 > /tmp/loop.err 2>&1 &) ; echo started
-wait 50000
-wait 30000
-shell cat /tmp/loop.txt /tmp/loop.err;  tail -3 /tmp/picom2.log | cut -c1-200
-shell pkill picom; sleep 1; (setsid picom --backend xrender --log-level debug > /tmp/picom3.log 2>&1 &); sleep 1; (setsid python3 /tmp/loop.py 70 > /tmp/loop.err 2>&1 &) ; echo started
-wait 50000
-wait 30000
-shell cat /tmp/loop.txt /tmp/loop.err; wc -l /tmp/picom3.log; grep -v "win_\|DEBUG" /tmp/picom3.log | tail -4 | cut -c1-200
+20261225-130147
+shell pkill picom; sleep 1; (setsid picom --backend xrender --no-use-damage > /tmp/p.log 2>&1 &); sleep 1; rm -f /tmp/loop.txt; (setsid python3 /tmp/loop.py 160 > /tmp/loop.err 2>&1 &) ; echo started no-damage
+wait 57000
+wait 57000
+wait 57000
+wait 8000
+shell cat /tmp/loop.txt /tmp/loop.err | cut -c1-90
+shell pkill picom; sleep 1; (setsid picom --backend xrender > /tmp/p.log 2>&1 &); sleep 1; rm -f /tmp/loop.txt; (setsid python3 /tmp/loop.py 160 > /tmp/loop.err 2>&1 &) ; echo started damage
+wait 57000
+wait 57000
+wait 57000
+wait 8000
+shell cat /tmp/loop.txt /tmp/loop.err | cut -c1-90
+shell pkill picom; sleep 1; (setsid picom --backend glx > /tmp/p.log 2>&1 &); sleep 1; rm -f /tmp/loop.txt; (setsid python3 /tmp/loop.py 160 > /tmp/loop.err 2>&1 &) ; echo started glx
+wait 57000
+wait 57000
+wait 57000
+wait 8000
+shell cat /tmp/loop.txt /tmp/loop.err | cut -c1-90

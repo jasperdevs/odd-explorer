@@ -68,7 +68,7 @@ internal sealed class KindIcon : FrameworkElement
 internal static class Icons
 {
     public const string Font = "Segoe Fluent Icons, Segoe MDL2 Assets";
-    public const string Search = "\uE721", Settings = "\uE713", Down = "\uE70D", Open = "\uE8A7", Folder = "\uE838", Copy = "\uE8C8", More = "\uE712", Rename = "\uE8AC", Delete = "\uE74D", Warning = "\uE7BA", Close = "\uE711", Add = "\uE710", Sort = "\uE8CB", Check = "\uE73E", Cloud = "\uE896";
+    public const string Search = "\uE721", Settings = "\uE713", Down = "\uE70D", Open = "\uE8A7", Folder = "\uE838", Copy = "\uE8C8", More = "\uE712", Rename = "\uE8AC", Delete = "\uE74D", Warning = "\uE7BA", Close = "\uE711", Add = "\uE710", Sort = "\uE8CB", Check = "\uE73E", Cloud = "\uE753";
 
     public static System.Windows.Controls.TextBlock Of(string glyph, double size) => new()
     {

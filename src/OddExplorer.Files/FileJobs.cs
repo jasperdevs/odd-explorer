@@ -148,6 +148,10 @@ public sealed class FileJobs : IAsyncDisposable
     /// <param name="toFolder">null: beside the ZIP file.</param>
     public Job Extract(IReadOnlyList<string> archives, string? toFolder = null, JobOptions? options = null) =>
         Start(JobKind.Extract, [.. archives.Select(NoRoot).Select(a => new Item(a, toFolder == null ? Paths.Parent(a) : Paths.Full(toFolder)))], options);
+    /// <summary>Only these out of a ZIP file, as if they were copied out of a folder: with the same questions, and Undo takes them away again.</summary>
+    /// <param name="inside">Files and folders in it, with "/" between the names.</param>
+    public Job Extract(string archive, IReadOnlyList<string> inside, string toFolder, JobOptions? options = null) =>
+        Start(JobKind.Extract, [.. inside.Select(name => new Item(NoRoot(archive), Paths.Full(toFolder), name))], options);
     /// <summary>A copy beside itself: "Name (2).txt".</summary>
     public Job Duplicate(IReadOnlyList<string> sources) => Start(JobKind.Copy, [.. sources.Select(s => Paths.Full(s)).Select(s => new Item(s, Paths.Parent(s) ?? throw new ArgumentException("A drive has no place beside itself.")))]);
     /// <summary>To the trash. <paramref name="forever"/>: for good, after a question (QuestionKind.DeleteForever).</summary>

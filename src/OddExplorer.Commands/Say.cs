@@ -66,6 +66,8 @@ internal static class Say
         ProblemKind.Special => ("not-a-file", "It is not a normal file."),
         ProblemKind.NotInTrash => ("not-in-trash", $"It is not in the {Trash} anymore."),
         ProblemKind.PlaceUnknown => ("place-unknown", "Nobody knows where it was."),
+        ProblemKind.Damaged => ("damaged", "The ZIP file is damaged, or it is none."),
+        ProblemKind.NeedsPassword => ("needs-password", "It needs a password, and OddExplorer can't open those."),
         ProblemKind.OnlineOnly => ("online-only", "It is only online. Add --yes to download it."),
         _ => ("other", problem.Detail is { Length: > 0 } detail ? detail : "It did not work."),
     };

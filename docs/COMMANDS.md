@@ -18,9 +18,13 @@ Made from the commands themselves. Don't edit it by hand.
 | [`new-file`](#new-file) | Makes new files, empty or with what comes through a pipe. |
 | [`link`](#link) | Makes a link to each file in a folder. On Windows it is a shortcut. |
 | [`delete`](#delete) | Deletes files and folders. They go to the trash. |
+| [`zip`](#zip) | Puts files and folders into one new ZIP file. |
+| [`extract`](#extract) | Takes out what is in ZIP files, each into a folder of its own. |
 | [`rotate`](#rotate) | Turns pictures to the right without losing anything of them. JPEG and PNG. |
 | [`print`](#print) | Prints files. On Linux on the usual printer, elsewhere with the app of each. |
 | [`background`](#background) | Puts a picture behind the windows of the desktop. |
+| [`keep-here`](#keep-here) | Downloads files of OneDrive, iCloud, and others. On Windows they stay here for good. |
+| [`free-up`](#free-up) | Takes the content away here. It stays in the cloud. |
 | [`trash`](#trash) | Lists what is in the trash, or what has this text in its name. |
 | [`put-back`](#put-back) | Puts files from the trash back where they were. Takes the old path, or only the name. |
 | [`empty-trash`](#empty-trash) | Empties the trash, or deletes only these in it. This can't be undone. |
@@ -360,6 +364,52 @@ oddexplorer delete *.tmp --dry-run
 oddexplorer delete Cache --forever --yes
 ```
 
+## zip
+
+Puts files and folders into one new ZIP file.
+
+```
+oddexplorer zip FILE...
+```
+
+| Option | |
+|---|---|
+| `-o, --output FILE` | the ZIP file. Without it, it lies beside the first one and is called like that |
+| `--dry-run` | show what would happen, and change nothing |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddexplorer zip Holiday
+oddexplorer zip *.pdf -o Papers.zip
+```
+
+## extract
+
+Takes out what is in ZIP files, each into a folder of its own.
+
+```
+oddexplorer extract ZIP...
+```
+
+| Option | |
+|---|---|
+| `-o, --output FOLDER` | the folder that it goes into. Without it, beside the ZIP file |
+| `--list` | only say what is in it |
+| `--dry-run` | show what would happen, and change nothing |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddexplorer extract Papers.zip
+oddexplorer extract Papers.zip -o Desktop
+oddexplorer extract Papers.zip --list
+```
+
 ## rotate
 
 Turns pictures to the right without losing anything of them. JPEG and PNG.
@@ -419,6 +469,48 @@ oddexplorer background FILE
 
 ```
 oddexplorer background Beach.jpg
+```
+
+## keep-here
+
+Downloads files of OneDrive, iCloud, and others. On Windows they stay here for good.
+
+```
+oddexplorer keep-here FILE...
+```
+
+| Option | |
+|---|---|
+| `--off` | let the cloud take them away again when there is no room |
+| `--dry-run` | show what would happen, and change nothing |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddexplorer keep-here Holiday
+oddexplorer keep-here Holiday --off
+```
+
+## free-up
+
+Takes the content away here. It stays in the cloud.
+
+```
+oddexplorer free-up FILE...
+```
+
+| Option | |
+|---|---|
+| `--dry-run` | show what would happen, and change nothing |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddexplorer free-up Holiday/Film.mp4
 ```
 
 ## trash
@@ -973,7 +1065,7 @@ One object on each line. A field is missing when there is nothing to say. More m
 |---|---|
 | search, list, recent | `path`, `name`, `folder`, `kind`, `isFolder`, `size`, `modified`, `created`, `hidden`, `link`, `excerpt` |
 | search --count | `count` |
-| copy, move, duplicate, rename, rename-many, new-folder, new-file, link, delete, rotate, print, background, put-back, empty-trash, duplicates --delete, eject | `file`, `output`, `error`, `message` |
+| copy, move, duplicate, rename, rename-many, new-folder, new-file, link, delete, zip, extract, rotate, print, background, keep-here, free-up, put-back, empty-trash, duplicates --delete, eject | `file`, `output`, `error`, `message` |
 | trash | `file`, `name`, `trashed`, `isFolder`, `size`, `deleted` |
 | undo, redo | `step`, `count`, `name`, `outputs` |
 | unfinished | `number`, `step`, `files`, `toFolder`, `started`, `canUndo` |
@@ -1056,7 +1148,7 @@ Sizes are bytes, dates are ISO 8601 with their zone, and paths are full.
 | `help` | where to ask |
 | `support` | where to donate |
 
-`error` is one of `not-found`, `no-access`, `in-use`, `name-taken`, `name-empty`, `name-not-allowed`, `name-too-long`, `no-space`, `too-large`, `not-read`, `not-written`, `check-failed`, `changed`, `drive-gone`, `into-itself`, `kind-differs`, `no-trash`, `not-in-trash`, `place-unknown`, `online-only`, `needs-rights`, `lost-parts`, `not-a-file`, `not-a-folder`, `not-ready`, `offline`, `other`.
+`error` is one of `not-found`, `no-access`, `in-use`, `name-taken`, `name-empty`, `name-not-allowed`, `name-too-long`, `no-space`, `too-large`, `not-read`, `not-written`, `check-failed`, `changed`, `drive-gone`, `into-itself`, `kind-differs`, `no-trash`, `not-in-trash`, `place-unknown`, `online-only`, `damaged`, `needs-password`, `needs-rights`, `lost-parts`, `not-a-file`, `not-a-folder`, `not-ready`, `offline`, `other`.
 
 ## Where things are
 

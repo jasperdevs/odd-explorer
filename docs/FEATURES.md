@@ -65,9 +65,17 @@ setting of the window is not here, and when a command here does not exist.
 | `Copy path` | every command writes full paths. `list` and `search` give them to the next command |
 | `New folder`, `New text file`, `Text file` | `new-folder PATH`, `new-file PATH` |
 | `New`, with the kinds of files that the apps of this computer can begin, or the templates of a Linux desktop | `new-file PATH --template` |
+| `Compress to a ZIP file` | `zip FILE`, `zip FILE -o NAME.zip` |
+| `Extract all` | `extract NAME.zip`, `extract NAME.zip -o FOLDER` |
+| Looking into a ZIP file like into a folder, and copying out of it | `extract NAME.zip --list` |
+| Letting go files over a program | `open FILE --with APP` |
 | `Rotate left`, `Rotate right`: JPEG and PNG, without losing anything | `rotate FILE --left`, `rotate FILE` |
 | `Set as background` | `background FILE` |
 | `Print`, for kinds of files that an app here prints | `print FILE` |
+| The signs of OneDrive, iCloud and others: `Only online`, `Not synced yet`, `Always on this computer` | `facts FILE` |
+| `Always keep on this computer` on Windows, `Download now` on a Mac | `keep-here FILE`, `keep-here FILE --off` |
+| `Free up space`: the content stays in the cloud | `free-up FILE` |
+| One or two pictures on the icon of a large folder | not needed: a look |
 | `Share`, on Windows and a Mac | not here: the system shows it over a window |
 | `New folder with these` | `new-folder PATH`, then `move FILE -o PATH` |
 | `Rename` | `rename FILE NAME` |

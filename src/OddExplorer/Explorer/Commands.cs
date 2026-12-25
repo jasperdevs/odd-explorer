@@ -37,7 +37,12 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     private string? Folder => Pane.Folder;
     private bool IsTrash => Pane.Place.Kind == PageKind.Trash;
 
-    private string[] Chosen => IsTrash ? [] : [.. Pane.Chosen.Select(item => item.Path)];
+    private bool IsZip => Pane.Place.Kind == PageKind.Zip;
+
+    /// <summary>What was chosen inside a ZIP file. That is not on the disk yet.</summary>
+    private Packed? InZip => IsZip && Pane.Chosen is { Count: > 0 } chosen ? Packed.Of(chosen) : null;
+
+    private string[] Chosen => IsTrash || IsZip ? [] : [.. Pane.Chosen.Select(item => item.Path)];
 
     /// <summary>The drives of the first page can be opened and copied from, not renamed or deleted.</summary>
     public bool CanChange => Pane.Place.Kind is PageKind.Folder or PageKind.Search && Pane.Chosen.Count > 0;
@@ -56,8 +61,24 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         }
     }
 
+    /// <summary>true: this is a ZIP file, and somebody was told what to do instead.</summary>
+    private bool IsReadOnly()
+    {
+        if (IsZip)
+            host.Say(Words.T("Nothing can be changed inside a ZIP file. Extract it first."));
+        return IsZip;
+    }
+
     public void Copy(bool cut) => Try(() =>
     {
+        if (InZip is { } packed)
+        {
+            packed.Copy(ex => host.Say(JobsPanel.Why(ZipFolder.WhyNot(ex, packed.Zip))));
+            host.ShowCut([]);
+            host.Say(packed.Count == 1 ? Words.T("Copied {0}", Path.GetFileName(packed[0])) : Words.T("Copied {0} files", Words.Number(packed.Count)));
+            return;
+        }
+
         if (Chosen is not { Length: > 0 } paths || cut && !CanChange)
             return;
         FileClipboard.Current.Put(paths, cut);
@@ -70,11 +91,21 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     public void Paste(bool move = false, string? into = null) => Try(() =>
     {
         if ((into ?? Folder) is not { } folder)
+        {
+            IsReadOnly();
             return;
+        }
+
         if (FileClipboard.Current.Get() is not { } files)
         {
             if (FileClipboard.Current.GetLoose() is not { } loose || !Bring(Pane, folder, loose, isPasted: true))
                 host.Say(Words.T("There are no copied files"));
+            return;
+        }
+
+        if (Packed.Copied(files.Paths) is { } packed)
+        {
+            Watch(Jobs.Extract(packed.Zip, packed.Inside, folder, Options), Pane, folder);
             return;
         }
 
@@ -121,7 +152,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
 
     public void Duplicate()
     {
-        if (CanChange)
+        if (!IsReadOnly() && CanChange)
             Watch(Jobs.Duplicate(Chosen), Pane, Folder);
     }
 
@@ -133,7 +164,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
             return;
         }
 
-        if (!CanChange)
+        if (IsReadOnly() || !CanChange)
             return;
         var paths = Chosen;
         string what = paths.Length == 1 ? Path.GetFileName(paths[0]) : Words.T("{0} files and folders", Words.Number(paths.Length));
@@ -161,7 +192,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     /// <summary>One in its place, several in a window that shows the new names first.</summary>
     public void Rename()
     {
-        if (!CanChange)
+        if (IsReadOnly() || !CanChange)
             return;
         if (Pane.Chosen.Count > 1)
             host.ShowRenameMany(Pane.Chosen);
@@ -209,7 +240,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
 
     public void NewFolder(bool withChosen = false) => Try(() =>
     {
-        if (Folder is not { } folder)
+        if (IsReadOnly() || Folder is not { } folder)
             return;
         // When the name is taken, the queue finds the next one, and Results has it.
         var pane = Pane;
@@ -254,7 +285,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
 
     public void CopyPath() => Try(() =>
     {
-        string[] paths = Chosen is { Length: > 0 } chosen ? chosen : Folder is { } folder ? [folder] : [];
+        string[] paths = Chosen is { Length: > 0 } chosen ? chosen : InZip is { } packed ? [.. packed] : Folder is { } folder ? [folder] : IsZip ? [Pane.Place.Path] : [];
         if (paths.Length == 0)
             return;
         FileClipboard.Current.PutText(string.Join(Environment.NewLine, paths));
@@ -264,6 +295,13 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     /// <summary>Into the folder on the other side.</summary>
     public void ToOtherSide(bool move) => Try(() =>
     {
+        if (host.Other is { Folder: { } there } beside && InZip is { } packed)
+        {
+            if (!move || !IsReadOnly())
+                Watch(Jobs.Extract(packed.Zip, packed.Inside, there, Options), beside, there);
+            return;
+        }
+
         if (host.Other is not { Folder: { } folder } other || Chosen is not { Length: > 0 } paths || move && !CanChange)
             return;
         Watch(move ? Jobs.Move(paths, folder, Options) : Jobs.Copy(paths, folder, Options), other, folder);
@@ -287,7 +325,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
 
     public void Properties(nint window)
     {
-        string[] paths = Chosen is { Length: > 0 } chosen ? chosen : Folder is { } folder ? [folder] : [];
+        string[] paths = Chosen is { Length: > 0 } chosen ? chosen : Folder is { } folder ? [folder] : IsZip ? [Pane.Place.Path] : [];
         if (paths.Length > 0)
             Do(() => SystemWindows.ShowProperties(window, paths));
 
@@ -307,10 +345,44 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
             Task.Run(() => SystemWindows.OpenTerminal(folder));
     }
 
+    // ZIP files
+
+    public bool CanExtract => IsZip || Pane.Place.Kind is PageKind.Folder or PageKind.Search or PageKind.Home && Pane.Chosen is { Count: > 0 } chosen && chosen.All(item => item.IsZip);
+
+    /// <summary>Each into a folder of its own beside it. Out of a ZIP file that is open, this goes to what came out of it.</summary>
+    public void ExtractAll() => Try(() =>
+    {
+        if (!CanExtract)
+            return;
+        var pane = Pane;
+        string[] zips = IsZip ? [pane.Place.Path] : Chosen;
+        string folder = Unpacked.FolderFor(zips[0]);
+        var job = Jobs.Extract(zips, IsZip ? folder : null, Options);
+        Watch(job, pane, folder);
+        if (!IsZip)
+            return;
+        var place = pane.Place;
+        When(job, () =>
+        {
+            if (job.Results.Count > 0 && pane.Place.Kind == PageKind.Zip && pane.Place.Path == place.Path)
+                pane.Go(Location.Folder(folder), [Path.GetFileName(job.Results[0])]);
+        });
+    });
+
+    /// <summary>What is chosen, in one new ZIP file beside it.</summary>
+    public void Compress() => Try(() =>
+    {
+        if (IsReadOnly() || !CanChange)
+            return;
+        string folder = Folder ?? Pane.Chosen[0].Folder;
+        string name = Pane.Chosen is [var one] ? one.IsFolder ? one.Name : Path.GetFileNameWithoutExtension(one.Name) : Location.Folder(folder).Title;
+        Watch(Jobs.Compress(Chosen, folder, LooseNames.Clean(name) + ".zip"), Pane, folder);
+    });
+
     // What the system does with files
 
     /// <summary>Only files whose content is here. Empty as soon as something else is chosen too, or more than anybody means.</summary>
-    private string[] ChosenFiles => !IsTrash && Pane.Chosen is { Count: > 0 and <= 500 } chosen && chosen.All(item => !item.IsFolder && !item.IsOnlineOnly) ? [.. chosen.Select(item => item.Path)] : [];
+    private string[] ChosenFiles => !IsTrash && !IsZip && Pane.Chosen is { Count: > 0 and <= 500 } chosen && chosen.All(item => !item.IsFolder && !item.IsOnlineOnly) ? [.. chosen.Select(item => item.Path)] : [];
 
     public bool CanShare => SystemActions.CanShare(ChosenFiles);
     public bool CanPrint => SystemActions.CanPrint(ChosenFiles);
@@ -366,6 +438,33 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
             else if (done is not null)
                 host.Say(Words.T(done));
         }
+    }
+
+    /// <summary>What can be wanted from the cloud for the chosen ones, from what is known already: a menu does not wait.</summary>
+    public (bool CanKeep, bool IsKept, bool CanDownload, bool CanFree) Cloud
+    {
+        get
+        {
+            if (!CanChange || Pane.Chosen.Count > 500)
+                return default;
+            var known = Pane.Chosen.Select(ItemClouds.Look).OfType<CloudFacts>().Where(facts => facts.State != CloudState.None).ToList();
+            return (known.Any(facts => facts.CanKeep), known.Count > 0 && known.All(facts => facts.State == CloudState.Kept), known.Any(facts => facts.CanDownload), known.Any(facts => facts.CanFree));
+        }
+    }
+
+    public void KeepHere(bool on) => ToCloud(facts => facts.CanKeep || facts.CanDownload, path => CloudFiles.Keep(path, on));
+    public void FreeUp() => ToCloud(facts => facts.CanFree, CloudFiles.FreeUp);
+
+    private void ToCloud(Func<CloudFacts, bool> fits, Func<string, bool> act)
+    {
+        var window = Pane.Dispatcher;
+        var chosen = Pane.Chosen.Where(item => ItemClouds.Look(item) is { } facts && fits(facts)).Select(item => item.Path).ToArray();
+        Task.Run(() => chosen.Count(path => !act(path))).ContinueWith(done => window.BeginInvoke(() =>
+        {
+            ItemClouds.Shared.Expect();
+            if (!done.IsCompletedSuccessfully || done.Result > 0)
+                host.Say(Words.T("The cloud did not take that"));
+        }), TaskScheduler.Default);
     }
 
     // One after the other: who clicks twice wants the picture on its head, and the second turn has to begin with the first one.
@@ -473,7 +572,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     /// <summary>What would happen with these files over that folder, or null when nothing would.</summary>
     public static DropWish? WishFor(string folder, IReadOnlyList<string> files, DropWish? wanted, bool isLent = false)
     {
-        if (files is Loose)
+        if (files is Loose or Packed)
             return DropWish.Copy; // it is nowhere yet
         // Not into itself, nor into something inside itself.
         if (files.Any(file => Finder.Same(file, folder) || IsInside(folder, file)))
@@ -500,12 +599,47 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         static string Mount(string path) => Location.Drives.Select(drive => drive.Path).Where(drive => Finder.Same(path, drive) || drive == "/" || IsInside(path, drive)).MaxBy(drive => drive.Length) ?? "/";
     }
 
+    /// <summary>Files were let go over a program, or over a shortcut: that can lead to a folder too, and then they go there.</summary>
+    public void OpenWith(Pane pane, string program, IReadOnlyList<string> files)
+    {
+        var window = pane.Dispatcher;
+        Task.Run(() =>
+        {
+            if (Path.GetExtension(program).Equals(".lnk", StringComparison.OrdinalIgnoreCase) && Shortcuts.TargetOf(program) is { } target && Directory.Exists(target))
+            {
+                window.BeginInvoke(() =>
+                {
+                    if (WishFor(target, files, null) is { } wish)
+                        Drop(pane, target, files, wish);
+                });
+                return;
+            }
+
+            try
+            {
+                Receivers.Open(program, files is Packed packed ? Unpacked.All(packed) : files);
+            }
+            catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException or InvalidOperationException)
+            {
+                // 1223: somebody said no when Windows asked for the rights.
+                if (ex is not System.ComponentModel.Win32Exception { NativeErrorCode: 1223 })
+                    window.BeginInvoke(() => host.Say(ex.Message));
+            }
+        });
+    }
+
     public void Drop(Pane pane, string folder, IReadOnlyList<string> files, DropWish wish) => Try(() =>
     {
         if (files is Loose loose)
         {
             if (loose.Open() is not { } source || !Bring(pane, folder, source, isPasted: false))
                 host.Say(Words.T("The other app gave nothing that can be a file"));
+            return;
+        }
+
+        if (files is Packed packed)
+        {
+            Watch(Jobs.Extract(packed.Zip, packed.Inside, folder, Options), pane, folder);
             return;
         }
 

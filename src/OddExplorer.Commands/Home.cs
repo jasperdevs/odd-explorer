@@ -22,6 +22,9 @@ internal sealed record Home(string Data, string Index)
     public Action<string>? Opens { get; init; }
     public Func<IReadOnlyList<string>, bool>? Prints { get; init; }
     public Func<string, bool>? SetsBackground { get; init; }
+
+    /// <summary>A made-up cloud, for tests.</summary>
+    public (Func<string, Shell.CloudFacts?> Look, Func<string, bool?, bool> Act)? Cloud { get; init; }
     public HttpMessageHandler? Web { get; init; }
 
     /// <summary>When the list of the files was saved. Null: there is none.</summary>

@@ -62,7 +62,7 @@ internal abstract partial class ItemCell : Grid
         long version = HashCode.Combine(item.Entry, item.FolderSize, extensions, folders, view.GetHashCode());
         if (!again && Item == item && _shownVersion == version)
         {
-            ArrangeColumns(columns);
+            ArrangeColumns(_columns = columns);
             return;
         }
 
@@ -71,12 +71,30 @@ internal abstract partial class ItemCell : Grid
         ShowName(item, extensions);
         ShowPicture(item, view, isOther);
         ShowRest(item, view, folders);
+        ShowSign(ItemClouds.SignOf(item));
+        if (ItemClouds.Look(item) is null)
+            ItemClouds.Shared.Ask(item, () => Item == item, () => SignChanged(item));
         ArrangeColumns(columns);
+        _columns = columns;
         AutomationProperties.SetName(this, Said(item));
         ToolTip = item.Note;
         if (_isOver && item.Note is null)
             ShowTip(item); // it changed, or another one scrolled under the pointer
     }
+
+    private IReadOnlyList<ShownColumn> _columns = [];
+
+    private void SignChanged(Item item)
+    {
+        ShowSign(ItemClouds.SignOf(item));
+        ArrangeColumns(_columns);
+        AutomationProperties.SetName(this, Said(item));
+        if (_isOver && item.Note is null)
+            ShowTip(item);
+    }
+
+    /// <summary>Whether it is only in a cloud, on its way, or always here. null: nothing to say.</summary>
+    protected abstract void ShowSign(string? sign);
 
     /// <summary>What the file is, before someone opens it. What is inside of it is added when it was read: it has its place in a line that is there already.</summary>
     private void ShowTip(Item item)
@@ -106,6 +124,7 @@ internal abstract partial class ItemCell : Grid
             inside.Length > 0 ? $"{Words.KindOf(item)}, {inside}" : Words.KindOf(item),
             item.Size < 0 ? "" : Words.Size(item.Size),
             item.Entry.ModifiedTicksUtc <= 0 ? "" : Words.T(item.Trashed is null ? "Changed: {0}" : "Deleted: {0}", Words.FullDate(item.Modified)),
+            ItemClouds.Text(item),
             folders ? Words.Place(item.Folder) : ""
         }.Where(line => line.Length > 0));
     }
@@ -121,7 +140,8 @@ internal abstract partial class ItemCell : Grid
 
     public static string Said(Item item) => string.Join(", ", new[]
     {
-        item.ShownName, Words.Kind(item.Kind), item.IsFolder || item.Size < 0 ? "" : Words.Size(item.Size), item.Entry.ModifiedTicksUtc <= 0 ? "" : Words.Date(item.Modified)
+        item.ShownName, Words.Kind(item.Kind), item.IsFolder || item.Size < 0 ? "" : Words.Size(item.Size), item.Entry.ModifiedTicksUtc <= 0 ? "" : Words.Date(item.Modified),
+        ItemClouds.SignOf(item) is null ? "" : ItemClouds.Text(item)
     }.Where(part => part.Length > 0));
 
     /// <summary>While the name is written in a box over it.</summary>
@@ -169,7 +189,8 @@ internal abstract partial class ItemCell : Grid
     {
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX * UiScale.Current;
         int size = Math.Min(512, (int)Math.Ceiling(PictureSize(view) * scale));
-        bool thumbnail = PictureSize(view) >= 48 || item.Kind == Engine.FileKind.Picture;
+        // Smaller than that nothing could be seen on a folder.
+        bool thumbnail = PictureSize(view) >= (item.IsFolder ? 96 : 48) || item.Kind == Engine.FileKind.Picture;
         Fallback.Kind = item.Kind;
         Fallback.Symbol = item.Symbol;
         if (item.KeepsSymbol)
@@ -287,7 +308,6 @@ internal sealed class RowCell : ItemCell
     {
         (_kind, _isFolder) = (view.View, item.Opens);
         _more.Visibility = view.View == ViewKind.Columns && item.Opens ? Visibility.Visible : Visibility.Collapsed;
-        _cloud.Visibility = item.IsOnlineOnly ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (key, text) in _facts)
             text.Text = "";
         if (view.View != ViewKind.Details)
@@ -310,6 +330,12 @@ internal sealed class RowCell : ItemCell
                     if (ItemFacts.Has(key) && view.Columns.Contains(key))
                         text.Text = TextOf(item, key);
             });
+    }
+
+    protected override void ShowSign(string? sign)
+    {
+        _cloud.Text = sign ?? "";
+        _cloud.Visibility = sign is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>What a column says. Empty as long as it was not read.</summary>
@@ -386,6 +412,27 @@ internal sealed class TileCell : ItemCell
     }
 
     protected override int PictureSize(ViewSettings view) => view.GridSize;
+
+    private TextBlock? _sign;
+    private Border? _signBack;
+
+    /// <summary>In the corner of the picture, on a ground of its own: it has to be seen on every picture.</summary>
+    protected override void ShowSign(string? sign)
+    {
+        if (sign is not null && _signBack is null)
+        {
+            _sign = Icons.Of(sign, Sizes.SmallIcon);
+            _sign.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+            _signBack = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Child = _sign, IsHitTestVisible = false };
+            _signBack.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+            _area.Children.Add(_signBack);
+        }
+
+        if (_signBack is null)
+            return;
+        _sign!.Text = sign ?? "";
+        _signBack.Visibility = sign is null ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     protected override void ShowRest(Item item, ViewSettings view, bool folders)
     {

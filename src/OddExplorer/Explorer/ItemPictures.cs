@@ -67,7 +67,7 @@ internal sealed class ItemPictures
         worker.Start();
     }
 
-    private static bool CanHaveThumbnail(Item item) => !item.IsFolder && item.Entry.Size > 0 && item.Kind is Engine.FileKind.Picture or Engine.FileKind.Video or Engine.FileKind.Document or Engine.FileKind.Audio;
+    private static bool CanHaveThumbnail(Item item) => item.IsFolder ? item is { Opens: true, IsLink: false, IsHidden: false, IsOnlineOnly: false, Label: null, Trashed: null, InZip: null } : item.InZip is null && item.Entry.Size > 0 && item.Kind is Engine.FileKind.Picture or Engine.FileKind.Video or Engine.FileKind.Document or Engine.FileKind.Audio;
     private static string KeyOf(Item item, int size) => $"{item.Path}|{item.Entry.ModifiedTicksUtc}|{item.Entry.Size}|{size}";
 
     private void Work()
@@ -105,7 +105,7 @@ internal sealed class ItemPictures
                 if (!wish.Thumbnail)
                     continue;
                 string key = KeyOf(wish.Item, wish.Size);
-                var picture = ToPicture(FilePictures.Thumbnail(path, wish.Size, wish.Item.IsOnlineOnly, CancellationToken.None));
+                var picture = ToPicture(wish.Item.IsFolder ? FolderPictures.Of(path, wish.Size, CancellationToken.None) : FilePictures.Thumbnail(path, wish.Size, wish.Item.IsOnlineOnly, CancellationToken.None));
                 _window.BeginInvoke(DispatcherPriority.Background, () =>
                 {
                     Remember(key, picture);

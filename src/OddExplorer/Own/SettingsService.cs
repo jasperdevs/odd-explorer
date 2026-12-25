@@ -137,11 +137,14 @@ public sealed class SettingsService : IDisposable
         }
     }
 
+    /// <summary>How long the window waits for a command that changes the settings.</summary>
+    internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(2);
+
     private FileStream? TurnOrNone()
     {
         try
         {
-            return Turn(TimeSpan.FromSeconds(2));
+            return Turn(Patience);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

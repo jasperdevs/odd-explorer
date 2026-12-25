@@ -180,8 +180,7 @@ move to the other side (`:76-77`), Space is the quick preview.
 
 ## To build
 
-The tables above show how it was before. Built since then: 1, 3 to 10, 12, 13, 15, 17 to 20, 22 to 28, 30, 33 and 34.
-Still open: 2, 11, 14, 16, 21, 29, 31 and 32.
+The tables above show how it was before. Built since then: everything but 14 and the second half of 32 (drop on a ZIP file).
 
 In the order of how many people meet it, and how often. The order is my judgement, not a count. S touches one or two files, M touches several, L is a new part of its own.
 
@@ -231,6 +230,7 @@ In the order of how many people meet it, and how often. The order is my judgemen
 - **A terminal inside the window.** The real terminal opens in this folder in two steps, with the user's own settings.
 - **Editing the facts in music and pictures, converting pictures.** It changes what is in the file, and our undo only knows names and places.
 - **Copy programs that hook into Explorer** ([39 votes in Files][files-top]). Our own copying has pause, check and undo. A foreign one would take them away.
+- **Looking into RAR and 7z files.** Reading them needs a lot of foreign code that takes files from strangers. They open with the app for them, and Windows itself can extract them.
 - **Themes and background pictures.** They change how it looks, not what it can do, and every one has to be checked for readable text.
 
 ## Not checked

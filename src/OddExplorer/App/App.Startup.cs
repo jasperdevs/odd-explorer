@@ -121,7 +121,7 @@ public partial class App
         else if (!quiet)
             Do(request, query);
         StartTimes.Done("window");
-        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () => { StartTimes.Done("drawn"); StartTimes.Write(); });
+        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () => { StartTimes.Done("drawn"); StartTimes.Write(); Task.Run(Unpacked.RemoveOld); });
         if (_hotkeyIsTaken && !quiet && _settings.Settings.HasSetUp)
             OpenSettings(); // it says so there, and another one can be chosen
         _ = ShowNewsAsync(byHand: false);
@@ -458,6 +458,7 @@ public partial class App
         SingleInstance.Stop();
         foreach (var window in _windows.ToList())
             window.Close();
+        Unpacked.Close();
         _shared?.Dispose();
         _finder?.Dispose();
         _settings?.Dispose();

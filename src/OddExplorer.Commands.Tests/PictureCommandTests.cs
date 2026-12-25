@@ -96,3 +96,43 @@ public sealed class PictureCommandTests : IDisposable
         Assert.Empty(_room.Names());
     }
 }
+
+/// <summary>The cloud is one of the test: what was asked of it is written down.</summary>
+public sealed class CloudCommandTests : IDisposable
+{
+    private readonly Room _room = new();
+    public void Dispose() => _room.Dispose();
+
+    [Fact]
+    public async Task Files_of_a_cloud_are_kept_and_freed()
+    {
+        string here = _room.File("here.txt"), online = _room.File("online.txt"), going = _room.File("going.txt"), none = _room.File("none.txt");
+        var acts = new List<(string, bool?)>();
+        using var cloud = new Room();
+        using var room = new Room
+        {
+            Home = cloud.Home with
+            {
+                Cloud = (file => Path.GetFileName(file) switch
+                {
+                    "here.txt" => new(OddExplorer.Shell.CloudState.Here, CanKeep: true, CanFree: true),
+                    "online.txt" => new(OddExplorer.Shell.CloudState.Online, CanKeep: true),
+                    "going.txt" => new(OddExplorer.Shell.CloudState.Syncing, CanKeep: true),
+                    _ => null,
+                }, (file, keep) => { acts.Add((file, keep)); return true; })
+            }
+        };
+        await room.Do("keep-here", here, online);
+        Assert.Equal([(here, true), (online, true)], acts);
+        acts.Clear();
+        await room.Do("free-up", here, online); // the second one is free already
+        Assert.Equal([(here, (bool?)null)], acts);
+        acts.Clear();
+        await room.Do("free-up", here, "--dry-run");
+        Assert.Equal(1, (await room.Run("free-up", going)).Code); // or the only copy would be gone
+        Assert.Equal(1, (await room.Run("keep-here", none)).Code);
+        Assert.Empty(acts);
+        Assert.Contains("only online", (await room.Do("facts", online)).Out);
+        Assert.DoesNotContain("Cloud", (await room.Do("facts", none)).Out);
+    }
+}

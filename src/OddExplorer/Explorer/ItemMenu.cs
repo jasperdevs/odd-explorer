@@ -55,6 +55,8 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         var chosen = pane.Chosen;
         if (pane.Place.Kind == PageKind.Trash)
             Trash(menu, pane, chosen);
+        else if (pane.Place.Kind == PageKind.Zip)
+            InZip(menu, pane, chosen);
         else if (chosen.Count == 0)
             Background(menu, pane);
         else
@@ -118,6 +120,11 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         }
 
         menu.Items.Add(new Separator());
+        if (commands.CanExtract)
+            menu.Items.Add(Entry("Extract all", commands.ExtractAll));
+        else if (canChange)
+            menu.Items.Add(Entry("Compress to a ZIP file", commands.Compress));
+        menu.Items.Add(new Separator());
         if (commands.CanRotate)
         {
             menu.Items.Add(Entry("Rotate left", () => commands.Rotate(right: false)));
@@ -133,6 +140,18 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
             menu.Items.Add(Entry("Open in the terminal", commands.Terminal, glyph: "\uE756"));
         }
 
+        var cloud = commands.Cloud;
+        if (cloud.CanKeep)
+        {
+            var keep = Entry("Always keep on this computer", () => commands.KeepHere(!cloud.IsKept), glyph: Icons.Cloud);
+            keep.IsChecked = cloud.IsKept;
+            menu.Items.Add(keep);
+        }
+
+        if (cloud.CanDownload)
+            menu.Items.Add(Entry("Download now", () => commands.KeepHere(true), glyph: Icons.Cloud));
+        if (cloud.CanFree)
+            menu.Items.Add(Entry("Free up space", commands.FreeUp));
         if (commands.CanShare)
             menu.Items.Add(Entry("Share", () => commands.Share(window.Handle)));
         if (commands.CanPrint)
@@ -184,6 +203,30 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         menu.Items.Add(PropertiesEntry());
         AddSystem(menu, [], folder);
         TidyLines(menu);
+    }
+
+    /// <summary>Everything in it can be read and taken out, and nothing changed.</summary>
+    private void InZip(ContextMenu menu, Pane pane, IReadOnlyList<Item> chosen)
+    {
+        if (chosen.Count > 0)
+        {
+            menu.Items.Add(Entry("Open", () => pane.Items.OpenChosen(elsewhere: false), OperatingSystem.IsMacOS() ? "Ctrl+Down" : "Enter", glyph: Icons.Open));
+            menu.Items.Add(Entry("Quick preview", window.ShowQuickPreview, "Space", glyph: "\uE7B3"));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Entry("Copy", () => commands.Copy(cut: false), "Ctrl+C", glyph: Icons.Copy));
+            if (window.HasTwoSides)
+                menu.Items.Add(Entry("Copy to the other side", () => commands.ToOtherSide(move: false), "Shift+F5"));
+            menu.Items.Add(new Separator());
+        }
+
+        menu.Items.Add(Entry("Extract all", commands.ExtractAll));
+        if (chosen.Count > 0)
+            return;
+        menu.Items.Add(new Separator());
+        menu.Items.Add(window.SortMenu(pane));
+        menu.Items.Add(window.GroupMenu(pane));
+        menu.Items.Add(Entry("Copy path", commands.CopyPath));
+        menu.Items.Add(PropertiesEntry());
     }
 
     private void Trash(ContextMenu menu, Pane pane, IReadOnlyList<Item> chosen)

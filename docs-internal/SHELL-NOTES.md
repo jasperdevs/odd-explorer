@@ -81,7 +81,22 @@ ffmpeg -f lavfi -i "color=blue:s=2560x1440:r=10:d=0.5,W,C" X large.mp4
 - Linux has no window for sharing that every desktop knows, so nothing is shown. `lp` prints at once, so the window asks first.
 - "New" on Windows leaves out entries with `Command`: they start a program that asks for more, like the one for shortcuts.
 
+## Clouds, and pictures on folders
+
+- Windows: a folder is of a cloud when `CfGetSyncRootInfoByPath` knows it. The state of a file comes from its attributes ("pinned", "recall")
+  and from its tag, with `CfGetPlaceholderStateFromAttributeTag`. No program of the cloud is asked. Old versions of Dropbox and Google Drive,
+  which only paint over icons, have no signs: that would run foreign code for every file.
+- "Always keep" and "Free up space" set the attributes that `attrib +P` and `+U` set. For a folder this goes through everything in it.
+- A file that Windows does not call a place of the cloud is "not synced yet". Hidden files are left out: many clouds never take them.
+- Nobody tells when a file has arrived. While something is on its way and can be seen, it is asked again every three seconds.
+- macOS: the keys `NSURLUbiquitousItem...`. There is no call for "Keep Downloaded", so there is only "Download now".
+- Linux has no agreed way to know any of this. Nothing is shown.
+- Pictures on folders are drawn by us, the same on all systems. Not for folders with an icon of their own, in the network, or online only.
+  On a Mac looking into Documents or Downloads would make the system ask for permission: those have icons of their own.
+
 ## Not run yet
+
+- Clouds on both systems with a real OneDrive or iCloud. `CloudFiles.Mac.cs` is written from the documentation and only compiled.
 
 - Sharing on both systems, printing on all three, and changing the background on all three: only what is offered and what would be
   started is tested, never the act. `SystemActions.Mac.cs` is written from the documentation and only compiled.

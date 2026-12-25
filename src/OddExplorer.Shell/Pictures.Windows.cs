@@ -33,6 +33,17 @@ internal static unsafe class WindowsPictures
         return (attributes & (FileAttributes.ReadOnly | FileAttributes.System)) != 0 ? path.ToLowerInvariant() : "folder";
     }
 
+    /// <summary>Many programs mark folders without a reason, so the file that would name the icon is looked at. Not for folders in the network.</summary>
+    internal static bool HasOwnIcon(string folder)
+    {
+        if (IconKey(folder, true) == "folder") return false;
+        string trimmed = Path.TrimEndingDirectorySeparator(folder);
+        if (trimmed.EndsWith(':') || trimmed.Length <= 3 || SpecialFolders.Value.Contains(trimmed)) return true;
+        var settings = new FileInfo(Path.Combine(folder, "desktop.ini"));
+        return settings is { Exists: true, Length: < 65536 } && File.ReadAllText(settings.FullName) is var text
+            && ((string[])["IconResource", "IconFile", "CLSID", "UICLSID"]).Any(name => text.Contains(name, StringComparison.OrdinalIgnoreCase));
+    }
+
     internal static Pixels? Icon(string path, bool isFolder, int size)
     {
         string key = IconKey(path, isFolder);

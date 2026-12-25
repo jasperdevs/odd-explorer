@@ -428,6 +428,8 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         pane.MenuRequested += beside => _menu.Open(pane, beside);
         pane.PreviewRequested += ShowQuickPreview;
         pane.RenameRequested += _commands.Rename;
+        pane.OpenWithRequested += (program, files) => _commands.OpenWith(pane, program, files);
+        pane.ExtractRequested += () => { pane.FocusItems(); _commands.ExtractAll(); };
         pane.Dropped += (folder, files, wish) => LetGo(pane, folder, files, wish);
         pane.Renamed += (items, item, name) => _commands.RenameTo(pane, items, item, name);
         pane.Failed += sentence => Say(sentence);
@@ -448,7 +450,8 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         menu.Items.Add(ItemMenu.Entry("Copy here", () => _commands.Drop(pane, folder, files, DropWish.Copy)));
         if (!isLent)
             menu.Items.Add(ItemMenu.Entry("Move here", () => _commands.Drop(pane, folder, files, DropWish.Move)));
-        menu.Items.Add(ItemMenu.Entry("Link here", () => _commands.Drop(pane, folder, files, DropWish.Link)));
+        if (files is not Packed)
+            menu.Items.Add(ItemMenu.Entry("Link here", () => _commands.Drop(pane, folder, files, DropWish.Link)));
         menu.Items.Add(new Separator());
         menu.Items.Add(ItemMenu.Entry("Cancel"));
         menu.PlacementTarget = pane.IsLoaded ? pane : Active; // the one of a tab behind this one is not in the window

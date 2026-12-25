@@ -61,7 +61,7 @@ public static class JsonFields
     [
         ("search, list, recent", typeof(FileRow)),
         ("search --count", typeof(CountRow)),
-        ("copy, move, duplicate, rename, rename-many, new-folder, new-file, link, delete, rotate, print, background, put-back, empty-trash, duplicates --delete, eject", typeof(DoneRow)),
+        ("copy, move, duplicate, rename, rename-many, new-folder, new-file, link, delete, zip, extract, rotate, print, background, keep-here, free-up, put-back, empty-trash, duplicates --delete, eject", typeof(DoneRow)),
         ("trash", typeof(TrashRow)),
         ("undo, redo", typeof(StepRow)),
         ("unfinished", typeof(UnfinishedRow)),
@@ -99,7 +99,7 @@ public static class JsonFields
     /// <summary>All that `error` can be.</summary>
     public static IReadOnlyList<string> Problems { get; } =
         ["not-found", "no-access", "in-use", "name-taken", "name-empty", "name-not-allowed", "name-too-long", "no-space", "too-large", "not-read", "not-written", "check-failed", "changed", "drive-gone", "into-itself", "kind-differs",
-         "no-trash", "not-in-trash", "place-unknown", "online-only", "needs-rights", "lost-parts", "not-a-file", "not-a-folder", "not-ready", "offline", "other"];
+         "no-trash", "not-in-trash", "place-unknown", "online-only", "damaged", "needs-password", "needs-rights", "lost-parts", "not-a-file", "not-a-folder", "not-ready", "offline", "other"];
 }
 
 internal static class Kinds

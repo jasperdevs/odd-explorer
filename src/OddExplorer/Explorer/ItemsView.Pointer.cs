@@ -303,20 +303,41 @@ internal sealed partial class ItemsView
         // Another file can be where a deleted one was, and that one would be taken.
         if (chosen.Count == 0 || chosen.Any(item => item.Trashed is not null))
             return;
-        var paths = chosen.Select(item => item.Path).ToArray();
+        IReadOnlyList<string> paths = chosen[0].InZip is null ? [.. chosen.Select(item => item.Path)] : Packed.Of(chosen);
         var data = new DataObject();
         var list = new System.Collections.Specialized.StringCollection();
-        list.AddRange(paths);
-        data.SetFileDropList(list);
-        (Dragged, s_asks, IsLent) = (paths, asks, OnlyLends);
+        list.AddRange([.. RealOnes(paths, chosen)]);
+        if (list.Count > 0)
+            data.SetFileDropList(list);
+        else
+            data.SetData("OddExplorer.Packed", "");
+        (Dragged, s_asks, IsLent) = (paths, asks, OnlyLends || paths is Packed);
         try
         {
-            System.Windows.DragDrop.DoDragDrop(this, data, DragDropEffects.Copy | DragDropEffects.Link | (OnlyLends ? 0 : DragDropEffects.Move));
+            System.Windows.DragDrop.DoDragDrop(this, data, paths is Packed ? DragDropEffects.Copy : DragDropEffects.Copy | DragDropEffects.Link | (OnlyLends ? 0 : DragDropEffects.Move));
         }
         finally
         {
             (Dragged, s_asks, IsLent) = (null, false, false);
             _rightDrag = false;
+        }
+    }
+
+    /// <summary>
+    /// Other programs only take files that are on the disk. Out of a ZIP file they are written there first, unless that takes long: then they can
+    /// only be dragged inside OddExplorer.
+    /// </summary>
+    private static IReadOnlyList<string> RealOnes(IReadOnlyList<string> paths, IReadOnlyList<Item> chosen)
+    {
+        if (paths is not Packed packed)
+            return paths;
+        try
+        {
+            return chosen.Sum(item => Math.Max(0, item.Size)) <= Unpacked.MostInPassing ? Unpacked.All(packed) : [];
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            return []; // letting it go says why
         }
     }
 
@@ -375,7 +396,7 @@ internal sealed partial class ItemsView
         double y = e.GetPosition(_scroller).Y;
         ScrollWhileOutside(y < 28 ? (y - 28) / 2 : y > _scroller.ActualHeight - 28 ? (y - _scroller.ActualHeight + 28) / 2 : 0);
         int row = RowAt(e.GetPosition(_canvas));
-        var over = row >= 0 && _shown.Items[row] is { IsFolder: true } folder && !files.Contains(folder.Path) ? folder : null;
+        var over = row >= 0 && _shown.Items[row] is var item && (item.Opens || item.IsProgram) && !files.Contains(item.Path) ? item : null;
         DropTarget(over);
         e.Effects = Drops.Shown(Possible(e, Wish(over, files)), e.AllowedEffects);
     }

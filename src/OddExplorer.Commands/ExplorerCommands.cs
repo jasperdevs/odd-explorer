@@ -13,12 +13,14 @@ public static class ExplorerCommands
     {
         var files = new FileCommands(home);
         var pictures = new PictureCommands(home);
+        var clouds = new CloudCommands(home);
+        var zips = new ZipCommands(home);
         var find = new FindCommands(home, files);
         var settings = new SettingCommands(home, find);
         var app = new AppCommands(home);
         return new CommandLine("oddexplorer", "finds, copies, renames, and deletes files, and looks after them.",
             find.Search, find.List, find.Recent,
-            files.Copy, files.Move, files.Duplicate, files.Rename, files.RenameMany, files.NewFolder, files.NewFile, files.Link, files.Delete, pictures.Rotate, pictures.Print, pictures.Background,
+            files.Copy, files.Move, files.Duplicate, files.Rename, files.RenameMany, files.NewFolder, files.NewFile, files.Link, files.Delete, zips.Pack, zips.Extract, pictures.Rotate, pictures.Print, pictures.Background, clouds.KeepHere, clouds.FreeUp,
             files.Trash, files.PutBack, files.EmptyTrash, files.Undo, files.Redo, files.Unfinished,
             find.Sizes, find.Largest, find.Duplicates, find.Compare, find.Facts, find.Text, find.Places, find.Eject,
             app.Open, app.Quit, settings.Index, settings.Folders, settings.LeftOut, settings.InsideFiles, settings.FavoriteFolders, settings.Settings, app.Update, app.News, app.About)

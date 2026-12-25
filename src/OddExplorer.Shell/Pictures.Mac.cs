@@ -16,11 +16,13 @@ internal static unsafe class MacPictures
         string extension = Path.GetExtension(path).ToLowerInvariant();
         if (!isFolder) return extension.Length < 2 ? "file" : extension;
         string trimmed = path.Length > 1 ? Path.TrimEndingDirectorySeparator(path) : path;
-        // Apps and other bundles are folders with an ending. Finder marks the folders in the home folder and at the top.
-        if (extension.Length > 1 || trimmed == "/" || trimmed == Xdg.Home || Path.GetDirectoryName(trimmed) is "/" or "/Volumes" or "/Users" || Path.GetDirectoryName(trimmed) == Xdg.Home) return path;
-        // A folder with a picture of its own keeps it in a file with this name.
-        return File.Exists(Path.Combine(trimmed, "Icon\r")) ? path : "folder";
+        // Apps and other bundles are folders with an ending.
+        return extension.Length > 1 || HasOwnIcon(trimmed) ? path : "folder";
     }
+
+    /// <summary>Finder marks the folders in the home folder and at the top. One with a picture of its own keeps it in a file with this name.</summary>
+    internal static bool HasOwnIcon(string folder) => folder == "/" || folder == Xdg.Home || Path.GetDirectoryName(folder) is "/" or "/Volumes" or "/Users" || Path.GetDirectoryName(folder) == Xdg.Home
+        || File.Exists(Path.Combine(folder, "Icon\r"));
 
     internal static Pixels? Icon(string path, bool isFolder, int size)
     {

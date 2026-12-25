@@ -224,6 +224,8 @@ internal sealed class JobsPanel : Border
             JobKind.Undo => Words.T("Undoing"),
             JobKind.Redo => Words.T("Doing it again"),
             JobKind.Restore => Words.T(count == 1 ? "Putting it back" : "Putting {0} files back", Words.Number(count)),
+            JobKind.Compress => Words.T("Making a ZIP file"),
+            JobKind.Extract => Words.T("Extracting"),
             _ => Words.T("Making it")
         };
     }
@@ -243,6 +245,8 @@ internal sealed class JobsPanel : Border
             JobKind.Undo => Words.T("Undone"),
             JobKind.Redo => Words.T("Done again"),
             JobKind.Restore => count == 1 ? Words.T("Put {0} back", one) : Words.T("Put {0} files back", Words.Number(count)),
+            JobKind.Compress => Words.T("Made {0}", one),
+            JobKind.Extract => count == 1 ? Words.T("Extracted {0}", one) : Words.T("Extracted {0} files", Words.Number(count)),
             _ => ""
         };
     }
@@ -272,6 +276,8 @@ internal sealed class JobsPanel : Border
         ProblemKind.NotInTrash => Words.T(Words.OnWindows ? "It is not in the Recycle Bin anymore" : "It is not in the Trash anymore"),
         ProblemKind.PlaceUnknown => Words.T("Nobody knows where it was"),
         ProblemKind.OnlineOnly => Words.T("It is only online"),
+        ProblemKind.Damaged => Words.T("The ZIP file is damaged"),
+        ProblemKind.NeedsPassword => Words.T("It needs a password, and OddExplorer can't open those"),
         _ => problem.Detail is { Length: > 0 } detail ? detail : Words.T("It did not work")
     };
 

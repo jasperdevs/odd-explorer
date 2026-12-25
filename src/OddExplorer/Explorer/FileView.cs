@@ -123,6 +123,13 @@ internal sealed class FileView : Grid
             return;
         AutomationProperties.SetName(this, item.ShownName);
         var ct = loading.Token;
+        if (item.InZip is { } && item.IsFolder || item.InZip is not null && item.Size > Unpacked.MostInPassing)
+        {
+            Sized?.Invoke(null);
+            Say(item.IsFolder ? Words.Size(item.Size) : Words.T("It is too large to be shown out of the ZIP file. Extract it first."));
+            return;
+        }
+
         if (item.IsFolder && !item.IsOnlineOnly)
         {
             Sized?.Invoke(null);
@@ -152,6 +159,8 @@ internal sealed class FileView : Grid
             _shownAt = Environment.TickCount64;
             if (isHeld)
                 await Task.Delay(60, ct);
+            if (item.InZip is { } packed)
+                path = await Task.Run(() => Unpacked.One(packed.Zip, packed.Inside, ct), ct);
             if (Pictures.Contains(extension) && await Task.Run(() => PreviewPane.LoadPicture(path, _isLarge ? 3840 : 640), ct) is { } picture)
             {
                 // Reading does not stop halfway, so another file can be shown by now.
@@ -229,6 +238,11 @@ internal sealed class FileView : Grid
         catch (OperationCanceledException)
         {
             // Another file is chosen already.
+        }
+        catch (IOException ex) when (item.InZip is not null)
+        {
+            if (!ct.IsCancellationRequested)
+                Say(JobsPanel.Why(Files.ZipFolder.WhyNot(ex, item.InZip.Value.Zip)));
         }
         catch (Exception ex)
         {

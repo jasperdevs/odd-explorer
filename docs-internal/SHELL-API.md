@@ -98,6 +98,14 @@ public sealed class LooseFolder(string target, CancellationToken cancel, Action?
 }
 public static class WebLinks { (string Name, byte[] Content)? Make(string address, string? title); }     // .url, .webloc or .desktop
 
+public static class CloudFiles                               // Windows (Cloud Files API) and macOS. None of it on the window's thread
+{
+    bool IsSynced(string folder);    // once for a folder. false for nearly all, and then nothing else has to be asked
+    CloudFacts Look(string path, bool isFolder);   // State None, Here, Online, Kept or Syncing; CanKeep, CanDownload, CanFree. Downloads nothing
+    bool Keep(string path, bool on = true);  bool FreeUp(string path);     // the program of the cloud does it later
+}
+public static class FolderPictures { Pixels? Of(string folder, int size, CancellationToken ct); }   // null: only the icon. Not in the network
+
 public static class SystemActions                            // what the system does with files. Can... is quick enough for a menu
 {
     bool CanShare(files);  Task<bool> ShareAsync(nint window, files);      // Windows 10 2004 and later, macOS. On the window's thread

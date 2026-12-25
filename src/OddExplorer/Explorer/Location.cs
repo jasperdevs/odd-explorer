@@ -5,13 +5,27 @@ using OddExplorer.UI;
 
 namespace OddExplorer.Explorer;
 
-internal enum PageKind { Home, Folder, Search, Trash }
+internal enum PageKind { Home, Folder, Search, Trash, Zip }
 
 /// <summary>Where a tab is: a folder, or one of the pages that are no folder.</summary>
 internal sealed record Location(PageKind Kind, string Path = "", string Query = "", Filters? Filters = null)
 {
     public static readonly Location Home = new(PageKind.Home), Trash = new(PageKind.Trash);
     public static Location Folder(string path) => new(PageKind.Folder, path);
+
+    /// <summary>A folder inside a ZIP file.</summary>
+    /// <param name="inside">With "/" between the names, as it stands in the file. "": all of it.</param>
+    public static Location Zip(string path, string inside = "") => new(PageKind.Zip, path, inside);
+
+    /// <summary>For an address that goes on inside a ZIP file: "C:\a.zip\b". null when it does not. Reads the disk.</summary>
+    public static Location? InZip(string path)
+    {
+        string text = System.IO.Path.TrimEndingDirectorySeparator(path);
+        for (string? at = text; at is { Length: > 0 }; at = System.IO.Path.GetDirectoryName(at))
+            if (ZipFolder.IsZip(at) && File.Exists(at))
+                return Zip(at, text[at.Length..].Trim(System.IO.Path.DirectorySeparatorChar).Replace(System.IO.Path.DirectorySeparatorChar, '/'));
+        return null;
+    }
 
     /// <summary>
     /// As the sidebar read them last. A title is asked for all the time, and asking the system about a network drive that does not
@@ -23,16 +37,17 @@ internal sealed record Location(PageKind Kind, string Path = "", string Query = 
     {
         PageKind.Home => Words.T("Home"),
         PageKind.Trash => TrashName,
+        PageKind.Zip => System.IO.Path.GetFileName(Query.Length > 0 ? Query : Path),
         PageKind.Search => Query.Length > 0 ? $"“{Query}”" : Words.T("Search"),
         _ => System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(Path)) is { Length: > 0 } name ? name : Drives.FirstOrDefault(drive => Finder.Same(drive.Path, Path))?.Name ?? Path
     };
 
     public static string TrashName => Words.T(Words.OnWindows ? "Recycle Bin" : "Trash");
-    public Location? Parent => Kind == PageKind.Folder && System.IO.Path.GetDirectoryName(System.IO.Path.TrimEndingDirectorySeparator(Path)) is { Length: > 0 } parent ? Folder(parent) : Kind == PageKind.Home ? null : Home;
+    public Location? Parent => Kind == PageKind.Zip ? Query.Length == 0 ? Folder(System.IO.Path.GetDirectoryName(Path)!) : Zip(Path, Query.LastIndexOf('/') is > 0 and var cut ? Query[..cut] : "") : Kind == PageKind.Folder && System.IO.Path.GetDirectoryName(System.IO.Path.TrimEndingDirectorySeparator(Path)) is { Length: > 0 } parent ? Folder(parent) : Kind == PageKind.Home ? null : Home;
 
     /// <summary>The words for tabs that are opened again next time.</summary>
-    public string Saved => Kind switch { PageKind.Folder => Path, PageKind.Trash => "trash:", _ => "home:" };
-    public static Location FromSaved(string saved) => saved switch { "trash:" => Trash, "home:" or "" => Home, _ => Folder(saved) };
+    public string Saved => Kind switch { PageKind.Folder => Path, PageKind.Trash => "trash:", PageKind.Zip => $"zip:{Path}\n{Query}", _ => "home:" };
+    public static Location FromSaved(string saved) => saved switch { "trash:" => Trash, "home:" or "" => Home, _ when saved.StartsWith("zip:", StringComparison.Ordinal) && saved.Split('\n') is [var zip, var inside] => Zip(zip[4..], inside), _ => Folder(saved) };
 
     /// <summary>
     /// What someone typed or pasted into the address bar: with quotation marks, "~", %NAMES%, doubled backslashes, a file address, or relative to

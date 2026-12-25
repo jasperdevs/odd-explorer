@@ -36,6 +36,11 @@ internal sealed class Pane : Grid, IDisposable
     private int _searches;
     private bool _renameWhenThere, _openFirst;
     private readonly NarrowBar _narrow = new();
+    private readonly ZipBar _zipBar = new();
+    private ZipFolder? _zip;
+    private DateTime _zipChanged;
+    private string? _zipProblem;
+    private bool _readsZip;
 
     /// <summary>A place with what was seen there, so that going back shows exactly that.</summary>
     private sealed class Visit(Location place)
@@ -55,6 +60,8 @@ internal sealed class Pane : Grid, IDisposable
         SetRow(_items, 1);
         SetRow(_message, 1);
         Children.Add(_narrow);
+        Children.Add(_zipBar);
+        _zipBar.Requested += () => ExtractRequested?.Invoke();
         Children.Add(_items);
         Children.Add(_message);
         _narrow.Changed += _model.Narrow;
@@ -75,7 +82,7 @@ internal sealed class Pane : Grid, IDisposable
         {
             _slow.Stop();
             // The files of the folder before must not stand under the name of this one.
-            if (IsLate && Place.Kind == PageKind.Folder && _columns is null)
+            if (IsLate && Place.Kind is PageKind.Folder or PageKind.Zip && _columns is null)
             {
                 _items.Show(Arranged.Nothing, _items.View, fromTop: true);
                 Arrived();
@@ -152,6 +159,10 @@ internal sealed class Pane : Grid, IDisposable
     public event Action<UIElement?>? MenuRequested;
     public event Action? PreviewRequested;
     public event Action? RenameRequested;
+    public event Action? ExtractRequested;
+
+    /// <summary>Files were let go over a program.</summary>
+    public event Action<string, IReadOnlyList<string>>? OpenWithRequested;
     public event Action<string, IReadOnlyList<string>, DropWish>? Dropped;
     public event Action<ItemsView, Item, string>? Renamed;
     public event Action<string>? Failed;
@@ -168,13 +179,15 @@ internal sealed class Pane : Grid, IDisposable
         items.ViewChanged += Use;
         items.Renamed += (item, name) => Renamed?.Invoke(items, item, name);
         items.Seen = AskForSize;
-        items.WhatWouldHappen = (target, files, wish) => (target?.Path ?? folder()) is { } to && Place.Kind != PageKind.Trash ? Commands.WishFor(to, files, wish, ItemsView.IsLent) : null;
+        items.WhatWouldHappen = (target, files, wish) => target is { IsProgram: true } ? files is Loose ? null : DropWish.Copy : (target?.Path ?? folder()) is { } to && Place.Kind is not (PageKind.Trash or PageKind.Zip) ? Commands.WishFor(to, files, wish, ItemsView.IsLent) : null;
         items.Dropped += (target, files, wish) =>
         {
-            if ((target?.Path ?? folder()) is { } to && Place.Kind != PageKind.Trash)
+            if (target is { IsProgram: true })
+                OpenWithRequested?.Invoke(target.Path, files);
+            else if ((target?.Path ?? folder()) is { } to && Place.Kind is not (PageKind.Trash or PageKind.Zip))
                 Dropped?.Invoke(to, files, wish);
         };
-        items.SpringOpened += target => Go(Location.Folder(target.Path));
+        items.SpringOpened += target => Go(PlaceOf(target));
     }
 
     private void Follow(ItemsView items)
@@ -233,7 +246,7 @@ internal sealed class Pane : Grid, IDisposable
     public void Up()
     {
         if (Place.Parent is { } parent)
-            Go(parent, Place.Kind == PageKind.Folder ? [Path.GetFileName(Path.TrimEndingDirectorySeparator(Place.Path)) is { Length: > 0 } name ? name : Place.Path] : null);
+            Go(parent, Place.Kind == PageKind.Zip ? [Place.Title] : Place.Kind == PageKind.Folder ? [Path.GetFileName(Path.TrimEndingDirectorySeparator(Place.Path)) is { Length: > 0 } name ? name : Place.Path] : null);
     }
 
     internal void Remember()
@@ -251,6 +264,9 @@ internal sealed class Pane : Grid, IDisposable
         _openFirst = false;
         IsLate = true;
         _narrow.Leave();
+        _zipBar.Visibility = Place.Kind == PageKind.Zip ? Visibility.Visible : Visibility.Collapsed;
+        if (Place.Kind != PageKind.Zip)
+            _zip = null;
         _items.OnlyLends = Place.Kind == PageKind.Home;
         _items.ShowsExtensions = Space.Explorer.ShowExtensions;
         _items.ShowsFolders = Place.Kind is PageKind.Search or PageKind.Trash;
@@ -280,6 +296,10 @@ internal sealed class Pane : Grid, IDisposable
                 break;
             case PageKind.Trash:
                 ShowTrash(isNew: true);
+                break;
+            case PageKind.Zip:
+                ShowZip(isNew: true);
+                _slow.Start();
                 break;
             case PageKind.Search:
                 _ = SearchAsync(isNew: true);
@@ -480,6 +500,43 @@ internal sealed class Pane : Grid, IDisposable
             StateChanged?.Invoke();
         }), TaskScheduler.Default);
     }
+
+    /// <summary>What is in a ZIP file. It is read again when the file is another one than before.</summary>
+    private void ShowZip(bool isNew)
+    {
+        int turn = ++_searches;
+        var place = Place;
+        _readsZip = true;
+        var (known, changed) = (_zip, _zipChanged);
+        var view = Space.Memory.For("zip:");
+        if (view.View == ViewKind.Columns)
+            view = view with { View = ViewKind.Details };
+        Task.Run(() =>
+        {
+            var now = System.IO.File.GetLastWriteTimeUtc(place.Path);
+            var zip = known?.Path == place.Path && changed == now ? known : ZipFolder.Read(place.Path);
+            return (Zip: zip, Changed: now, Page: ZipPage.Build(zip, place.Query, view, Space.Explorer, DateTime.UtcNow));
+        }).ContinueWith(made => Dispatcher.BeginInvoke(() =>
+        {
+            if (turn != _searches)
+                return;
+            _slow.Stop();
+            _readsZip = false;
+            _zipProblem = made.IsFaulted ? JobsPanel.Why(ZipFolder.WhyNot(made.Exception.GetBaseException(), place.Path)) : made.Result.Page is null ? Words.T("This folder is not there anymore") : null;
+            if (!made.IsFaulted)
+                (_zip, _zipChanged) = (made.Result.Zip, made.Result.Changed);
+            _zipBar.Extract.IsEnabled = _zipProblem is null && _zip is { Files: > 0 };
+            _items.Show(_zipProblem is null ? made.Result.Page! : Arranged.Nothing, view, isNew);
+            Arrived();
+            ComeBack();
+            SelectWaiting(_items);
+            ShowMessage();
+            StateChanged?.Invoke();
+        }), TaskScheduler.Default);
+    }
+
+    /// <summary>Where a folder of a list leads. One in a ZIP file is no folder of the disk.</summary>
+    private static Location PlaceOf(Item item) => item.InZip is { } inside ? Location.Zip(inside.Zip, inside.Inside) : item.IsZip ? Location.Zip(item.Path) : Location.Folder(item.Path);
 
     private ViewSettings _searchView = new() { Sort = SortKey.Folder, Columns = [SortKey.Modified, SortKey.Size] };
     private bool _searchSorted;
@@ -708,6 +765,10 @@ internal sealed class Pane : Grid, IDisposable
                 Space.Memory.Keep(Place.Saved, view);
                 ShowTrash(isNew: false);
                 break;
+            case PageKind.Zip:
+                Space.Memory.Keep("zip:", view);
+                ShowZip(isNew: false);
+                break;
         }
 
         StateChanged?.Invoke();
@@ -728,6 +789,9 @@ internal sealed class Pane : Grid, IDisposable
                 break;
             case PageKind.Trash:
                 ShowTrash(isNew: false);
+                break;
+            case PageKind.Zip:
+                ShowZip(isNew: false);
                 break;
             case PageKind.Search:
                 _ = SearchAsync(isNew: false);
@@ -768,17 +832,18 @@ internal sealed class Pane : Grid, IDisposable
     {
         if (Place.Kind == PageKind.Trash || IsLate)
             return;
-        var folders = items.Where(item => item.Opens).ToList();
+        // A ZIP file is looked into like a folder, unless it is one of many files that are opened.
+        var folders = items.Where(item => item.Opens || item.IsZip && item.InZip is null && items.Count == 1).ToList();
         if (folders.Count == 1 && items.Count == 1 && !elsewhere)
         {
-            Go(Location.Folder(folders[0].Path));
+            Go(PlaceOf(folders[0]));
             return;
         }
 
         const int most = 15; // nobody wants to open 500 by accident
         foreach (var folder in folders.Take(most))
-            ElsewhereRequested?.Invoke(Location.Folder(folder.Path));
-        foreach (var file in items.Where(item => !item.Opens).Take(most))
+            ElsewhereRequested?.Invoke(PlaceOf(folder));
+        foreach (var file in items.Where(item => !folders.Contains(item)).Take(most))
             OpenFile(file);
         if (folders.Count > most || items.Count - folders.Count > most)
             Failed?.Invoke(Words.T("Only the first {0} were opened", Words.Number(most)));
@@ -788,6 +853,16 @@ internal sealed class Pane : Grid, IDisposable
     {
         try
         {
+            if (file.InZip is { } packed)
+            {
+                string unpacked = Unpacked.One(packed.Zip, packed.Inside);
+                if (file.IsZip)
+                    Dispatcher.BeginInvoke(() => Go(Location.Zip(unpacked)));
+                else
+                    FileActions.Open(unpacked);
+                return;
+            }
+
             // A shortcut to a folder: Windows would show that in its own explorer.
             if (OperatingSystem.IsWindows() && file.Extension.Equals("lnk", StringComparison.OrdinalIgnoreCase) && Shortcuts.TargetOf(file.Path) is { } target && System.IO.Directory.Exists(target))
             {
@@ -800,7 +875,7 @@ internal sealed class Pane : Grid, IDisposable
         }
         catch (Exception ex)
         {
-            Dispatcher.BeginInvoke(() => Failed?.Invoke(ex.Message));
+            Dispatcher.BeginInvoke(() => Failed?.Invoke(file.InZip is { } packed ? JobsPanel.Why(ZipFolder.WhyNot(ex, packed.Zip)) : ex.Message));
         }
     });
 
@@ -834,6 +909,16 @@ internal sealed class Pane : Grid, IDisposable
                 break;
             case PageKind.Folder when _model.Shown.Items.Length == 0 && _items.Count == 0 && !_items.HasGroups:
                 Say(Words.T("This folder is empty"), _model.Hidden > 0 ? Words.Count(_model.Hidden, "There is one hidden file.", "There are {0} hidden files.") : Words.T("Drop files here, or paste them."));
+                break;
+            case PageKind.Zip when _readsZip:
+                if (!_slow.IsEnabled && _items.Count == 0)
+                    Say(Words.T("Opening the ZIP file"), "");
+                break;
+            case PageKind.Zip when _zipProblem is { } problem:
+                Say(problem, "", ("Try again", Refresh));
+                break;
+            case PageKind.Zip when _items.Count == 0:
+                Say(Words.T("There is nothing in it"), "");
                 break;
             case PageKind.Trash when _items.Count == 0:
                 Say(Words.T("Nothing was deleted"), "");

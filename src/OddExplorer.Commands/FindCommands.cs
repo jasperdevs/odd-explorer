@@ -569,6 +569,8 @@ internal sealed class FindCommands(Home home, FileCommands files)
             var facts = row.IsFolder ? new Dictionary<string, string>() : Shell.FileFacts.Read(file, run.Stop).ToDictionary(fact => fact.Name, fact => fact.Value);
             if (Files.Shortcuts.TargetOf(file) is { } target)
                 facts["Leads to"] = target;
+            if (CloudCommands.Look(home, file, row.IsFolder) is { } cloud)
+                facts["Cloud"] = CloudCommands.Say(cloud.State);
             string before = first ? "" : Environment.NewLine;
             first = false;
             run.Result(new FactsRow(file, row.Kind, row.IsFolder, row.Size, row.Modified, row.Created, facts), RowJson.Rows.FactsRow, one => before + string.Join(Environment.NewLine,

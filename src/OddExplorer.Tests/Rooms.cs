@@ -12,7 +12,17 @@ namespace OddExplorer.Tests;
 internal static class Rooms
 {
     public static readonly string[] All = ["Search", "SearchEmpty", "SearchNothing", "SearchPicture", "SearchFilter", "SearchLarge", "SearchNarrow", "Settings", "SettingsExplorer", "SettingsFolders", "SettingsInside", "SettingsAbout", "SettingsLinks", "Setup", "SetupTry", "SetupTried", "Space", "SpaceFolders", "SpaceDuplicates", "Rename", "Question",
-        "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerGroups", "ExplorerTree", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "ExplorerFilter", "ExplorerBoxes", "ExplorerJobs", "ExplorerFull", "ExplorerPictures", "QuickPicture", "QuickText", "RenameMany", "Exists"];
+        "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerGroups", "ExplorerTree", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "ExplorerFilter", "ExplorerBoxes", "ExplorerJobs", "ExplorerFull", "ExplorerPictures", "ExplorerZip", "QuickPicture", "QuickText", "RenameMany", "Exists"];
+
+    private static string MadeZip(MadeUpFiles files)
+    {
+        string zip = files.PathOf("Documents/Taxes and trip.zip");
+        System.IO.Compression.ZipFile.CreateFromDirectory(files.PathOf("Documents/Taxes"), zip);
+        using var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Update);
+        foreach (string picture in Directory.GetFiles(files.PathOf("Pictures/2026 Lake trip")))
+            System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(archive, picture, "Lake trip/" + Path.GetFileName(picture));
+        return zip;
+    }
 
     public static Window Open(string name, MadeUpFiles files)
     {
@@ -111,6 +121,7 @@ internal static class Rooms
             "ExplorerGrid" or "ExplorerPreview" or "QuickPicture" => Location.Folder(files.PathOf("Pictures/2026 Lake trip")),
             "ExplorerTree" => Location.Folder(files.PathOf("Projects/weather-station/pictures")),
             "ExplorerList" => Location.Folder(files.Root),
+            "ExplorerZip" => Location.Zip(MadeZip(files)),
             "ExplorerFull" => Location.Folder(files.PathOf("Documents")),
             "ExplorerPictures" => Location.Folder(files.PathOf("Pictures")),
             "ExplorerGroups" or "ExplorerBoxes" => Location.Folder(files.PathOf("Downloads")),

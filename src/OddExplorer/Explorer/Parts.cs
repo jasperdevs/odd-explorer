@@ -95,7 +95,7 @@ internal sealed class DetailsPane : Border
             Add("Changed", Words.FullDate(item.Modified));
         if (item.Entry.CreatedTicksUtc > 0)
             Add("Created", Words.FullDate(item.Created));
-        if (item.IsFolder || item.IsOnlineOnly || item.Label is not null)
+        if (item.IsFolder || item.IsOnlineOnly || item.Label is not null || item.InZip is not null)
             return;
         try
         {

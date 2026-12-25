@@ -162,11 +162,14 @@ internal sealed class FolderTree : IDisposable
 
             if (_isDisposed)
                 return;
-            bool isOther = found is not null && Put(node, found) || node.Note != note;
+            TreeNode? renamed = null;
+            bool isOther = found is not null && Put(node, found, out renamed) || node.Note != note;
             node.Note = note;
             again = node.IsReading = node.ReadAgain;
             if (isOther)
                 Tell(node);
+            foreach (var open in renamed is null ? [] : AllOpen(renamed).ToList())
+                _ = Read(open);
         }
         while (again);
         Watch(node);
@@ -179,11 +182,24 @@ internal sealed class FolderTree : IDisposable
     }
 
     /// <summary>Folders that are there still are the same ones, with everything that is open in them. False when nothing changed.</summary>
-    private static bool Put(TreeNode node, List<Entry> found)
+    /// <param name="renamed">A Mac does not always say that a folder has another name now. When one is gone and one is new, it is taken for that one,
+    /// and what is open in it stays open. It has to be read again, because it could be another one after all.</param>
+    private static bool Put(TreeNode node, List<Entry> found, out TreeNode? renamed)
     {
+        renamed = null;
         var before = node.Children;
         var known = before?.ToDictionary(child => child.Name, StringComparer.Ordinal) ?? [];
         bool isOther = before is null || before.Count != found.Count;
+        if (known.Count > 0 && known.Values.Where(child => !found.Exists(entry => entry.Name == child.Name)).Take(2).ToList() is [{ IsOpen: true } one]
+            && found.Where(entry => !known.ContainsKey(entry.Name)).Take(2).ToList() is [var other])
+        {
+            LetGo(one); // the old place is not watched any more
+            known.Remove(one.Name);
+            one.Name = other.Name;
+            known[one.Name] = renamed = one;
+            isOther = true;
+        }
+
         var now = new List<TreeNode>(found.Count);
         foreach (var entry in found)
         {

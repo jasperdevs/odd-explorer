@@ -43,6 +43,9 @@ internal sealed class Item(string folder, Entry entry)
 
     /// <summary>What <see cref="ItemFacts"/> found inside. null: nobody asked yet.</summary>
     public Shell.ColumnFacts? Facts { get; set; }
+
+    /// <summary>What <see cref="ItemClouds"/> knows. null: nobody asked yet, or no cloud has it.</summary>
+    public Shell.CloudFacts? Cloud { get; set; }
     public long Size => IsFolder ? FolderSize ?? -1 : Entry.Size;
 
     /// <summary>The letters that the search found.</summary>
@@ -50,6 +53,15 @@ internal sealed class Item(string folder, Entry entry)
 
     /// <summary>Lies in the Recycle Bin or the Trash.</summary>
     public TrashedItem? Trashed { get; init; }
+
+    /// <summary>Is in a ZIP file, under this name. Its path leads to nothing on the disk.</summary>
+    public (string Zip, string Inside)? InZip { get; init; }
+
+    /// <summary>Files that are let go over it are opened with it.</summary>
+    public bool IsProgram => Trashed is null && InZip is null && Services.Receivers.Is(Entry.Name, IsFolder);
+
+    /// <summary>A ZIP file to look into.</summary>
+    public bool IsZip => !IsFolder && Trashed is null && ZipFolder.IsZip(Name);
 
     /// <summary>Where its content is now. Something else can be at the old place of what is in the trash.</summary>
     public string ContentPath => Trashed?.Path ?? Path;
@@ -75,6 +87,8 @@ internal sealed class Item(string folder, Entry entry)
     {
         if ((entry.ModifiedTicksUtc, entry.Size) != (Entry.ModifiedTicksUtc, Entry.Size))
             Facts = null;
+        if (entry != Entry)
+            Cloud = null;
         Entry = entry;
         _path = null;
     }

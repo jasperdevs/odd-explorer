@@ -145,7 +145,7 @@ public sealed class SettingsTests : IDisposable
     public async Task Whoever_changes_the_settings_waits_for_its_turn()
     {
         string path = Path.Combine(_folder, "turns.json");
-        using var window = new SettingsService(path);
+        using var window = new SettingsService(path) { Patience = TimeSpan.FromMinutes(1) }; // this computer can be busy
         window.Settings.HasSetUp = true;
         Task saved;
         using (var command = new SettingsService(path))

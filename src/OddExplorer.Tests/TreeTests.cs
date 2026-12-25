@@ -55,7 +55,11 @@ public class TreeTests
         }
     });
 
-    private static void Open(Sidebar sidebar, string path) => sidebar.LineOf(path)!.Open!(true);
+    private static void Open(Sidebar sidebar, string path)
+    {
+        AppThread.Until(() => sidebar.LineOf(path)?.Open is not null, "The place is not in the sidebar.");
+        sidebar.LineOf(path)!.Open!(true);
+    }
 
     private static string[] Under(Sidebar sidebar, string place) => [.. sidebar.ShownTree.SkipWhile(name => name != place).Skip(1).TakeWhile(name => name.StartsWith(' '))];
 

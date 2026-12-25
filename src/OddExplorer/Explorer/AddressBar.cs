@@ -101,11 +101,12 @@ internal sealed class AddressBar : Border
     /// <summary>From the drive or the own folder down to here.</summary>
     internal static List<(string Name, string? Path)> PartsOf(Location place)
     {
-        if (place.Kind != PageKind.Folder)
+        if (place.Kind is not (PageKind.Folder or PageKind.Zip))
             return [(place.Title, null)];
         var parts = new List<(string, string?)>();
         string home = Path.TrimEndingDirectorySeparator(Words.Home);
-        for (string? at = Path.TrimEndingDirectorySeparator(place.Path); at is { Length: > 0 }; at = Path.GetDirectoryName(at))
+        string whole = place.Kind == PageKind.Zip ? Packed.PathOf(place.Path, place.Query) : place.Path;
+        for (string? at = Path.TrimEndingDirectorySeparator(whole); at is { Length: > 0 }; at = Path.GetDirectoryName(at))
         {
             // "Home" stands for everything above the own folder, as on Linux and the Mac.
             bool isHome = Finder.Same(at, home);
@@ -116,6 +117,10 @@ internal sealed class AddressBar : Border
 
         return parts;
     }
+
+    /// <summary>Inside a ZIP file the last parts are no folders of the disk.</summary>
+    private Location To(string path) => _place.Kind == PageKind.Zip && path.Length >= _place.Path.Length && path.StartsWith(_place.Path, StringComparison.Ordinal)
+        ? Location.Zip(_place.Path, path[_place.Path.Length..].Trim(Path.DirectorySeparatorChar).Replace(Path.DirectorySeparatorChar, '/')) : Location.Folder(path);
 
     private static string NameOfHome() => KnownPlaces.Current.Standard().FirstOrDefault(place => place.Kind == PlaceKind.Home)?.Name is { Length: > 0 } name ? name : Path.GetFileName(Path.TrimEndingDirectorySeparator(Words.Home));
 
@@ -154,7 +159,7 @@ internal sealed class AddressBar : Border
             {
                 var menu = ItemMenu.New();
                 foreach (var (name, path) in parts.Take(first).Reverse())
-                    menu.Items.Add(ItemMenu.Named(name, () => Requested?.Invoke(Location.Folder(path!))));
+                    menu.Items.Add(ItemMenu.Named(name, () => Requested?.Invoke(To(path!))));
                 menu.PlacementTarget = more;
                 menu.Placement = PlacementMode.Bottom;
                 menu.IsOpen = true;
@@ -170,14 +175,16 @@ internal sealed class AddressBar : Border
         if (path is null)
             return part;
         part.ToolTip = path;
-        part.Click += (_, _) => Requested?.Invoke(Location.Folder(path));
+        part.Click += (_, _) => Requested?.Invoke(To(path));
         part.MouseDown += (_, e) =>
         {
             if (e.ChangedButton != MouseButton.Middle)
                 return;
             e.Handled = true;
-            ElsewhereRequested?.Invoke(Location.Folder(path));
+            ElsewhereRequested?.Invoke(To(path));
         };
+        if (To(path).Kind == PageKind.Zip)
+            return part;
         DropTarget.Make(part, () => path, (files, wish) => Dropped?.Invoke(path, files, wish), over =>
         {
             _springsTo = over ? path : null;
@@ -192,7 +199,7 @@ internal sealed class AddressBar : Border
     {
         Button arrow = null!;
         arrow = Small("\uE76C", Words.T("Folders in it"), () => _ = ShowFolders(arrow, path));
-        arrow.Visibility = path is null ? Visibility.Collapsed : Visibility.Visible;
+        arrow.Visibility = path is null || To(path).Kind == PageKind.Zip ? Visibility.Collapsed : Visibility.Visible;
         return arrow;
     }
 
@@ -245,7 +252,7 @@ internal sealed class AddressBar : Border
         _parts.Visibility = Visibility.Collapsed;
         _box.Visibility = Visibility.Visible;
         _completes = false;
-        _box.Text = text ?? (_place.Kind == PageKind.Folder ? _place.Path : "");
+        _box.Text = text ?? (_place.Kind == PageKind.Folder ? _place.Path : _place.Kind == PageKind.Zip ? Packed.PathOf(_place.Path, _place.Query) : "");
         SetResourceReference(BorderBrushProperty, "AccentFillColorDefaultBrush");
         _box.UpdateLayout();
         _box.Focus();
@@ -312,18 +319,19 @@ internal sealed class AddressBar : Border
         // Everything about the disk is asked beside the window: the address may lead to a computer that is off.
         int turn = ++_entered;
         bool isTerminal = folder.Length > 0 && typed.ToLowerInvariant() is "cmd" or "powershell" or "pwsh" or "wt" or "terminal" or "bash";
-        var (path, isFile, isFolderHere) = await Task.Run(() =>
+        var (path, isFile, isFolderHere, zip) = await Task.Run(() =>
         {
             try
             {
                 if (isTerminal && Directory.Exists(Path.Combine(folder, typed)))
-                    return (Path.Combine(folder, typed), false, true);
+                    return (Path.Combine(folder, typed), false, true, null);
                 string? read = isTerminal ? null : Location.Read(typed, folder);
-                return (read, read is not null && Files.Folder.Get(read) is { IsFolder: false }, false);
+                var entry = read is null ? null : Files.Folder.Get(read);
+                return (read, entry is { IsFolder: false }, false, read is not null && entry is not { IsFolder: true } ? Location.InZip(read) : null);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
-                return (Location.Read(typed, folder), false, false); // the page of the folder says what is wrong
+                return (Location.Read(typed, folder), false, false, null); // the page of the folder says what is wrong
             }
         });
         // Whoever went on meanwhile stays where they are.
@@ -333,6 +341,8 @@ internal sealed class AddressBar : Border
             TerminalRequested?.Invoke(folder);
         else if (path is null)
             SearchRequested?.Invoke(typed);
+        else if (zip is not null)
+            Requested?.Invoke(zip);
         else if (isFile)
             FileRequested?.Invoke(path);
         else

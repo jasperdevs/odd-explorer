@@ -1,8 +1,5 @@
-20261225-122654
-key Ctrl+,
-wait 600
-click 1455 385
-click 1330 385
+20261225-122718
+click 1090 385
 wait 500
 key Home
 key Down
@@ -10,3 +7,7 @@ key Down
 key Enter
 wait 900
 key Esc
+key Alt+F4
+wait 1500
+start
+wait 2500

@@ -1,11 +1,11 @@
-20261225-121008
-key Ctrl+Z
-key Alt+Up
-key Ctrl+Shift+N
-type My things
-key Enter
+20261225-121033
+wait 1500
+shell (Get-ChildItem).Name -join ', '
+move 700 600
+key F5
 key F2
-type Undo
+type a:b
 key Enter
+wait 1500
 key Esc
 key Esc

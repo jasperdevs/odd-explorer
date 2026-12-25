@@ -1,5 +1,11 @@
-20261225-163712
+20261225-163754
 key Enter
 wait 900
-key Enter
+click 433 524
+click 855 569
+wait 500
 wait 900
+shell grep -r . C
+key Ctrl+Z
+wait 1200
+shell grep -r . C

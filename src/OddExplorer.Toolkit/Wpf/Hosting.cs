@@ -446,6 +446,13 @@ internal sealed class WindowHost : AvaloniaWindow
             _window.WasActivated(false);
             _frame?.Update();
         };
+        // While a dialog is open the window takes no keys. When it closes, the system says that the window is active before it can be used
+        // again here, so the focus was refused, and it does not say so twice: no key would arrive until a click.
+        Surface.View.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsEffectivelyEnabledProperty && Surface.View.IsEffectivelyEnabled && IsActive)
+                Surface.View.Focus();
+        };
         PositionChanged += (_, _) => Follow();
         Resized += (_, _) =>
         {

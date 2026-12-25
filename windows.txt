@@ -1,12 +1,6 @@
-20261225-144812
-click 1213 187
-wait 1500
-key Escape
-key Escape
-wait 500
-click 1093 172
-wait 1500
-key Ctrl+F
-key Ctrl+A
-type goldfinch
+20261225-144910
+click 730 172
+wait 2000
+key Down
+key Ctrl+Enter
 wait 1500

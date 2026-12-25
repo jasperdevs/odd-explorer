@@ -1,16 +1,12 @@
-20261225-152320
-click 997 225
-wait 700
-click 260 135 Ctrl
-key Delete
-wait 900
-key Escape
-wait 300
-shell (gci Looks).Name -join ','
-key Ctrl+Comma
-wait 800
-click 432 216
-type size
-wait 700
+20261225-152408
+key Alt+Down
+wait 400
+key End
 key Enter
+wait 1500
+key Escape
 wait 700
+key Space
+wait 900
+key Space
+wait 300

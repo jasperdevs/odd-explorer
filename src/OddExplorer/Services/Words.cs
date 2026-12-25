@@ -52,6 +52,13 @@ internal static class Words
         return local.Year == today.Year ? local.ToString("d MMM", culture) : local.ToString("d MMM yyyy", culture);
     }
 
+    /// <summary>In a list of files, where the time tells one from the other.</summary>
+    public static string DateAndTime(DateTime utc, DateTime? now = null)
+    {
+        string date = Date(utc, now), time = utc.Year < 1971 ? "" : utc.ToLocalTime().ToString("t", LocalizationService.CurrentCulture);
+        return date.Length == 0 || date == time ? date.Length == 0 ? "" : T("Today, {0}", time) : $"{date}, {time}";
+    }
+
     public static string FullDate(DateTime utc) => utc.Year < 1971 ? "" : utc.ToLocalTime().ToString("g", LocalizationService.CurrentCulture);
 
     /// <summary>"Documents › Taxes › 2024": the way to a folder, without the part that is the same for everything of someone.</summary>

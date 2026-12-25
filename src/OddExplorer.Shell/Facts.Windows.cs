@@ -36,7 +36,7 @@ internal static unsafe class WindowsFacts
         else if (Number(store, new Key(Video, 3)) is > 0 and var across && Number(store, new Key(Video, 4)) is > 0 and var down) facts["Size"] = Words.Size(across, down);
         if (Number(store, new Key(Sound, 3)) is > 0 and var length) facts["Length"] = Words.Length(TimeSpan.FromTicks(length));
         if (Number(store, new Key(Document, 14)) is > 0 and var pages) facts["Pages"] = pages.ToString();
-        if (Date(store, new Key(Photo, 36867)) is { } taken) facts["Taken"] = Words.Date(taken);
+        if (Date(store, new Key(Photo, 36867)) is { } taken) Words.Taken(facts, taken);
         foreach (var (name, key) in (ReadOnlySpan<(string, Key)>)[("Title", new(Document, 2)), ("Author", new(Document, 4)), ("Artist", new(Music, 2)), ("Album", new(Music, 4)),
                      ("Camera", new(Photo, 272)), ("Company", new(Maker, 15)), ("Version", new(Program, 4))])
             if (Text(store, key) is { Length: > 0 } text) facts[name] = text;

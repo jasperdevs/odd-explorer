@@ -14,7 +14,13 @@ internal interface ICommandsHost
     void Say(string sentence, bool canUndo = false, string? command = null);
     bool Ask(string title, string message, string answer, bool danger);
     void Follow(Job job);
+
+    /// <param name="done">What is said when it is done, instead of the usual sentence.</param>
+    void Follow(Job job, Func<string>? done);
     void ShowRenameMany(IReadOnlyList<Item> items);
+
+    /// <summary>Out of the trash and gone, after a question.</summary>
+    void DeleteTrashed(Pane pane, IReadOnlyList<Item> items);
 
     /// <summary>Files that are cut look pale everywhere, on both sides and in all tabs.</summary>
     void ShowCut(IReadOnlyCollection<string> paths);
@@ -60,13 +66,15 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     });
 
     /// <param name="move">On a Mac files are not cut: they are copied, and moved when Option is held while pasting.</param>
-    public void Paste(bool move = false) => Try(() =>
+    /// <param name="into">The chosen folder, instead of the one that is open.</param>
+    public void Paste(bool move = false, string? into = null) => Try(() =>
     {
-        if (Folder is not { } folder)
+        if ((into ?? Folder) is not { } folder)
             return;
         if (FileClipboard.Current.Get() is not { } files)
         {
-            host.Say(Words.T("There are no copied files"));
+            if (FileClipboard.Current.GetLoose() is not { } loose || !Bring(Pane, folder, loose, isPasted: true))
+                host.Say(Words.T("There are no copied files"));
             return;
         }
 
@@ -100,6 +108,9 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         }
     });
 
+    /// <summary>The one folder that is chosen, when something can be put into it.</summary>
+    public string? ChosenFolder => !IsTrash && Pane.Chosen is [{ Opens: true } one] ? one.Path : null;
+
     private JobOptions Options => new(Verify: space.Explorer.CheckCopies);
 
     public void PasteLinks() => Try(() =>
@@ -116,6 +127,12 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
 
     public void Delete(bool forever = false) => Try(() =>
     {
+        if (IsTrash)
+        {
+            host.DeleteTrashed(Pane, Pane.Chosen);
+            return;
+        }
+
         if (!CanChange)
             return;
         var paths = Chosen;
@@ -208,12 +225,27 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         });
     });
 
-    public void NewFile() => Try(() =>
+    public void NewFile() => NewFile(Words.T("New text file") + ".txt", default);
+
+    /// <summary>One that an app of this computer has a beginning for.</summary>
+    public void NewFile(NewFileKind kind)
+    {
+        var window = Pane.Dispatcher;
+        Task.Run(kind.Content).ContinueWith(read => window.BeginInvoke(() =>
+        {
+            if (read is { IsCompletedSuccessfully: true, Result: { } content })
+                NewFile(kind.FileName ?? LooseNames.Clean(Words.T("New {0}", kind.Name)) + kind.Extension, content);
+            else
+                host.Say(Words.T("The app has nothing to begin with for this kind of file"));
+        }), TaskScheduler.Default);
+    }
+
+    private void NewFile(string name, ReadOnlyMemory<byte> content) => Try(() =>
     {
         if (Folder is not { } folder)
             return;
         var pane = Pane;
-        var job = Jobs.NewFile(folder, Words.T("New text file") + ".txt");
+        var job = Jobs.NewFile(folder, name, content);
         host.Follow(job);
         When(job, () => { if (job.Problems.Count == 0 && job.Results.Count > 0) pane.SelectWhenThere([Path.GetFileName(job.Results[0])], rename: true); });
     });
@@ -255,7 +287,16 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     {
         string[] paths = Chosen is { Length: > 0 } chosen ? chosen : Folder is { } folder ? [folder] : [];
         if (paths.Length > 0)
-            Task.Run(() => SystemWindows.ShowProperties(window, paths));
+            Do(() => SystemWindows.ShowProperties(window, paths));
+
+        // The Mac answers only to the thread of the window.
+        static void Do(Action show)
+        {
+            if (OperatingSystem.IsMacOS())
+                show();
+            else
+                Task.Run(show);
+        }
     }
 
     public void Terminal()
@@ -264,11 +305,174 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
             Task.Run(() => SystemWindows.OpenTerminal(folder));
     }
 
+    // What the system does with files
+
+    /// <summary>Only files whose content is here. Empty as soon as something else is chosen too, or more than anybody means.</summary>
+    private string[] ChosenFiles => !IsTrash && Pane.Chosen is { Count: > 0 and <= 500 } chosen && chosen.All(item => !item.IsFolder && !item.IsOnlineOnly) ? [.. chosen.Select(item => item.Path)] : [];
+
+    public bool CanShare => SystemActions.CanShare(ChosenFiles);
+    public bool CanPrint => SystemActions.CanPrint(ChosenFiles);
+    public bool CanBeBackground => ChosenFiles is [var one] && SystemActions.CanBeBackground(one);
+    public bool CanRotate => CanChange && ChosenFiles.Length > 0 && Pane.Chosen.All(item => !item.IsLink && PictureTurner.CanTurn(item.Name));
+
+    public async void Share(nint window)
+    {
+        if (ChosenFiles is { Length: > 0 } files && !await SystemActions.ShareAsync(window, files))
+            host.Say(Words.T("Sharing did not open"));
+    }
+
+    public void Print(nint window)
+    {
+        var pane = Pane;
+        if (ChosenFiles is not { Length: > 0 } files)
+            return;
+        if (!OperatingSystem.IsLinux())
+        {
+            Act(() => SystemActions.Print(window, files), "Printing did not begin");
+            return;
+        }
+
+        // There it begins at once, so it is asked here.
+        Task.Run(SystemActions.Printer).ContinueWith(found => pane.Dispatcher.BeginInvoke(() =>
+        {
+            if (found.Result is not { } printer)
+                host.Say(Words.T("There is no printer"));
+            else if (host.Ask(files.Length == 1 ? "Print this file?" : "Print these files?", (files.Length == 1 ? Path.GetFileName(files[0]) : Words.T("{0} files", Words.Number(files.Length))) + "\n" + Words.T("The printer is {0}.", printer), "Print", danger: false))
+                Act(() => SystemActions.Print(window, files), "Printing did not begin");
+        }), TaskScheduler.Default);
+    }
+
+    public void SetBackground()
+    {
+        if (ChosenFiles is [var file])
+            Act(() => SystemActions.SetBackground(file), "The background could not be changed", "This is the background now");
+    }
+
+    /// <summary>The Mac answers only to the thread of the window. On the others it can take a moment.</summary>
+    private void Act(Func<bool> act, string otherwise, string? done = null)
+    {
+        var window = Pane.Dispatcher;
+        if (OperatingSystem.IsMacOS())
+            Say(act());
+        else
+            Task.Run(act).ContinueWith(acted => window.BeginInvoke(() => Say(acted is { IsCompletedSuccessfully: true, Result: true })), TaskScheduler.Default);
+
+        void Say(bool isDone)
+        {
+            if (!isDone)
+                host.Say(Words.T(otherwise));
+            else if (done is not null)
+                host.Say(Words.T(done));
+        }
+    }
+
+    // One after the other: who clicks twice wants the picture on its head, and the second turn has to begin with the first one.
+    private static readonly Queue<Action> Turns = new();
+    private static bool s_isTurning;
+
+    public void Rotate(bool right)
+    {
+        if (!CanRotate)
+            return;
+        var pane = Pane;
+        foreach (var group in pane.Chosen.GroupBy(item => item.Folder).Select(group => (Folder: group.Key, Files: group.Select(item => item.Path).ToArray())).ToList())
+            Turns.Enqueue(() => Turn(pane, group.Folder, group.Files, right));
+        NextTurn();
+    }
+
+    private static void NextTurn()
+    {
+        if (s_isTurning || !Turns.TryDequeue(out var turn))
+            return;
+        s_isTurning = true;
+        turn();
+    }
+
+    private void Turn(Pane pane, string folder, string[] files, bool right)
+    {
+        Arrival? arrival = null;
+        Try(() => arrival = space.Arrivals.Start(new TurnedPictures(files, right), folder, Options with { IfExists = OddExplorer.Files.Choice.Replace },
+            job => Watch(job, pane, folder, () => Words.Count(job.Results.Count, "Turned one picture", "Turned {0} pictures")), Words.T("Turning pictures")));
+        Ended().ContinueWith(_ => pane.Dispatcher.BeginInvoke(() => { s_isTurning = false; NextTurn(); }), TaskScheduler.Default);
+
+        async Task Ended()
+        {
+            if (arrival is null)
+                return;
+            await arrival.Completion.ConfigureAwait(false);
+            if (arrival.Job is { } job)
+                await job.Completion.ConfigureAwait(false);
+        }
+    }
+
+    // What comes without being a file on a disk
+
+    /// <summary>Something that can be pasted although no files were copied.</summary>
+    public static bool HasLoose
+    {
+        get
+        {
+            using var loose = FileClipboard.Current.GetLoose();
+            return loose?.Kinds.Count > 0;
+        }
+    }
+
+    /// <summary>The first of what the other program offers that works. It is closed here.</summary>
+    private bool Bring(Pane pane, string folder, LooseSource source, bool isPasted)
+    {
+        if (source.Kinds.Contains(LooseKind.Files))
+        {
+            space.Arrivals.Start(source, folder, Options, job => Watch(job, pane, folder, () => JobsPanel.Done(job)));
+            return true;
+        }
+
+        using (source)
+        {
+            string? text = isPasted ? source.Text() : null;
+            // Tables and documents bring a picture of themselves, and mean the text. A browser may give the address of a picture as its text.
+            if ((string.IsNullOrWhiteSpace(text) || WebLinks.IsAddress(text)) && source.Picture() is { } picture)
+            {
+                MakePicture(pane, folder, picture);
+                return true;
+            }
+
+            if (source.Address() is { } page && WebLinks.Make(page.Address, page.Title) is { } link)
+            {
+                Make(pane, folder, link.Name, link.Content);
+                return true;
+            }
+
+            if (string.IsNullOrWhiteSpace(text))
+                return false;
+            if (LooseText.IsPaths(text))
+                host.Say(Words.T("Only the paths of files were copied, not the files"));
+            else
+                Make(pane, folder, Words.T("Text") + ".txt", System.Text.Encoding.UTF8.GetBytes(text));
+            return true;
+        }
+    }
+
+    /// <summary>When the name is taken, the queue finds the next one. Nothing is replaced.</summary>
+    private void Make(Pane pane, string folder, string name, byte[] content)
+    {
+        var job = Jobs.NewFile(folder, name, content);
+        Watch(job, pane, folder, () => Words.T("Made {0}", Path.GetFileName(job.Results[0])));
+    }
+
+    private void MakePicture(Pane pane, string folder, (byte[] Data, string Extension) picture) =>
+        Task.Run(() => LooseData.ToSave(picture.Data, picture.Extension)).ContinueWith(made => pane.Dispatcher.BeginInvoke(() => Try(() =>
+        {
+            var (data, extension) = made.GetAwaiter().GetResult();
+            Make(pane, folder, Words.T("Picture") + extension, data);
+        })), TaskScheduler.Default);
+
     // Dropping
 
     /// <summary>What would happen with these files over that folder, or null when nothing would.</summary>
     public static DropWish? WishFor(string folder, IReadOnlyList<string> files, DropWish? wanted, bool isLent = false)
     {
+        if (files is Loose)
+            return DropWish.Copy; // it is nowhere yet
         // Not into itself, nor into something inside itself.
         if (files.Any(file => Finder.Same(file, folder) || IsInside(folder, file)))
             return null;
@@ -296,6 +500,13 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
 
     public void Drop(Pane pane, string folder, IReadOnlyList<string> files, DropWish wish) => Try(() =>
     {
+        if (files is Loose loose)
+        {
+            if (loose.Open() is not { } source || !Bring(pane, folder, source, isPasted: false))
+                host.Say(Words.T("The other app gave nothing that can be a file"));
+            return;
+        }
+
         var job = wish switch
         {
             DropWish.Move => Jobs.Move(files, folder, Options),
@@ -308,9 +519,9 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
 
     // Following what runs
 
-    private void Watch(Job job, Pane pane, string? folder)
+    private void Watch(Job job, Pane pane, string? folder, Func<string>? done = null)
     {
-        host.Follow(job);
+        host.Follow(job, done);
         var before = pane.Chosen.ToList();
         string? place = pane.Folder;
         When(job, () =>

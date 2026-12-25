@@ -10,18 +10,19 @@ namespace OddExplorer.Explorer;
 internal static class Arranger
 {
     /// <summary>An item as it was at one moment.</summary>
-    internal readonly record struct Copy(Item Item, Entry Entry, long Size)
+    internal readonly record struct Copy(Item Item, Entry Entry, long Size, Shell.ColumnFacts? Facts = null)
     {
         public bool IsFolder => (Entry.Flags & Files.EntryFlags.Folder) != 0;
         public string Name => Item.Label ?? Entry.Name;
+        public bool IsHidden => (Entry.Flags & (Files.EntryFlags.Hidden | Files.EntryFlags.System)) != 0;
         public string Extension => IsFolder ? "" : System.IO.Path.GetExtension(Entry.Name);
     }
 
-    public static Arranged Arrange(IReadOnlyCollection<Copy> all, ViewSettings view, bool showHidden, bool foldersFirst, DateTime now)
+    public static Arranged Arrange(IReadOnlyCollection<Copy> all, ViewSettings view, bool showHidden, bool foldersFirst, DateTime now, string filter = "")
     {
         var items = new List<Copy>(all.Count);
         foreach (var item in all)
-            if (showHidden || (item.Entry.Flags & (Files.EntryFlags.Hidden | Files.EntryFlags.System)) == 0)
+            if ((showHidden || !item.IsHidden) && Fits(item.Name, filter))
                 items.Add(item);
         var names = new NaturalOrder(LocalizationService.CurrentCulture);
         Comparison<Copy> by = view.Sort switch
@@ -31,9 +32,15 @@ internal static class Arranger
             SortKey.Size => (a, b) => a.Size.CompareTo(b.Size),
             SortKey.Kind => (a, b) => Compare(a.Extension, b.Extension),
             SortKey.Folder => (a, b) => names.Compare(a.Item.Folder, b.Item.Folder),
+            SortKey.Taken => (a, b) => Nullable.Compare(a.Facts?.Taken, b.Facts?.Taken),
+            SortKey.Length => (a, b) => (a.Facts?.Seconds ?? 0).CompareTo(b.Facts?.Seconds ?? 0),
+            SortKey.Pixels => (a, b) => Pixels(a).CompareTo(Pixels(b)),
+            SortKey.Artist => (a, b) => names.Compare(a.Facts?.Artist ?? "", b.Facts?.Artist ?? ""),
+            SortKey.Title => (a, b) => names.Compare(a.Facts?.Title ?? "", b.Facts?.Title ?? ""),
             _ => (a, b) => names.Compare(a.Name, b.Name)
         };
         int direction = view.Descending ? -1 : 1;
+        bool byFacts = ItemFacts.Has(view.Sort);
         bool grouped = view.Group != GroupKey.None && view.View != ViewKind.Columns;
         var today = now.ToLocalTime().Date;
         var groups = grouped ? items.ToDictionary(item => item.Item, item => GroupOf(item, view.Group, today)) : null;
@@ -48,6 +55,9 @@ internal static class Arranger
                 return title;
             if (foldersFirst && a.IsFolder != b.IsFolder)
                 return a.IsFolder ? -1 : 1;
+            // Whoever sorts by the artist looks for artists: files without one come last, in both directions.
+            if (byFacts && IsEmpty(a, view.Sort) is var empty && empty != IsEmpty(b, view.Sort))
+                return empty ? 1 : -1;
             int order = by(a, b) * direction;
             if (order != 0)
                 return order;
@@ -68,6 +78,29 @@ internal static class Arranger
 
         return new Arranged([.. items.Select(item => item.Item)], made);
     }
+
+    private static long Pixels(Copy item) => item.Facts is { } facts ? (long)facts.Width * facts.Height : 0;
+
+    private static bool IsEmpty(Copy item, SortKey key) => item.Facts is not { } facts || key switch
+    {
+        SortKey.Taken => facts.Taken is null,
+        SortKey.Length => facts.Seconds == 0,
+        SortKey.Pixels => facts.Width == 0,
+        SortKey.Artist => facts.Artist is null,
+        _ => facts.Title is null
+    };
+
+    /// <summary>What is not in a folder, such as search results, by something that has to be read first. null when nobody wants it any more.</summary>
+    public static async Task<Arranged?> ByFacts(IReadOnlyList<Item> items, ViewSettings view, CancellationToken ct, Action<int>? read = null)
+    {
+        if (await ItemFacts.ReadAll(items, ct, read).ConfigureAwait(false) is not { } facts)
+            return null;
+        return Arrange([.. items.Select((item, i) => new Copy(item, item.Entry, item.Size, facts[i]))], view, showHidden: true, foldersFirst: false, DateTime.UtcNow);
+    }
+
+    internal static bool Fits(string name, string filter) => filter.Length == 0
+        || (filter.AsSpan().ContainsAny('*', '?') ? System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(filter, name)
+            : CultureInfo.InvariantCulture.CompareInfo.IndexOf(name, filter, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0);
 
     /// <summary>Large folders are put in order in parts, on several processors, and the parts are then joined two by two.</summary>
     internal static List<T> Sorted<T>(List<T> items, Comparison<T> order)

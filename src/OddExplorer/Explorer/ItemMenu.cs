@@ -75,21 +75,28 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         {
             menu.Items.Add(Entry("Open in a new tab", () => pane.Items.OpenChosen(elsewhere: true), OperatingSystem.IsMacOS() ? null : "Ctrl+Enter"));
             if (one)
+            {
+                menu.Items.Add(Entry("Open in a new window", () => window.OpenElsewhere(Location.Folder(first.Path)), OperatingSystem.IsMacOS() ? null : "Shift+Enter"));
                 menu.Items.Add(Entry("Open beside", () => window.OpenBeside(Location.Folder(first.Path))));
+            }
         }
         else if (one && !first.IsFolder)
         {
             menu.Items.Add(OpenWithMenu(first.Path));
         }
 
-        if (pane.Place.Kind == PageKind.Search && one)
+        if (pane.Place.Kind == PageKind.Search && one || pane.Place.Kind == PageKind.Home && one && !first.IsFolder)
             menu.Items.Add(Entry("Show in its folder", () => pane.Go(Location.Folder(first.Folder), [first.Name])));
+        if (one && (first.IsLink || OperatingSystem.IsWindows() && first.Extension.Equals("lnk", StringComparison.OrdinalIgnoreCase)))
+            menu.Items.Add(Entry(OperatingSystem.IsWindows() ? "Open file location" : "Show the original", () => ShowOriginal(pane, first)));
         menu.Items.Add(Entry("Quick preview", window.ShowQuickPreview, "Space", glyph: "\uE7B3"));
         menu.Items.Add(new Separator());
         if (canChange)
             menu.Items.Add(Entry("Cut", () => commands.Copy(cut: true), "Ctrl+X", glyph: "\uE8C6"));
         menu.Items.Add(Entry("Copy", () => commands.Copy(cut: false), "Ctrl+C", glyph: Icons.Copy));
         menu.Items.Add(Entry("Copy path", commands.CopyPath, "Ctrl+Shift+C"));
+        if (commands.ChosenFolder is { } into && (FileClipboard.Current.Get() is not null || Commands.HasLoose))
+            menu.Items.Add(Entry("Paste into this folder", () => commands.Paste(into: into), "Ctrl+Shift+V", glyph: "\uE77F"));
         if (canChange)
         {
             if (window.HasTwoSides)
@@ -111,42 +118,70 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         }
 
         menu.Items.Add(new Separator());
+        if (commands.CanRotate)
+        {
+            menu.Items.Add(Entry("Rotate left", () => commands.Rotate(right: false)));
+            menu.Items.Add(Entry("Rotate right", () => commands.Rotate(right: true)));
+        }
+
+        if (commands.CanBeBackground)
+            menu.Items.Add(Entry("Set as background", commands.SetBackground));
+        menu.Items.Add(new Separator());
         if (one && first.Opens)
         {
             menu.Items.Add(window.IsFavorite(first.Path) ? Entry("Remove from favorites", () => window.SetFavorite(first.Path, false)) : Entry("Add to favorites", () => window.SetFavorite(first.Path, true), glyph: "\uE734"));
             menu.Items.Add(Entry("Open in the terminal", commands.Terminal, glyph: "\uE756"));
         }
 
+        if (commands.CanShare)
+            menu.Items.Add(Entry("Share", () => commands.Share(window.Handle)));
+        if (commands.CanPrint)
+            menu.Items.Add(Entry("Print", () => commands.Print(window.Handle)));
         if (OperatingSystem.IsWindows() && one && first.Extension.ToUpperInvariant() is "EXE" or "BAT" or "CMD" or "MSI" or "LNK")
             menu.Items.Add(Entry("Run as administrator", () => Task.Run(() => SystemWindows.RunAsAdministrator(first.Path))));
-        if (!OperatingSystem.IsMacOS())
-            menu.Items.Add(Entry("Properties", () => commands.Properties(window.Handle), "Alt+Enter", glyph: "\uE946"));
+        menu.Items.Add(PropertiesEntry());
         AddSystem(menu, [.. chosen.Select(item => item.Path)], null);
         TidyLines(menu);
     }
+
+    private MenuItem PropertiesEntry() => OperatingSystem.IsMacOS()
+        ? Entry("Get Info", () => commands.Properties(window.Handle), "Ctrl+I", glyph: "\uE946")
+        : Entry("Properties", () => commands.Properties(window.Handle), "Alt+Enter", glyph: "\uE946");
+
+    /// <summary>To the file that a shortcut leads to.</summary>
+    private void ShowOriginal(Pane pane, Item link) => Task.Run(() => Shortcuts.TargetOf(link.Path) is { } target ? (target, System.IO.Path.Exists(target)) : (null, false)).ContinueWith(found => pane.Dispatcher.BeginInvoke(() =>
+    {
+        if (found.Result is not ({ } target, var isThere))
+            window.Say(Words.T("This does not lead to a file"));
+        else if (!isThere || System.IO.Path.GetDirectoryName(target) is not { Length: > 0 } folder)
+            window.Say(Words.T("{0} is not there anymore", target));
+        else
+            pane.Go(Location.Folder(folder), [System.IO.Path.GetFileName(target)]);
+    }), TaskScheduler.Default);
 
     private void Background(ContextMenu menu, Pane pane)
     {
         if (pane.Folder is not { } folder)
             return;
         menu.Items.Add(Entry("New folder", () => commands.NewFolder(), "Ctrl+Shift+N", glyph: "\uE8F4"));
-        menu.Items.Add(Entry("New text file", commands.NewFile, glyph: "\uE8A5"));
+        menu.Items.Add(NewMenu(commands));
         menu.Items.Add(new Separator());
         bool hasFiles = FileClipboard.Current.Get() is not null;
-        menu.Items.Add(Entry("Paste", () => commands.Paste(), "Ctrl+V", hasFiles, "\uE77F"));
+        menu.Items.Add(Entry("Paste", () => commands.Paste(), "Ctrl+V", hasFiles || Commands.HasLoose, "\uE77F"));
         menu.Items.Add(Entry("Paste as links", commands.PasteLinks, isEnabled: hasFiles));
         if (space.Jobs.NextUndo is not null)
             menu.Items.Add(Entry("Undo", commands.Undo, "Ctrl+Z", glyph: "\uE7A7"));
         menu.Items.Add(new Separator());
         menu.Items.Add(window.SortMenu(pane));
         menu.Items.Add(window.GroupMenu(pane));
+        if (pane.CanNarrow)
+            menu.Items.Add(Entry("Filter this folder", pane.Narrow, "Ctrl+Shift+F", glyph: Icons.Search));
         menu.Items.Add(Entry("Refresh", pane.Refresh, OperatingSystem.IsMacOS() ? "Ctrl+R" : "F5", glyph: "\uE72C"));
         menu.Items.Add(new Separator());
         menu.Items.Add(Entry("Copy path", commands.CopyPath));
         menu.Items.Add(window.IsFavorite(folder) ? Entry("Remove from favorites", () => window.SetFavorite(folder, false)) : Entry("Add to favorites", () => window.SetFavorite(folder, true), glyph: "\uE734"));
         menu.Items.Add(Entry("Open in the terminal", commands.Terminal, glyph: "\uE756"));
-        if (!OperatingSystem.IsMacOS())
-            menu.Items.Add(Entry("Properties", () => commands.Properties(window.Handle), "Alt+Enter", glyph: "\uE946"));
+        menu.Items.Add(PropertiesEntry());
         AddSystem(menu, [], folder);
         TidyLines(menu);
     }
@@ -156,8 +191,31 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         // A Mac only tells where things were that OddExplorer deleted itself.
         if (chosen.Any(item => item.Trashed?.From is not null))
             menu.Items.Add(Entry("Put back", () => window.RestoreTrashed(pane, chosen), glyph: "\uE7A7"));
+        if (chosen.Count > 0)
+            menu.Items.Add(Entry("Delete forever", () => window.DeleteTrashed(pane, chosen), OperatingSystem.IsMacOS() ? "Ctrl+Back" : "Delete"));
         if (pane.Items.Count > 0)
             menu.Items.Add(Entry(Words.OnWindows ? "Empty the Recycle Bin" : "Empty the Trash", () => window.EmptyTrash(pane), glyph: Icons.Delete));
+    }
+
+    /// <summary>Files that this computer has a beginning for. They are looked for when someone goes there, and come below what is there already.</summary>
+    public static MenuItem NewMenu(Commands commands)
+    {
+        // A Mac has nothing to add.
+        if (OperatingSystem.IsMacOS())
+            return Entry("New text file", commands.NewFile, isEnabled: commands.CanPutHere, glyph: "\uE8A5");
+        var all = Entry("New", isEnabled: commands.CanPutHere, glyph: "\uE8A5");
+        all.Items.Add(Entry("Text file", commands.NewFile));
+        bool asked = false;
+        all.SubmenuOpened += async (_, _) =>
+        {
+            if (asked)
+                return;
+            asked = true;
+            var kinds = await Task.Run(() => NewFiles.Kinds().Select(kind => (Kind: kind, Icon: FilePictures.Icon("new" + kind.Extension, isFolder: false, 16))).ToList());
+            foreach (var (kind, icon) in kinds)
+                all.Items.Add(Named(kind.Name, () => commands.NewFile(kind), icon is null ? null : ItemPictures.ToPicture(icon)));
+        };
+        return all;
     }
 
     /// <summary>The programs that open files like this one. They are looked for when someone goes there.</summary>

@@ -73,6 +73,8 @@ internal sealed class QuestionDialog : Window
 
         UIElement[] answers = question.Kind switch
         {
+            // With several to come: bring what is newer, and leave the rest.
+            QuestionKind.Exists when question.MoreLikeThis > 0 => [Answer("Skip", Choice.Skip), Answer("Only newer", Choice.ReplaceOlder), Answer("Replace", Choice.Replace), Answer("Keep both", Choice.KeepBoth, does: true)],
             QuestionKind.Exists => [Answer("Skip", Choice.Skip), Answer("Replace", Choice.Replace), Answer("Keep both", Choice.KeepBoth, does: true)],
             QuestionKind.FolderExists => [Answer("Skip", Choice.Skip), Answer("Keep both", Choice.KeepBoth), Answer("Merge", Choice.Merge, does: true)],
             QuestionKind.DeleteForever => [Answer("Cancel", Choice.Cancel, does: true), Answer("Delete forever", Choice.Continue)],
@@ -115,6 +117,8 @@ internal sealed class QuestionDialog : Window
             Loaded += (_, _) => button.Focus();
         if (choice == Choice.Replace)
             button.ToolTip = Words.T(Words.OnWindows ? "The one that is there goes to the Recycle Bin." : "The one that is there goes to the Trash.");
+        if (choice == Choice.ReplaceOlder)
+            button.ToolTip = Words.T("Replaces the one that is there only when the one you bring is newer.");
         return button;
     }
 

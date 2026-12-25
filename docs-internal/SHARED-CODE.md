@@ -41,11 +41,12 @@ styles in `App.xaml` go the same way.
 | `src/OddExplorer.Desktop/Own/MacIcons.cs` | `UI/MacIcons.cs` | More icons have a counterpart from macOS |
 | `src/OddExplorer.Desktop/Own/MacApp.cs` | none | We are in the Dock, with a menu. OddSnap is only in the menu bar |
 | `src/OddExplorer.Toolkit/Fonts/Icons.ttf` | `Fonts/Icons.ttf` | More icons. Made by `build-icons.py` next to it; an icon that is not in there shows nothing on Linux |
+| `src/OddExplorer.Toolkit/Wpf/DragDrop.cs` | `Wpf/DragDrop.cs` | What is held over a window also answers for the formats of the system (`text/x-moz-url`, `image/png`, `XdndDirectSave0`). Only its class `Dropped` is different |
 | `src/OddExplorer.Desktop/Own/SystemParts.cs` | `Services/SystemParts.cs` | Only the parts that the shared code asks for |
 | `src/OddExplorer.Desktop/Services/HotkeyService.cs` | `Services/HotkeyService.cs` | One shortcut |
 | `src/OddExplorer/UI/SettingsWindow.xaml`, `.xaml.cs` | the same | Frame, sidebar and cards are theirs. The pages are ours and are built in code |
 | `src/OddExplorer.Desktop/UI/SettingsWindow.Desktop.cs` | the same | Without the parts about their pages |
-| `src/OddExplorer/UI/SetupWizard.xaml`, `.xaml.cs` | the same | The frame is theirs, the three pages are ours |
+| `src/OddExplorer/UI/SetupWizard.xaml`, `.xaml.cs` | the same | The frame is theirs, the two pages are ours, as in "First start" of the design |
 
 ## Where we differ from the design of the family
 

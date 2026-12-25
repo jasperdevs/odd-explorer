@@ -29,6 +29,27 @@
 - **Facts** are read from the file's header first (the same on all systems), then from the system.
 - `net9.0` on Windows has everything but PDF pages, which need WinRT.
 
+## Things without a file (`Loose*.cs`)
+
+- **Two steps.** The other program writes into a hidden folder (`.<12 letters>.oddexplorer-loose`) in the target. What is complete is
+  brought to its place by a normal copy job: that asks, shows, stops and undoes like every other. It writes the data twice. A call in
+  OddExplorer.Files that takes the files over by renaming would save that.
+- **A note** for each hidden folder is in `arrivals`, beside the journal, and is held open while the app lives. The next start removes what
+  a crash left, but not what a copy that was cut off still needs.
+- **Who can wait** (`IDataObjectAsyncCapability`) is read on a thread of its own. All others, classic Outlook too, are read in the drop on
+  the window's thread: they take everything back after the answer, and Office refuses other threads. Our window paints between two pieces.
+- **WPF hides that interface.** `LooseData.Behind` looks for the object in WPF's private fields. When it is not found, only the waiting is lost.
+- **A FileDrop that says no** is a browser that still loads (Chromium's `DownloadURL`). It is asked again for 3 s after the drop.
+- **Never "moved"** as the answer, and `EndOperation` says "copy": otherwise Outlook deletes the mail.
+- **Names** go through `LooseNames`: no `..`, drive, server, stream or device name gets through, and everything stays in the hidden folder.
+- **Marks.** `ZoneIdentifier` of the source, or 3 for formats that only browsers have. Not on a `.url` with only an address in it.
+- **Macs.** Avalonia registers only `public.data`, so the types of `NSFilePromiseReceiver` are added to its view, and the pasteboard of the
+  drag is read directly. The block for the answers stays in memory: nobody says when the last call was.
+- **Linux.** Avalonia keeps the window of the source to itself, so the property of `XdndDirectSave0` is read and written over a second
+  connection to X11. Avalonia waits at most 5 s for an answer, and the window stands still meanwhile: a program that saves for longer counts
+  as broken off. It takes a `text/uri-list` as files, so a list with only web addresses comes through `text/x-moz-url` or as text.
+  A Wayland window without XWayland has no direct save.
+
 ## What the test runners need
 
 - `ODDEXPLORER_TEST_DESKTOP=1` turns on the tests that open windows, use the clipboard or change settings. Never on a PC somebody uses.
@@ -49,10 +70,27 @@ ffmpeg -display_rotation -90 -i up.mp4 -c copy -movflags +faststart turned.mp4
 ffmpeg -f lavfi -i "color=blue:s=2560x1440:r=10:d=0.5,W,C" X large.mp4
 ```
 
+## Share, print, rotate, background, new files
+
+- Rotating a JPEG changes only the note in the Exif part that says which side is up. Programs that do not read it (a few old ones) show the
+  picture as before. A JPEG that has pictures behind the first one (MPF) and no such note is refused: they are found by counting bytes.
+- A PNG has no such note that programs believe, so its pixels are packed again. Refused: interlaced ones, moving ones, parts that nobody
+  knows and that say they belong to the pixels, and more than 1 GB unpacked.
+- Printing on Windows is the verb "print" of the shell, asked with `AssocQueryString` (command, drop target or delegate) and invoked for all
+  files at once. Explorer stops at 15 files, and so do we.
+- Linux has no window for sharing that every desktop knows, so nothing is shown. `lp` prints at once, so the window asks first.
+- "New" on Windows leaves out entries with `Command`: they start a program that asks for more, like the one for shortcuts.
+
 ## Not run yet
+
+- Sharing on both systems, printing on all three, and changing the background on all three: only what is offered and what would be
+  started is tested, never the act. `SystemActions.Mac.cs` is written from the documentation and only compiled.
 
 - `Video.Linux.cs`, `Video.Mac.cs` and the calls for them in `Apple.Mac.cs`: written from the documentation. Only `VideoEngine` and
   `FrameStore` ran (on Windows). The rest of the Linux and macOS code runs on Actions.
+- `Loose.Mac.cs`, and the part of `Loose.Linux.cs` that talks to X11: written from the documentation, only compiled. The rest of the Linux
+  part ran on Windows with a made-up program.
+- `Loose.Windows.cs` with real programs (Outlook, browsers, a phone) and the real clipboard. The tests have a made-up data object.
 - Videos on a Mac with an Intel processor, where some calls are made in another way.
 - On Windows: invoking an entry of the real menu, the properties window, "Open with" (starting an app and the dialog), the terminal,
   "Run as administrator", the network drive dialog, the real registry, the real clipboard. The first two, the registry and the clipboard

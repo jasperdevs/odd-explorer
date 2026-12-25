@@ -11,8 +11,8 @@ namespace OddExplorer.Tests;
 /// <summary>Every window of the app, open and filled with made-up files, for the pictures of all of them.</summary>
 internal static class Rooms
 {
-    public static readonly string[] All = ["Search", "SearchEmpty", "SearchNothing", "SearchPicture", "SearchFilter", "SearchLarge", "SearchNarrow", "Settings", "SettingsExplorer", "SettingsFolders", "SettingsInside", "SettingsAbout", "SettingsLinks", "Setup", "SetupFiles", "SetupDone", "Space", "SpaceFolders", "SpaceDuplicates", "Rename", "Question",
-        "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerGroups", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "ExplorerJobs", "ExplorerFull", "ExplorerPictures", "QuickPicture", "QuickText", "RenameMany", "Exists"];
+    public static readonly string[] All = ["Search", "SearchEmpty", "SearchNothing", "SearchPicture", "SearchFilter", "SearchLarge", "SearchNarrow", "Settings", "SettingsExplorer", "SettingsFolders", "SettingsInside", "SettingsAbout", "SettingsLinks", "Setup", "SetupTry", "SetupTried", "Space", "SpaceFolders", "SpaceDuplicates", "Rename", "Question",
+        "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerGroups", "ExplorerTree", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "ExplorerFilter", "ExplorerBoxes", "ExplorerJobs", "ExplorerFull", "ExplorerPictures", "QuickPicture", "QuickText", "RenameMany", "Exists"];
 
     public static Window Open(string name, MadeUpFiles files)
     {
@@ -38,11 +38,13 @@ internal static class Rooms
                 if (name == "SettingsLinks")
                     settings.ScrollToEnd();
                 return settings;
-            case "Setup" or "SetupFiles" or "SetupDone":
-                var setup = new SetupWizard(files.Service);
+            case "Setup" or "SetupTry" or "SetupTried":
+                var setup = new SetupWizard(files.Service, finder);
                 setup.Show();
                 AppThread.Settle();
-                setup.GoTo(name switch { "SetupFiles" => 1, "SetupDone" => 2, _ => 0 });
+                setup.GoTo(name == "Setup" ? 0 : 1);
+                if (name == "SetupTried")
+                    setup.Tried();
                 return setup;
             case "Space" or "SpaceFolders" or "SpaceDuplicates":
                 var space = new SpaceWindow(finder, name switch { "SpaceFolders" => SpacePage.Folders, "SpaceDuplicates" => SpacePage.Duplicates, _ => SpacePage.Files });
@@ -107,21 +109,33 @@ internal static class Rooms
         {
             "ExplorerHome" => Location.Home,
             "ExplorerGrid" or "ExplorerPreview" or "QuickPicture" => Location.Folder(files.PathOf("Pictures/2026 Lake trip")),
+            "ExplorerTree" => Location.Folder(files.PathOf("Projects/weather-station/pictures")),
             "ExplorerList" => Location.Folder(files.Root),
             "ExplorerFull" => Location.Folder(files.PathOf("Documents")),
             "ExplorerPictures" => Location.Folder(files.PathOf("Pictures")),
-            "ExplorerGroups" => Location.Folder(files.PathOf("Downloads")),
+            "ExplorerGroups" or "ExplorerBoxes" => Location.Folder(files.PathOf("Downloads")),
             "ExplorerEmpty" => Location.Folder(files.PathOf("Desktop")),
             "ExplorerColumns" when IsForSite => Location.Folder(files.PathOf("Documents")),
             _ => Location.Folder(files.PathOf("Documents/Taxes"))
         };
         if (name == "ExplorerList")
             space.Memory.Keep(start.Path, new ViewSettings { View = ViewKind.List });
+        if (name == "ExplorerTree")
+        {
+            Directory.CreateDirectory(start.Path);
+            foreach (string picture in Directory.GetFiles(files.PathOf("Pictures/2026 Lake trip")))
+                File.Copy(picture, Path.Combine(start.Path, Path.GetFileName(picture)));
+            space.Explorer.TreeFollows = true;
+            space.Memory.Keep(start.Path, new ViewSettings { Columns = [SortKey.Modified, SortKey.Pixels, SortKey.Kind, SortKey.Size], Sort = SortKey.Pixels, Descending = true });
+        }
+
         if (name == "ExplorerGrid")
             space.Memory.Keep(start.Path, new ViewSettings { View = ViewKind.Grid, GridSize = 144 });
         if (name == "ExplorerColumns")
             space.Memory.Keep(start.Path, new ViewSettings { View = ViewKind.Columns });
-        if (name == "ExplorerGroups")
+        if (name == "ExplorerBoxes")
+            (space.Explorer.ShowCheckBoxes, space.Explorer.SmallRows) = (true, true);
+        if (name is "ExplorerGroups" or "ExplorerBoxes")
             space.Memory.Keep(start.Path, new ViewSettings { Group = GroupKey.Kind });
         var window = new ExplorerWindow(space, [start, Location.Folder(files.PathOf(name == "ExplorerPictures" ? "Documents" : "Pictures")), Location.Folder(files.PathOf("Projects/weather-station"))]);
         window.Show();
@@ -136,6 +150,22 @@ internal static class Rooms
         if (name != "ExplorerEmpty")
             AppThread.Until(() => window.Active.Items.Count > 0, "The folder stayed empty.");
         AppThread.Settle();
+        if (name == "ExplorerFilter")
+        {
+            window.Active.Narrow();
+            window.Active.NarrowBar.Box.Text = "invoice";
+            AppThread.Settle();
+        }
+
+        if (name == "ExplorerBoxes")
+        {
+            window.Active.Items.Select(window.Active.Items.Items.TakeLast(2));
+            window.Active.Items.Fold(0);
+            AppThread.Settle();
+        }
+
+        if (name == "ExplorerTree")
+            AppThread.Until(() => window.Sidebar.MarkedPath == start.Path && window.Active.Items.Items.All(item => item.Facts is not null), "The open folder is not shown in the tree.");
         if (name is "Explorer" or "ExplorerPreview" or "QuickPicture" or "QuickText" or "ExplorerColumns")
             window.Active.Items.Select([window.Active.Items.Items[0]]);
         if (IsForSite && name is ("ExplorerGrid" or "ExplorerColumns"))

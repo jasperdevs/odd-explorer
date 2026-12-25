@@ -41,6 +41,9 @@ internal static class TopOfWindow
     {
         window.ExtendsIntoTitleBar = true;
         window.TitleBarHeight = Height;
+        // Mails and photos on a Mac are only promises of files.
+        if (OperatingSystem.IsMacOS())
+            window.Loaded += (_, _) => Shell.MacLoose.AcceptPromises(new System.Windows.Interop.WindowInteropHelper(window).Handle);
         WindowChrome.SetWindowChrome(window, new WindowChrome { CaptionHeight = Height });
     }
 

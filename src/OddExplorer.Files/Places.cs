@@ -36,6 +36,13 @@ public static partial class Places
     /// <summary>Connected shares and mounts.</summary>
     public static IReadOnlyList<Place> Network() => OperatingSystem.IsWindows() ? WindowsNetwork() : OperatingSystem.IsMacOS() ? MacNetwork() : LinuxNetwork();
 
+    /// <summary>What this person can still put into this folder. null: the drive does not tell.</summary>
+    public static long? FreeAt(string folder)
+    {
+        try { return Disk.Real.Facts(folder).Free is >= 0 and < long.MaxValue and var free ? free : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+    }
+
     /// <summary>Makes it safe to take the drive out. false: <paramref name="problem"/> says why, when the system does.</summary>
     public static bool Eject(Drive drive, out string? problem)
     {

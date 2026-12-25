@@ -11,28 +11,35 @@ using HorizontalAlignment = System.Windows.HorizontalAlignment;
 
 namespace OddExplorer.Explorer;
 
-/// <summary>The places someone goes to most, the drives, the cloud and the network. Files can be dropped on each.</summary>
-internal sealed class Sidebar : Border
+/// <summary>The places someone goes to most, the drives, the cloud and the network. Files can be dropped on each, and each opens to show its folders.</summary>
+internal sealed partial class Sidebar : Border
 {
     private readonly Workspace _space;
     private readonly StackPanel _lines = new() { Margin = new Thickness(8, 4, 8, 8) };
-    private readonly List<(Location Place, Border Line)> _all = [];
+    private readonly List<Row> _all = [];
     private readonly System.Windows.Threading.DispatcherTimer _spring = new() { Interval = TimeSpan.FromMilliseconds(900) };
     private Location _current = Location.Home;
-    private Location? _springsTo;
+    private Row? _springsTo;
     private int _turn;
 
     public Sidebar(Workspace space)
     {
         _space = space;
         AutomationProperties.SetName(this, Words.T("Places"));
-        Child = new ScrollViewer { Content = _lines, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        _over.Children.Add(_mark);
+        _mark.SetResourceReference(BackgroundProperty, "AccentFillColorDefaultBrush");
+        _scroller.Content = new Grid { Children = { _lines, _over } };
+        Child = _scroller;
         _spring.Tick += (_, _) =>
         {
             _spring.Stop();
-            if (_springsTo is { } place)
-                Requested?.Invoke(place);
+            if (_springsTo is not { } row)
+                return;
+            if (row.Node is { } node)
+                _tree.Open(node);
+            Request(row);
         };
+        FollowTree();
         Refresh();
     }
 
@@ -42,9 +49,11 @@ internal sealed class Sidebar : Border
     public event Action<IReadOnlyList<string>>? Trashed;
     public event Action<string, bool>? FavoriteChanged;
     public event Action<string>? Said;
+    public event Action? EmptyRequested;
 
     /// <summary>The names of the drives are known now, or they are others.</summary>
     public event Action? DrivesRead;
+    public bool IsBuilt => _all.Count > 0;
     internal IEnumerable<string> Shown => _all.Select(line => line.Place.Kind == PageKind.Folder ? line.Place.Path : line.Place.Title);
 
     /// <summary>The favorites. Until someone changes them they are the folders that every system has.</summary>
@@ -68,8 +77,11 @@ internal sealed class Sidebar : Border
 
     private void Build(List<string> favorites, IReadOnlyList<Place> standard, IReadOnlyList<Drive> drives, IReadOnlyList<Place> cloud, IReadOnlyList<Place> network)
     {
+        var before = _all.ToList();
+        var focused = Focused();
         _lines.Children.Clear();
         _all.Clear();
+        _favorites = favorites;
         Line(Location.Home, Words.T("Home"), "\uE80F");
         var favoritesTitle = Title("Favorites");
         // A folder that is let go here becomes one. It is not moved.
@@ -91,7 +103,7 @@ internal sealed class Sidebar : Border
         foreach (string path in favorites)
         {
             var known = standard.FirstOrDefault(place => Finder.Same(place.Path, path));
-            Line(Location.Folder(path), known is null ? Location.Folder(path).Title : HomePage.NameOf(known), SymbolOf(known?.Kind), menu: menu =>
+            Line(Location.Folder(path), known is null ? Location.Folder(path).Title : HomePage.NameOf(known), SymbolOf(known?.Kind), "favorite", menu: menu =>
             {
                 menu.Items.Add(new Separator());
                 menu.Items.Add(ItemMenu.Entry("Move up", () => Move(path, -1), isEnabled: favorites.IndexOf(path) > 0));
@@ -100,12 +112,16 @@ internal sealed class Sidebar : Border
             });
         }
 
-        Line(Location.Trash, Location.TrashName, Icons.Delete);
+        Line(Location.Trash, Location.TrashName, Icons.Delete, menu: menu =>
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(ItemMenu.Entry(Words.OnWindows ? "Empty the Recycle Bin" : "Empty the Trash", () => EmptyRequested?.Invoke()));
+        });
         var local = drives.Where(drive => drive.Kind != DriveKind.Network).ToList();
         if (local.Count > 0)
             Title("Drives");
         foreach (var drive in local)
-            Line(Location.Folder(drive.Path), drive.Name, SymbolOf(drive), drive, menu =>
+            Line(Location.Folder(drive.Path), drive.Name, SymbolOf(drive), "drive", drive, menu =>
             {
                 if (!drive.CanEject)
                     return;
@@ -115,12 +131,16 @@ internal sealed class Sidebar : Border
         if (cloud.Count > 0)
             Title("Cloud");
         foreach (var place in cloud)
-            Line(Location.Folder(place.Path), place.Name, "\uE753");
+            Line(Location.Folder(place.Path), place.Name, "\uE753", "cloud");
         if (network.Count > 0)
             Title("Network");
         foreach (var place in network)
-            Line(Location.Folder(place.Path), place.Name, "\uE968");
-        Paint();
+            Line(Location.Folder(place.Path), place.Name, "\uE968", "network", menu: menu =>
+            {
+                menu.Items.Add(new Separator());
+                menu.Items.Add(ItemMenu.Entry("Disconnect", () => Disconnect(place)));
+            });
+        KeepTree(before, focused);
     }
 
     public static string SymbolOf(Drive drive) => drive.Kind switch { DriveKind.Removable => "\uE88E", DriveKind.Optical => "\uE958", _ => "\uEDA2" };
@@ -138,19 +158,37 @@ internal sealed class Sidebar : Border
 
     private void Move(string path, int by)
     {
-        var all = Favorites(_space.Explorer);
-        int at = all.FindIndex(one => Finder.Same(one, path));
-        if (at < 0 || at + by < 0 || at + by >= all.Count)
-            return;
-        (all[at], all[at + by]) = (all[at + by], all[at]);
+        int at = Favorites(_space.Explorer).FindIndex(one => Finder.Same(one, path));
+        if (at >= 0)
+            PutBefore([path], by < 0 ? at - 1 : at + 2);
+    }
+
+    /// <summary>Folders become favorites at a certain place, or get another one.</summary>
+    internal void PutBefore(IReadOnlyList<string> folders, int place)
+    {
+        List<string> all = [.. Favorites(_space.Explorer)];
+        bool IsOne(string path) => folders.Any(folder => Finder.Same(folder, path));
+        string? next = all.Skip(Math.Max(0, place)).FirstOrDefault(path => !IsOne(path));
+        all.RemoveAll(IsOne);
+        all.InsertRange(next is null ? all.Count : all.IndexOf(next), folders);
         _space.Explorer.Favorites = all;
         _space.Settings.Save();
         Refresh();
     }
 
-    private void Eject(Drive drive) => Task.Run(() => (Works: Places.Eject(drive, out string? problem), Problem: problem)).ContinueWith(done => Dispatcher.BeginInvoke(() =>
+    /// <summary>For F6: the line of the open folder, or the first one.</summary>
+    public bool FocusCurrent() => _all.Count > 0 && FocusOn(_marked ?? (object?)_all.FirstOrDefault(IsMarked) ?? _all[0]);
+
+    public void Eject(Drive drive) => Task.Run(() => (Works: Places.Eject(drive, out string? problem), Problem: problem)).ContinueWith(done => Dispatcher.BeginInvoke(() =>
         Said?.Invoke(done is { IsCompletedSuccessfully: true, Result.Works: true } ? Words.T("You can take {0} out now", drive.Name)
             : done.IsCompletedSuccessfully && done.Result.Problem is { Length: > 0 } problem ? problem : Words.T("{0} is still in use. Close what uses it and try again.", drive.Name))), TaskScheduler.Default);
+
+    private void Disconnect(Place place) => Task.Run(() => KnownPlaces.Current.Disconnect(place)).ContinueWith(done => Dispatcher.BeginInvoke(() =>
+    {
+        Said?.Invoke(done is { IsCompletedSuccessfully: true, Result.Works: true } ? Words.T("{0} is disconnected", place.Name)
+            : done.IsCompletedSuccessfully && done.Result.Problem is { Length: > 0 } problem ? problem : Words.T("Files on {0} are still open. Close them and try again.", place.Name));
+        Refresh();
+    }), TaskScheduler.Default);
 
     private Border Title(string text)
     {
@@ -161,17 +199,33 @@ internal sealed class Sidebar : Border
         return line;
     }
 
-    private void Line(Location place, string name, string glyph, Drive? drive = null, Action<ContextMenu>? menu = null)
+    private void Line(Location place, string name, string glyph, string section = "", Drive? drive = null, Action<ContextMenu>? menu = null)
     {
+        var node = place.Kind == PageKind.Folder ? RootFor(section, place.Path, name) : null;
+        var row = Make(place, name, glyph, node, drive, menu);
+        _all.Add(row);
+        _lines.Children.Add(row.Line);
+        if (section == "favorite")
+            CanBeMoved(row);
+        if (node is not null)
+            _lines.Children.Add(BranchOf(node));
+    }
+
+    /// <summary>A line of the sidebar, or of the folders under one.</summary>
+    private Row Make(Location place, string name, string glyph, TreeNode? node, Drive? drive = null, Action<ContextMenu>? menu = null)
+    {
+        double left = 8 + 14 * Math.Min(node?.Depth ?? 0, 12);
         var icon = Icons.Of(glyph, Sizes.Icon);
         icon.Width = 20;
         var text = new TextBlock { Text = name, FontSize = Sizes.Text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(10, 0, 4, 0) };
         icon.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         LocalizationService.SetSkipContentLocalization(text, true);
-        var row = new DockPanel { Margin = new Thickness(8, 0, 0, 0), Children = { icon } };
+        var row = new DockPanel { Margin = new Thickness(left, 0, 0, 0), Children = { icon } };
         string said = name;
-        var line = new Spoken(SpokenKind.Line, name, () => IsCurrent(place), () => Requested?.Invoke(place)) { Child = row, Height = 30, CornerRadius = new CornerRadius(4), Background = System.Windows.Media.Brushes.Transparent, Margin = new Thickness(0, 1, 0, 1), Focusable = true, FocusVisualStyle = (Style?)TryFindResource("DefaultControlFocusVisualStyle") };
+        Row made = null!;
+        var arrow = node is null ? null : MakeArrow(left);
+        var line = new Spoken(SpokenKind.Line, name, () => IsMarked(made), () => Request(made)) { IsOpen = node is null ? null : () => node.IsOpen, Open = open => Open(node!, open), Child = arrow is null ? row : new Grid { Children = { row, arrow } }, Height = 30, CornerRadius = new CornerRadius(4), Background = System.Windows.Media.Brushes.Transparent, Margin = new Thickness(0, 1, 0, 1), Focusable = true, FocusVisualStyle = (Style?)TryFindResource("DefaultControlFocusVisualStyle") };
         if (drive is { IsReady: true, Total: > 0 })
         {
             // How full it is, as a thin line under the name.
@@ -199,15 +253,20 @@ internal sealed class Sidebar : Border
         }
 
         AutomationProperties.SetName(line, said);
-        line.MouseEnter += (_, _) => { if (!IsCurrent(place)) line.SetResourceReference(BackgroundProperty, "SubtleFillColorSecondaryBrush"); };
-        line.MouseLeave += (_, _) => Paint();
+        made = new Row(place, line, row, arrow, node);
+        line.MouseEnter += (_, _) => Paint(made);
+        line.MouseLeave += (_, _) => Paint(made);
+        line.GotKeyboardFocus += (_, _) => Paint(made);
+        line.LostKeyboardFocus += (_, _) => Paint(made);
         line.MouseLeftButtonUp += (_, e) =>
         {
             e.Handled = true;
-            if (Keyboard.Modifiers == ModifierKeys.Control)
+            if (node is not null && e.GetPosition(line).X is var x && x < left + 2 && x > left - 18)
+                Open(node, !node.IsOpen);
+            else if (Keyboard.Modifiers == ModifierKeys.Control)
                 ElsewhereRequested?.Invoke(place);
             else
-                Requested?.Invoke(place);
+                Request(made);
         };
         line.MouseDown += (_, e) =>
         {
@@ -221,19 +280,16 @@ internal sealed class Sidebar : Border
             if (e.Key is Key.Enter or Key.Space)
             {
                 e.Handled = true;
-                Requested?.Invoke(place);
+                Request(made);
             }
             else if (e.Key == Key.Apps || (e.Key == Key.System ? e.SystemKey : e.Key) == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift)
             {
                 e.Handled = true;
                 OpenMenu(System.Windows.Controls.Primitives.PlacementMode.Bottom);
             }
-            else if (e.Key is Key.Down or Key.Up)
+            else if (Keyboard.Modifiers == ModifierKeys.None && Walk(made, e.Key))
             {
                 e.Handled = true;
-                int to = _all.FindIndex(one => one.Line == line) + (e.Key == Key.Down ? 1 : -1);
-                if (to >= 0 && to < _all.Count)
-                    _all[to].Line.Focus();
             }
         };
         line.MouseRightButtonUp += (_, e) =>
@@ -245,9 +301,15 @@ internal sealed class Sidebar : Border
         void OpenMenu(System.Windows.Controls.Primitives.PlacementMode at)
         {
             var shown = ItemMenu.New();
-            shown.Items.Add(ItemMenu.Entry("Open", () => Requested?.Invoke(place)));
+            shown.Items.Add(ItemMenu.Entry("Open", () => Request(made)));
             shown.Items.Add(ItemMenu.Entry("Open in a new tab", () => ElsewhereRequested?.Invoke(place)));
             menu?.Invoke(shown);
+            if (_current.Kind == PageKind.Folder && node is not null)
+            {
+                shown.Items.Add(new Separator());
+                shown.Items.Add(ItemMenu.Entry("Show the open folder", ShowOpenFolder, "Ctrl+Shift+E"));
+            }
+
             shown.PlacementTarget = line;
             shown.Placement = at;
             shown.IsOpen = true;
@@ -255,13 +317,16 @@ internal sealed class Sidebar : Border
 
         if (place.Kind == PageKind.Folder)
         {
+            line.DragOver += (_, e) => ScrollWhileDragging(e);
+            line.DragLeave += (_, _) => { _mark.Visibility = Visibility.Collapsed; _scrollOn.Stop(); };
+            line.Drop += (_, _) => { _mark.Visibility = Visibility.Collapsed; _scrollOn.Stop(); };
             DropTarget.Make(line, () => place.Path, (files, wish) => Dropped?.Invoke(place.Path, files, wish), over =>
             {
-                _springsTo = over ? place : null;
+                _springsTo = over ? made : null;
                 _spring.Stop();
                 if (over)
                     _spring.Start();
-            });
+            }, (e, letGo) => Between(made, e, letGo));
         }
         else if (place.Kind == PageKind.Trash)
         {
@@ -280,14 +345,16 @@ internal sealed class Sidebar : Border
             static bool CanTrash(System.Windows.DragEventArgs e) => ItemsView.FilesIn(e) is not null && ItemsView.Possible(e, DropWish.Move) == DropWish.Move;
         }
 
-        _all.Add((place, line));
-        _lines.Children.Add(line);
+        return made;
     }
 
     public void Show(Location place)
     {
+        bool isOther = place.Kind != _current.Kind || place.Path != _current.Path;
         _current = place;
-        Paint();
+        Mark();
+        if (isOther && _space.Explorer.TreeFollows)
+            ShowOpenFolder();
     }
 
     /// <summary>What stands on the color of the system is white.</summary>
@@ -302,24 +369,19 @@ internal sealed class Sidebar : Border
         }
     }
 
-    private bool IsCurrent(Location place) => place.Kind == _current.Kind && (place.Kind != PageKind.Folder || Finder.Same(place.Path, _current.Path));
-
-    private void Paint()
+    private void Paint(Row row)
     {
-        bool found = false; // the own folder can be a favorite and a drive at once: only the first is marked
-        foreach (var (place, line) in _all)
-        {
-            bool isCurrent = !found && IsCurrent(place);
-            found |= isCurrent;
-            bool bright = isCurrent && TopOfWindow.HasBrightPlace;
-            foreach (var part in ((DockPanel)line.Child!).Children)
-                Color(part, bright);
-            if (isCurrent)
-                line.SetResourceReference(BackgroundProperty, bright ? "AccentFillColorDefaultBrush" : "SubtleFillColorSecondaryBrush");
-            else
-                line.Background = System.Windows.Media.Brushes.Transparent;
-            Marks.Outline(line, isCurrent);
-            AutomationProperties.SetHelpText(line, isCurrent ? Words.T("Open now") : "");
-        }
+        bool isCurrent = IsMarked(row), bright = isCurrent && TopOfWindow.HasBrightPlace;
+        foreach (var part in row.Content.Children)
+            Color(part, bright);
+        if (isCurrent)
+            row.Line.SetResourceReference(BackgroundProperty, bright ? "AccentFillColorDefaultBrush" : "SubtleFillColorSecondaryBrush");
+        else if (row.Line.IsMouseOver)
+            row.Line.SetResourceReference(BackgroundProperty, "SubtleFillColorSecondaryBrush");
+        else
+            row.Line.Background = System.Windows.Media.Brushes.Transparent;
+        Marks.Outline(row.Line, isCurrent);
+        PaintArrow(row, bright);
+        AutomationProperties.SetHelpText(row.Line, Help(row, isCurrent));
     }
 }

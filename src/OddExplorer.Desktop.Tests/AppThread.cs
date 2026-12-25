@@ -121,7 +121,7 @@ internal static class AppThread
     {
         var top = Avalonia.Controls.TopLevel.GetTopLevel(((ViewSurface)window.Surface!).View)!;
         var held = (control ? OperatingSystem.IsMacOS() ? Avalonia.Input.RawInputModifiers.Meta : Avalonia.Input.RawInputModifiers.Control : 0) | (shift ? Avalonia.Input.RawInputModifiers.Shift : 0);
-        var physical = Enum.Parse<Avalonia.Input.PhysicalKey>(key switch { "Down" => "ArrowDown", "Up" => "ArrowUp", _ => key });
+        var physical = Enum.Parse<Avalonia.Input.PhysicalKey>(key switch { "Down" => "ArrowDown", "Up" => "ArrowUp", "Left" => "ArrowLeft", "Right" => "ArrowRight", _ => key });
         top.KeyPressQwerty(physical, held);
         top.KeyReleaseQwerty(physical, held);
         Settle();

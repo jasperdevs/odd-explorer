@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using OddExplorer.Services;
 using OddSnap.UI;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
@@ -28,7 +29,9 @@ internal sealed partial class ItemsView : Grid
     internal ColumnHeader Header => _header;
     private readonly Dictionary<int, ItemCell> _cells = [];
     private readonly Stack<ItemCell> _rowPool = [], _tilePool = [];
-    private readonly List<TextBlock> _titles = [];
+    private readonly List<GroupTitle> _titles = [];
+    private readonly HashSet<string> _folded = [];
+    private Arranged _all = Arranged.Nothing;
     private readonly HashSet<Item> _chosen = [];
     private readonly HashSet<string> _cut = [];
     private Arranged _shown = Arranged.Nothing;
@@ -64,6 +67,7 @@ internal sealed partial class ItemsView : Grid
 
         _header.SortRequested += key => ViewChanged?.Invoke(_view.SortBy(key));
         _header.ColumnsChanged += (widths, columns) => ViewChanged?.Invoke(_view with { Widths = widths, Columns = columns });
+        _header.Items = () => _shown.Items;
         _header.Resizing += () => { foreach (var cell in _cells.Values) cell.ArrangeColumns(_header.Shown); };
         // After a change of the size WPF says only here how much room there really is.
         _scroller.ScrollChanged += (_, _) => { if (LayOut()) Realize(); };
@@ -86,6 +90,9 @@ internal sealed partial class ItemsView : Grid
 
     public ViewSettings View => _view;
     public bool ShowsExtensions { get; set; } = true;
+    public bool ShowsBoxes { get; set; }
+    public bool HasSmallRows { get; set; }
+    private double RowHeight => HasSmallRows ? 24 : 32;
 
     /// <summary>In search results the folder of each file says which one it is.</summary>
     public bool ShowsFolders { get; set; }
@@ -105,6 +112,10 @@ internal sealed partial class ItemsView : Grid
     /// <param name="fromTop">Another folder. Otherwise the same one changed, and the place and the selection stay.</param>
     public void Show(Arranged shown, ViewSettings view, bool fromTop)
     {
+        if (fromTop)
+            _folded.Clear();
+        _all = shown;
+        shown = WithoutFolded(shown);
         // The file on top stays on top when others come and go above it.
         Item? top = null;
         double within = 0;
@@ -141,6 +152,17 @@ internal sealed partial class ItemsView : Grid
             PlaceRename();
     }
 
+    /// <summary>The rows are higher now, or have boxes.</summary>
+    public void LayOutAgain()
+    {
+        if (LayOut(force: true))
+            Realize();
+        foreach (var cell in _cells.Values)
+            if (cell.Item is { } item)
+                cell.Show(item, cell.Row, _view, _header.Shown, ShowsExtensions, ShowsFolders, again: true);
+        PaintAll();
+    }
+
     public int RowOf(Item item)
     {
         if (_rows is null)
@@ -166,9 +188,9 @@ internal sealed partial class ItemsView : Grid
         double room = Math.Max(40, width - 2 * Edge);
         (_across, _cellWidth, _cellHeight) = _view.View switch
         {
-            ViewKind.List => Fill(room, 232, 32),
+            ViewKind.List => Fill(room, 232, RowHeight),
             ViewKind.Grid => Fill(room, _view.GridSize + 32, _view.GridSize + 56),
-            _ => (1, room, 32)
+            _ => (1, room, RowHeight)
         };
         _sections = [];
         double top = _view.View == ViewKind.Grid ? 4 : 0;
@@ -255,7 +277,9 @@ internal sealed partial class ItemsView : Grid
             cell.Height = place.Height;
             Canvas.SetLeft(cell, place.Left);
             Canvas.SetTop(cell, place.Top);
+            cell.HasBox = ShowsBoxes && _view.View != ViewKind.Columns;
             cell.Show(item, row, _view, _header.Shown, ShowsExtensions, ShowsFolders);
+            cell.HidesName = item == _renamed;
             Paint(cell);
             Seen?.Invoke(item);
         }
@@ -267,16 +291,15 @@ internal sealed partial class ItemsView : Grid
                 continue;
             if (used == _titles.Count)
             {
-                var made = new TextBlock { FontSize = Sizes.Text, FontWeight = FontWeights.SemiBold, IsHitTestVisible = false };
-                made.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+                var made = new GroupTitle();
                 _titles.Add(made);
                 _canvas.Children.Add(made);
             }
 
             var title = _titles[used++];
-            title.Text = $"{section.Group.Title}  {section.Group.Count.ToString("N0", LocalizationService.CurrentCulture)}";
+            title.Show(section.Group);
             title.Visibility = Visibility.Visible;
-            Canvas.SetLeft(title, Edge + 12);
+            Canvas.SetLeft(title, Edge + 4);
             Canvas.SetTop(title, section.Top + 12);
         }
 
@@ -402,6 +425,16 @@ internal sealed partial class ItemsView : Grid
     /// <summary>On Linux and macOS the name of the list, which says what is chosen, is enough.</summary>
     partial void TellReader();
 
+    /// <summary>The keyboard goes there, and what is chosen stays: Ctrl+Space then adds one after the other.</summary>
+    private void GoTo(int row)
+    {
+        _current = _shown.Items[row];
+        ScrollTo(row, center: false);
+        PaintAll();
+        AutomationProperties.SetName(this, ItemCell.Said(_current));
+        TellReader();
+    }
+
     private void Choose(int row, bool extend, bool add, bool scroll)
     {
         var item = _shown.Items[row];
@@ -466,12 +499,13 @@ internal sealed partial class ItemsView : Grid
         if ((held & (ModifierKeys.Alt | ModifierKeys.Windows)) != 0)
             return;
         _byKeyboard = true;
+        _renames.Stop();
         int row = _current is null ? -1 : RowOf(_current);
         int page = Math.Max(1, (int)(_scroller.ViewportHeight / Math.Max(1, _cellHeight)) - 1) * _across;
         int? to = e.Key switch
         {
-            Key.Down when !control || shift => row < 0 ? 0 : Below(row),
-            Key.Up when !control || shift => row < 0 ? 0 : Above(row),
+            Key.Down => row < 0 ? 0 : Below(row),
+            Key.Up => row < 0 ? 0 : Above(row),
             Key.Right when _across > 1 => row + 1,
             Key.Left when _across > 1 => row - 1,
             Key.Home => 0,
@@ -483,8 +517,13 @@ internal sealed partial class ItemsView : Grid
         if (to is { } target)
         {
             e.Handled = true;
-            if (Count > 0)
-                Choose(Math.Clamp(target, 0, Count - 1), extend: shift, add: false, scroll: true);
+            target = Math.Clamp(target, 0, Math.Max(0, Count - 1));
+            if (Count == 0)
+                return;
+            if (control && !shift)
+                GoTo(target);
+            else
+                Choose(target, extend: shift, add: control, scroll: true);
             return;
         }
 
@@ -621,6 +660,8 @@ internal sealed partial class ItemsView : Grid
         };
         _canvas.Children.Add(box);
         PlaceRename();
+        if (Cell(item) is { } named)
+            named.HidesName = true;
         box.UpdateLayout();
         box.Focus();
         int dot = item.IsFolder || typed is not null ? -1 : NameEnd(item.Name);
@@ -651,13 +692,13 @@ internal sealed partial class ItemsView : Grid
         var place = RectOf(row);
         var name = _view.View == ViewKind.Grid
             ? new Rect(place.Left + 4, place.Top + _view.GridSize + 14, place.Width - 8, 28)
-            : new Rect(place.Left + 34, place.Top + 2, Math.Max(80, (_view.View == ViewKind.Details ? _header.NameWidth : place.Width) - 38), 28);
+            : new Rect(place.Left + 34 + BoxRoom, place.Top + (HasSmallRows ? 0 : 2), Math.Max(80, (_view.View == ViewKind.Details ? _header.NameWidth : place.Width) - 38 - BoxRoom), HasSmallRows ? 24 : 28);
         (_renaming.Width, _renaming.Height) = (name.Width, name.Height);
         Canvas.SetLeft(_renaming, name.Left);
         Canvas.SetTop(_renaming, name.Top);
     }
 
-    private void EndRename(bool keep)
+    internal void EndRename(bool keep)
     {
         if (_renaming is not { } box || _renamed is not { } item)
             return;
@@ -665,7 +706,27 @@ internal sealed partial class ItemsView : Grid
         string name = box.Text == item.Name ? item.Name : box.Text.Trim();
         (_renaming, _renamed) = (null, null);
         _canvas.Children.Remove(box);
-        if (keep && name.Length > 0 && name != item.Name)
-            Renamed?.Invoke(item, name);
+        var cell = Cell(item);
+        if (cell is not null)
+            cell.HidesName = false;
+        if (!keep || name.Length == 0 || name == item.Name)
+            return;
+        // The disk needs a moment. When it says no, the old name is back.
+        cell?.ShowNext(name, ShowsExtensions);
+        var before = item.Entry;
+        var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        look.Tick += (_, _) =>
+        {
+            look.Stop();
+            if (item.Entry == before && Cell(item) is { } still)
+                still.Show(item, still.Row, _view, _header.Shown, ShowsExtensions, ShowsFolders, again: true);
+        };
+        look.Start();
+        Renamed?.Invoke(item, name);
+    }
+
+    private ItemCell? Cell(Item item)
+    {
+        return RowOf(item) is >= 0 and var row && _cells.TryGetValue(row, out var cell) && cell.Item == item ? cell : null;
     }
 }

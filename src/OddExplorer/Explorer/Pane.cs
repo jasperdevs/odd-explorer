@@ -34,6 +34,7 @@ internal sealed class Pane : Grid, IDisposable
     private SearchResults? _found;
     private int _searches;
     private bool _renameWhenThere, _openFirst;
+    private readonly NarrowBar _narrow = new();
 
     /// <summary>A place with what was seen there, so that going back shows exactly that.</summary>
     private sealed class Visit(Location place)
@@ -48,12 +49,26 @@ internal sealed class Pane : Grid, IDisposable
         Space = space;
         _model = new FolderModel(space.Explorer);
         Background = System.Windows.Media.Brushes.Transparent;
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition());
+        SetRow(_items, 1);
+        SetRow(_message, 1);
+        Children.Add(_narrow);
         Children.Add(_items);
         Children.Add(_message);
+        _narrow.Changed += _model.Narrow;
+        _narrow.Left += close =>
+        {
+            if (close)
+                _narrow.Close();
+            else if (_items.Chosen.Count == 0 && _items.Count > 0)
+                _items.Select([_items.Items[0]]);
+            FocusItems();
+        };
         Prepare(_items, () => Folder);
         _items.SelectionChanged += () => SelectionChanged?.Invoke();
         _model.Changed += FolderChanged;
-        _model.StateChanged += () => { ShowMessage(); StateChanged?.Invoke(); };
+        _model.StateChanged += () => { ShowMessage(); ShowReading(); StateChanged?.Invoke(); };
         _model.Gone += () => { };
         _slow.Tick += (_, _) =>
         {
@@ -112,6 +127,21 @@ internal sealed class Pane : Grid, IDisposable
     public FolderModel Model => _columns?.Last ?? _model;
     public SearchResults? Found => _found;
 
+    /// <summary>For looking for a name in this folder alone. In columns each has its own place in the alphabet, and typing goes there.</summary>
+    public bool CanNarrow => Place.Kind == PageKind.Folder && _columns is null;
+    public void Narrow()
+    {
+        if (CanNarrow)
+            _narrow.Open();
+    }
+
+    internal NarrowBar NarrowBar => _narrow;
+
+    /// <summary>Where someone was before, the last place first, and where Forward would go.</summary>
+    public IReadOnlyList<(int Steps, Location Place)> Past(bool forward) => forward
+        ? [.. Enumerable.Range(_at + 1, _visits.Count - _at - 1).Select(at => (at - _at, _visits[at].Place))]
+        : [.. Enumerable.Range(0, Math.Max(0, _at)).Reverse().Select(at => (at - _at, _visits[at].Place))];
+
     public event Action? PlaceChanged;
     public event Action? SelectionChanged;
     public event Action? StateChanged;
@@ -120,6 +150,7 @@ internal sealed class Pane : Grid, IDisposable
     public event Action<Location>? ElsewhereRequested;
     public event Action<UIElement?>? MenuRequested;
     public event Action? PreviewRequested;
+    public event Action? RenameRequested;
     public event Action<string, IReadOnlyList<string>, DropWish>? Dropped;
     public event Action<ItemsView, Item, string>? Renamed;
     public event Action<string>? Failed;
@@ -130,6 +161,9 @@ internal sealed class Pane : Grid, IDisposable
         items.OpenRequested += Open;
         items.MenuRequested += beside => MenuRequested?.Invoke(beside);
         items.PreviewRequested += () => PreviewRequested?.Invoke();
+        items.RenameRequested += () => RenameRequested?.Invoke();
+        items.EmptyDoubleClicked += () => { if (Space.Explorer.UpWithDoubleClick) Up(); };
+        Follow(items);
         items.ViewChanged += Use;
         items.Renamed += (item, name) => Renamed?.Invoke(items, item, name);
         items.Seen = AskForSize;
@@ -140,6 +174,12 @@ internal sealed class Pane : Grid, IDisposable
                 Dropped?.Invoke(to, files, wish);
         };
         items.SpringOpened += target => Go(Location.Folder(target.Path));
+    }
+
+    private void Follow(ItemsView items)
+    {
+        var chosen = Space.Explorer;
+        (items.ShowsBoxes, items.HasSmallRows, items.OpensWithOneClick) = (chosen.ShowCheckBoxes, chosen.SmallRows, chosen.OpenWithOneClick);
     }
 
     // Going somewhere
@@ -178,7 +218,7 @@ internal sealed class Pane : Grid, IDisposable
     public void Back() => Step(-1);
     public void Forward() => Step(1);
 
-    private void Step(int by)
+    public void Step(int by)
     {
         if (_at + by < 0 || _at + by >= _visits.Count)
             return;
@@ -209,6 +249,7 @@ internal sealed class Pane : Grid, IDisposable
         _searches++;
         _openFirst = false;
         IsLate = true;
+        _narrow.Leave();
         _items.OnlyLends = Place.Kind == PageKind.Home;
         _items.ShowsExtensions = Space.Explorer.ShowExtensions;
         _items.ShowsFolders = Place.Kind is PageKind.Search or PageKind.Trash;
@@ -217,6 +258,7 @@ internal sealed class Pane : Grid, IDisposable
         if (select is not null)
             SelectWhenThere(select);
         var view = Place.Kind == PageKind.Folder ? Space.Memory.For(Place.Path) : null;
+        bool hadKeys = IsKeyboardFocusWithin;
         UseColumns(view?.View == ViewKind.Columns);
         switch (Place.Kind)
         {
@@ -224,6 +266,7 @@ internal sealed class Pane : Grid, IDisposable
                 if (_columns is not null)
                 {
                     _columns.Open(Place.Path);
+                    KeepKeys(hadKeys);
                     (IsLate, _returning) = (false, null);
                     break;
                 }
@@ -242,11 +285,19 @@ internal sealed class Pane : Grid, IDisposable
                 break;
         }
 
+        KeepKeys(hadKeys);
         ShowMessage();
         PlaceChanged?.Invoke();
         // While somebody types, the preview stays until the next results are there, a moment later.
         if (Place.Kind != PageKind.Search)
             SelectionChanged?.Invoke();
+    }
+
+    /// <summary>The list that had the keyboard is not the one that is seen now, or is gone.</summary>
+    private void KeepKeys(bool hadKeys)
+    {
+        if (hadKeys && !Items.IsKeyboardFocusWithin)
+            FocusItems();
     }
 
     private void UseColumns(bool columns)
@@ -272,7 +323,9 @@ internal sealed class Pane : Grid, IDisposable
             _visits[_at].Place = Location.Folder(folder);
             PlaceChanged?.Invoke();
         };
+        SetRow(_columns, 1);
         Children.Insert(0, _columns);
+        _narrow.Leave();
         _items.Visibility = Visibility.Collapsed;
     }
 
@@ -304,6 +357,9 @@ internal sealed class Pane : Grid, IDisposable
     public void SelectWhenThere(IReadOnlyCollection<string> names, bool rename = false)
     {
         (_selectWhenThere, _selectUntil, _renameWhenThere) = (names, Environment.TickCount64 + 5000, rename);
+        // What was just made has to be seen, also when it does not fit to what was typed.
+        if (_narrow.IsOpen && names.Any(name => !Arranger.Fits(name, _narrow.Text)))
+            _narrow.Close();
         SelectWaiting(Items);
     }
 
@@ -334,7 +390,7 @@ internal sealed class Pane : Grid, IDisposable
     {
         int turn = _searches;
         // Asking about drives can take a moment when one of them sleeps.
-        Task.Run(HomePage.Build).ContinueWith(made => Dispatcher.BeginInvoke(() =>
+        Task.Run(() => HomePage.Build(Space.Finder)).ContinueWith(made => Dispatcher.BeginInvoke(() =>
         {
             if (turn != _searches)
                 return;
@@ -430,8 +486,18 @@ internal sealed class Pane : Grid, IDisposable
             if (found is null || turn != _searches)
                 return;
             var known = isNew ? [] : _items.Items.ToDictionary(item => item.Path, StringComparer.Ordinal);
+            var shown = new Arranged([.. found.Rows.Where(row => !row.IsGone).Select(Made)], []);
+            // The search does not know what is inside of songs and pictures. What was found before stays until all of it is read.
+            if (_searchSorted && ItemFacts.Has(_searchView.Sort))
+            {
+                var sorted = await SortFound(shown.Items, stop.Token);
+                if (sorted is null || turn != _searches)
+                    return;
+                shown = sorted;
+            }
+
             _found = found;
-            _items.Show(new Arranged([.. found.Rows.Where(row => !row.IsGone).Select(Made)], []), _searchSorted ? _searchView : _searchView with { Sort = (SortKey)(-1) }, isNew);
+            _items.Show(shown, _searchSorted ? _searchView : _searchView with { Sort = (SortKey)(-1) }, isNew);
             Arrived();
             ComeBack();
             ShowMessage();
@@ -452,6 +518,35 @@ internal sealed class Pane : Grid, IDisposable
                 return;
             ShowNothing(ex);
             Failed?.Invoke(Words.T("The search did not work: {0}", ex.Message));
+        }
+    }
+
+    private int? _foundRead;
+
+    /// <summary>While something is read out of the files to sort by it: how much is done, in percent.</summary>
+    public int? FactsRead => Place.Kind == PageKind.Search ? _foundRead : Place.Kind == PageKind.Folder && _columns is null ? _model.FactsRead : null;
+
+    private void ShowReading() => _items.Header.Reading = FactsRead;
+
+    private async Task<Arranged?> SortFound(Item[] items, CancellationToken ct)
+    {
+        int read = 0;
+        var sorting = Arranger.ByFacts(items, _searchView, ct, done => Volatile.Write(ref read, done));
+        try
+        {
+            while (await Task.WhenAny(sorting, Task.Delay(150)) != sorting && !ct.IsCancellationRequested)
+            {
+                _foundRead = (int)(100L * Volatile.Read(ref read) / Math.Max(1, items.Length));
+                ShowReading();
+                StateChanged?.Invoke();
+            }
+
+            return ct.IsCancellationRequested ? null : await sorting;
+        }
+        finally
+        {
+            _foundRead = null;
+            ShowReading();
         }
     }
 
@@ -538,6 +633,7 @@ internal sealed class Pane : Grid, IDisposable
                 if (columns != (_columns is not null))
                 {
                     var chosen = Items.Chosen.Select(item => item.Name).ToList();
+                    bool hadKeys = IsKeyboardFocusWithin;
                     UseColumns(columns);
                     if (columns)
                     {
@@ -548,6 +644,8 @@ internal sealed class Pane : Grid, IDisposable
                         _model.Open(Place.Path, view);
                         SelectWhenThere(chosen);
                     }
+
+                    KeepKeys(hadKeys);
 
                     PlaceChanged?.Invoke();
                 }
@@ -562,10 +660,10 @@ internal sealed class Pane : Grid, IDisposable
 
                 break;
             case PageKind.Search:
-                if ((view.Sort, view.Descending) != (_items.View.Sort, _items.View.Descending))
-                    _searchSorted = true;
+                bool otherOrder = (view.Sort, view.Descending) != (_items.View.Sort, _items.View.Descending);
+                _searchSorted |= otherOrder;
                 _searchView = view.View == ViewKind.Columns ? view with { View = ViewKind.Details } : view with { Group = GroupKey.None };
-                _ = SearchAsync(isNew: true);
+                _ = SearchAsync(isNew: otherOrder);
                 break;
             case PageKind.Trash:
                 Space.Memory.Keep(Place.Saved, view);
@@ -600,7 +698,13 @@ internal sealed class Pane : Grid, IDisposable
 
     private void FollowSettings()
     {
-        _items.ShowsExtensions = Space.Explorer.ShowExtensions;
+        foreach (var items in Lists)
+        {
+            items.ShowsExtensions = Space.Explorer.ShowExtensions;
+            Follow(items);
+            items.LayOutAgain();
+        }
+
         Refresh();
     }
 
@@ -645,6 +749,13 @@ internal sealed class Pane : Grid, IDisposable
     {
         try
         {
+            // A shortcut to a folder: Windows would show that in its own explorer.
+            if (OperatingSystem.IsWindows() && file.Extension.Equals("lnk", StringComparison.OrdinalIgnoreCase) && Shortcuts.TargetOf(file.Path) is { } target && System.IO.Directory.Exists(target))
+            {
+                Dispatcher.BeginInvoke(() => Go(Location.Folder(target)));
+                return;
+            }
+
             FileActions.Open(file.Path);
             Space.Finder.Engine.RecordOpened(file.Path, Place.Kind == PageKind.Search ? Place.Query : null);
         }
@@ -677,8 +788,13 @@ internal sealed class Pane : Grid, IDisposable
                 if (!_slow.IsEnabled && _items.Count == 0)
                     Say(Words.T("Opening the folder"), "");
                 break;
-            case PageKind.Folder when _model.Shown.Items.Length == 0:
-                Say(Words.T("This folder is empty"), _model.Hidden > 0 ? Words.Count(_model.Hidden, "There is one hidden file.", "There are {0} hidden files.") : "");
+            case PageKind.Folder when !_model.IsSettled:
+                break;
+            case PageKind.Folder when _model.Shown.Items.Length == 0 && _model.Filter.Length > 0:
+                Say(Words.T("Nothing here is called that"), "");
+                break;
+            case PageKind.Folder when _model.Shown.Items.Length == 0 && _items.Count == 0 && !_items.HasGroups:
+                Say(Words.T("This folder is empty"), _model.Hidden > 0 ? Words.Count(_model.Hidden, "There is one hidden file.", "There are {0} hidden files.") : Words.T("Drop files here, or paste them."));
                 break;
             case PageKind.Trash when _items.Count == 0:
                 Say(Words.T("Nothing was deleted"), "");
@@ -695,6 +811,9 @@ internal sealed class Pane : Grid, IDisposable
         }
     }
 
+    /// <summary>For tests: what stands there instead of files.</summary>
+    internal string Message => _message.Visibility == Visibility.Visible ? AutomationProperties.GetName(_message) : "";
+
     public static string WhyNot(FolderProblem problem) => Words.T(problem switch
     {
         FolderProblem.Gone => "This folder is not there anymore",
@@ -707,23 +826,14 @@ internal sealed class Pane : Grid, IDisposable
 
     private void Say(string title, string text, (string Name, Action Do)? action = null)
     {
-        var heading = new TextBlock { Text = title, FontSize = Sizes.Text, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
-        heading.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-        _message.Children.Add(heading);
-        if (text.Length > 0)
-        {
-            var more = new TextBlock { Text = text, FontSize = Sizes.Text, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
-            more.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-            _message.Children.Add(more);
-        }
-
+        Button? button = null;
         if (action is { } offered)
         {
-            var button = new Button { Content = Words.T(offered.Name), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0) };
+            button = new Button { Content = Words.T(offered.Name) };
             button.Click += (_, _) => offered.Do();
-            _message.Children.Add(button);
         }
 
+        EmptyPage.Fill(_message, title, text, button);
         // An empty folder still takes files and has a menu.
         _message.IsHitTestVisible = action is not null;
         _message.Visibility = Visibility.Visible;

@@ -20,6 +20,8 @@ internal static class MacFacts
             if (Number("kMDItemNumberOfPages") is > 0 and var pages) facts["Pages"] = ((long)pages).ToString();
             foreach (var (name, attribute) in (ReadOnlySpan<(string, string)>)[("Title", "kMDItemTitle"), ("Artist", "kMDItemAuthors"), ("Album", "kMDItemAlbum"), ("Camera", "kMDItemAcquisitionModel"), ("Version", "kMDItemVersion")])
                 if (TextOf(attribute) is { Length: > 0 } text) facts[name] = text;
+            // Only a camera takes pictures. For the others this is the day the file was made.
+            if (facts.ContainsKey("Camera") && Number("kMDItemContentCreationDate", "timeIntervalSince1970") is > 0 and var taken) Words.Taken(facts, DateTime.UnixEpoch.AddSeconds(taken).ToLocalTime());
             // Spotlight gives a file without a title its name, which everybody can see already.
             if (facts.TryGetValue("Title", out string? title) && (title == Path.GetFileName(path) || title == Path.GetFileNameWithoutExtension(path))) facts.Remove("Title");
             // The same list holds the musicians of a song and the writers of a document.
@@ -28,10 +30,10 @@ internal static class MacFacts
         finally { Apple.Release(item); }
         return facts;
 
-        double Number(string attribute)
+        double Number(string attribute, string how = "doubleValue")
         {
             nint value = MDItemCopyAttribute(item, Apple.Text(attribute));
-            double number = value == 0 ? 0 : Apple.Number(value, "doubleValue");
+            double number = value == 0 ? 0 : Apple.Number(value, how);
             Apple.Release(value);
             return number;
         }

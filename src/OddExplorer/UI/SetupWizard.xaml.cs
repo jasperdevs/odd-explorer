@@ -8,73 +8,159 @@ using OddSnap.UI;
 
 namespace OddExplorer.UI;
 
-/// <summary>The first start: the shortcut, which files, and done. Closing it early keeps what is chosen so far.</summary>
+/// <summary>The first start: which files, and the shortcut to try. "Start" on both pages takes what most people want.</summary>
 public partial class SetupWizard : Window
 {
     private readonly SettingsService _service;
+    private readonly Finder _finder;
     private readonly Border[] _dots;
     private readonly Grid[] _pages;
     private int _page;
+    private bool _isTaken, _hasTried, _isDone, _isClosed;
 
     internal event Action? HotkeyChanged;
 
     /// <summary>The page about the files is behind them: now they may be read.</summary>
     internal event Action? FilesChosen;
 
-    /// <summary>Whether to open the first window now: someone who came to the end wants to try it.</summary>
-    internal bool GotToTheEnd { get; private set; }
-
-    internal SetupWizard(SettingsService service)
+    internal SetupWizard(SettingsService service, Finder finder)
     {
         _service = service;
+        _finder = finder;
         Theme.Refresh();
         InitializeComponent();
         OddSnapWindowChrome.Apply(this);
         Icon = AppLogo.Icon;
-        WelcomeLogo.Source = AppLogo.Picture;
-        FilesText.Text = $"The list of your files stays on {Words.Here}, and only your account can read it.";
-        _dots = [Dot1, Dot2, Dot3];
-        _pages = [WelcomePage, FoldersPage, DonePage];
+        WelcomeLogo.Source = AppLogo.Tile;
+        _dots = [Dot1, Dot2];
+        _pages = [WelcomePage, TryPage];
 
         var settings = service.Settings;
+        Row(WelcomeRows, "Files it finds", $"Only names, sizes, and dates are read, and they stay on {Words.Here}.", FilesBox());
+        Row(WelcomeRows, "Start when you sign in", "So that the shortcut always works.", Switch(settings.StartWithSystem, on => settings.StartWithSystem = on));
+        if (OperatingSystem.IsMacOS())
+        {
+            var allow = new Wpf.Ui.Controls.Button { Content = "Allow", MinWidth = 96, Height = Sizes.ControlHeight, FontSize = Sizes.Text };
+            allow.Click += (_, _) => Process.Start("open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")?.Dispose();
+            Row(WelcomeRows, "Mail, Messages, and backups", "macOS keeps these to itself. Full Disk Access finds files in them too.", allow);
+        }
+
         var keys = new HotkeyBox(settings);
         keys.Chosen += (modifiers, key) =>
         {
             (settings.HotkeyModifiers, settings.HotkeyKey) = (modifiers, key);
             service.Save();
             HotkeyChanged?.Invoke();
+            ShowTry();
         };
-        Row(OpeningRows, "Opens the search", "", keys);
-        Row(OpeningRows, "Start with the computer", "", Switch(settings.StartWithSystem, on => settings.StartWithSystem = on));
-
-        Row(FolderRows, OperatingSystem.IsWindows() ? $"All drives in {Words.Here}" : "Your own folder and the apps", "Only names, sizes, and dates are read. Settings has more choices.", null);
-        var inside = new TextBlock();
-        var choose = new Wpf.Ui.Controls.Button { Content = "Browse", MinWidth = 96, Height = Sizes.ControlHeight, FontSize = Sizes.Text };
-        var card = Row(FolderRows, "Words inside files", "Off. Choose a folder to find files by what is written in them.", choose);
-        choose.Click += (_, _) =>
-        {
-            var dialog = new Microsoft.Win32.OpenFolderDialog { Title = Words.T("Choose a folder") };
-            if (dialog.ShowDialog(this) != true || string.IsNullOrEmpty(dialog.FolderName))
-                return;
-            settings.ContentFolders = [dialog.FolderName];
-            service.Save();
-            card.Text = dialog.FolderName;
-        };
-        if (OperatingSystem.IsMacOS())
-        {
-            var allow = new Wpf.Ui.Controls.Button { Content = "Open", MinWidth = 96, Height = Sizes.ControlHeight, FontSize = Sizes.Text };
-            allow.Click += (_, _) => Process.Start("open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")?.Dispose();
-            Row(FolderRows, "Mail, Messages, and backups", "macOS keeps these to itself. Allow Full Disk Access to find files in them too. Everything else works without it.", allow);
-        }
+        Row(TryRows, "Shortcut", "Click the box to press other keys.", keys);
+        WhereText.Text = OperatingSystem.IsMacOS() ? "OddExplorer waits in the menu bar." : OperatingSystem.IsWindows() ? "OddExplorer waits next to the clock." : "OddExplorer waits in the background.";
 
         UiScale.ApplyToWindow(this, WizardBorder, scaleWindowBounds: true);
         LocalizationService.ApplyTo(this);
+        LocalizationService.SetSkipContentLocalization(TryPlace, true);
         GoTo(0);
+        finder.StatusChanged += FilesCounted;
         Closed += (_, _) =>
         {
+            finder.StatusChanged -= FilesCounted;
+            _isClosed = true;
+            // Who closes it did not agree that something changes in the system.
+            if (!_isDone)
+                settings.StartWithSystem = false;
             settings.HasSetUp = true;
             service.Save();
         };
+    }
+
+    /// <summary>Whoever opens what comes next. It closes this one when that is on the screen.</summary>
+    internal Action<Action>? Leaving { get; set; }
+
+    /// <summary>The search was opened, so the shortcut works.</summary>
+    internal void Tried()
+    {
+        _hasTried = _page == 1;
+        ShowTry();
+    }
+
+    /// <summary>Another app has the shortcut.</summary>
+    internal void ShowHotkeyProblem(bool isTaken)
+    {
+        _isTaken = isTaken;
+        ShowTry();
+    }
+
+    private void FilesCounted(Engine.EngineStatus _) => ShowTry();
+
+    private void ShowTry()
+    {
+        var settings = _service.Settings;
+        var status = _finder.Engine.Status;
+        long files = Math.Max(status.ScannedEntries, status.Files + status.Folders);
+        string known = files == 0 ? Words.T("Your files are being read now.") : Words.T("It knows {0} files and folders already.", Words.Number(files));
+        string keys = settings.HotkeyKey == 0 ? "" : HotkeyFormatter.Format(settings.HotkeyModifiers, settings.HotkeyKey);
+        (TryText.Text, TryMore.Text) = _isTaken ? (Words.T("Another app has these keys"), Words.T("Click the box above and press others."))
+            : keys.Length == 0 ? (Words.T("No shortcut"), Words.T("Click the box above and press the keys you want."))
+            : _hasTried ? (Words.T("That was it"), known)
+            : (Words.T("Press {0}", keys), known);
+    }
+
+    /// <summary>Everything is the usual choice. Settings can take more than one folder.</summary>
+    private System.Windows.Controls.ComboBox FilesBox()
+    {
+        var settings = _service.Settings;
+        string home = Words.Home;
+        var box = new System.Windows.Controls.ComboBox { MinWidth = 150, MaxWidth = 190, Height = Sizes.ControlHeight, FontSize = Sizes.Text };
+        var choices = new List<string?> { null };
+        Add(OperatingSystem.IsWindows() ? "All drives" : "Your own folder");
+        if (OperatingSystem.IsWindows())
+        {
+            choices.Add(home);
+            Add("Your own folder");
+        }
+
+        if (settings.Folders.Count > 0 && !choices.Contains(settings.Folders[0]))
+        {
+            choices.Add(settings.Folders[0]);
+            Add(System.IO.Path.GetFileName(settings.Folders[0]));
+        }
+
+        Add("Choose a folder");
+        int before = box.SelectedIndex = settings.Folders.Count == 0 ? 0 : choices.IndexOf(settings.Folders[0]);
+        box.SelectionChanged += (_, _) =>
+        {
+            int now = box.SelectedIndex;
+            if (now < 0 || now == before)
+                return;
+            if (now == choices.Count)
+            {
+                var dialog = new Microsoft.Win32.OpenFolderDialog { Title = Words.T("Choose a folder") };
+                if (dialog.ShowDialog(this) != true || string.IsNullOrEmpty(dialog.FolderName))
+                {
+                    box.SelectedIndex = before;
+                    return;
+                }
+
+                now = choices.IndexOf(dialog.FolderName);
+                if (now < 0)
+                {
+                    now = choices.Count;
+                    choices.Add(dialog.FolderName);
+                    string name = System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(dialog.FolderName));
+                    box.Items.Insert(now, new ComboBoxItem { Content = name.Length > 0 ? name : dialog.FolderName });
+                }
+
+                before = now;
+                box.SelectedIndex = now;
+            }
+
+            before = now;
+            settings.Folders = choices[now] is { } folder ? [folder] : [];
+            _service.Save();
+        };
+        return box;
+
+        void Add(string name) => box.Items.Add(new ComboBoxItem { Content = Words.T(name) });
     }
 
     private Wpf.Ui.Controls.ToggleSwitch Switch(bool isOn, Action<bool> changed)
@@ -116,13 +202,9 @@ public partial class SetupWizard : Window
             _dots[i].Opacity = i == page ? 1 : 0.35;
         }
 
-        bool last = page == _pages.Length - 1;
-        SkipBtn.Visibility = !last ? Visibility.Visible : Visibility.Collapsed;
         BackBtn.Visibility = page == 0 ? Visibility.Collapsed : Visibility.Visible;
-        NextBtn.Content = Words.T(last ? "Get started" : "Next");
-        var settings = _service.Settings;
-        string keys = HotkeyFormatter.Format(settings.HotkeyModifiers, settings.HotkeyKey);
-        DoneText.Text = Words.T(OperatingSystem.IsMacOS() ? "Press {0} to search from everywhere. OddExplorer is in the Dock and in the menu bar." : "Press {0} to search from everywhere. OddExplorer is next to the clock.", keys);
+        NextBtn.Content = Words.T(page == _pages.Length - 1 ? "Start" : "Next");
+        ShowTry();
     }
 
     private void Next_Click(object sender, RoutedEventArgs e)
@@ -130,17 +212,21 @@ public partial class SetupWizard : Window
         if (_page < _pages.Length - 1)
         {
             GoTo(_page + 1);
-            if (_page == _pages.Length - 1)
-                FilesChosen?.Invoke();
+            FilesChosen?.Invoke();
             return;
         }
 
-        GotToTheEnd = true;
-        Close();
+        if (_isDone)
+            return;
+        _isDone = true;
+        if (Leaving is null)
+            Close();
+        else
+            Leaving(() => { if (!_isClosed) Close(); });
     }
 
     private void Back_Click(object sender, RoutedEventArgs e) => GoTo(Math.Max(0, _page - 1));
-    private void Skip_Click(object sender, RoutedEventArgs e) => Close();
+    private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
     private void OnSourceInit(object? sender, EventArgs e)
     {

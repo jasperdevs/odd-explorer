@@ -141,7 +141,7 @@ internal static class Headers
                     case 0x112: turned = Number16(entry[8..], little); break;
                     case 0x8769: detail = value; break;
                     case 0x9003 when DateTime.TryParseExact(Text(s, entry), "yyyy:MM:dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var taken):
-                        facts.TryAdd("Taken", Words.Date(taken));
+                        Words.Taken(facts, taken);
                         break;
                 }
             }

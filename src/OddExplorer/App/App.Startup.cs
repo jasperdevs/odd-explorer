@@ -127,33 +127,54 @@ public partial class App
         _hotkey!.Unregister();
         _hotkeyIsTaken = settings.HotkeyKey != 0 && !Installation.IsDevelopmentCopy && !_hotkey.Register(settings.HotkeyModifiers, settings.HotkeyKey);
         _settingsWindow?.ShowHotkeyProblem(_hotkeyIsTaken);
+        _setup?.ShowHotkeyProblem(_hotkeyIsTaken);
         _tray?.Update(settings);
     }
 
     private void OpenSetup()
     {
-        var setup = new SetupWizard(_settings);
+        var setup = _setup = new SetupWizard(_settings, _finder);
         setup.HotkeyChanged += UseHotkey;
         setup.FilesChosen += StartReading;
-        setup.Closed += (_, _) =>
+        bool isOpened = false;
+        // The first window is there before the setup goes, so that nobody looks at nothing.
+        setup.Leaving = close =>
         {
+            isOpened = true;
             StartReading();
             FollowSettings();
-            if (setup.GotToTheEnd)
-                OpenFolder(null);
-            if (setup.GotToTheEnd && OperatingSystem.IsMacOS())
-                OfferTerminal(_windows.LastOrDefault());
+            OpenFolder(null);
+            var late = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            late.Tick += (_, _) => { late.Stop(); close(); };
+            late.Start();
+            if (_windows.LastOrDefault() is { } window)
+                window.ContentRendered += (_, _) => { late.Stop(); close(); };
         };
+        setup.Closed += (_, _) =>
+        {
+            _setup = null;
+            if (_isClosing || isOpened)
+                return;
+            StartReading();
+            FollowSettings();
+            OpenFolder(null);
+        };
+        setup.ShowHotkeyProblem(_hotkeyIsTaken);
         setup.Show();
         setup.Activate();
     }
 
+    private SetupWizard? _setup;
     private bool _reads;
 
     private void StartReading()
     {
         if (_reads)
+        {
+            _finder.Apply();
             return;
+        }
+
         _reads = true;
         _finder.Apply();
         _finder.Start();
@@ -331,6 +352,7 @@ public partial class App
             _search.Toggle();
         else
             _search.Open(query);
+        _setup?.Tried();
     }
 
     /// <summary>A folder from another program comes as a tab into the window that was used last. A file is shown in its folder.</summary>
@@ -368,16 +390,24 @@ public partial class App
         window.Activate();
     }
 
-    private ExplorerWindow OpenWindow(IReadOnlyList<Location>? places)
+    /// <param name="at">Where a tab was let go that became a window.</param>
+    private ExplorerWindow OpenWindow(IReadOnlyList<Location>? places, System.Windows.Point? at = null)
     {
         var window = new ExplorerWindow(_shared, places);
+        if (at is { } corner)
+            (window.WindowStartupLocation, window.Left, window.Top) = (WindowStartupLocation.Manual, corner.X, corner.Y);
         _windows.Add(window);
         window.Activated += (_, _) => { _windows.Remove(window); _windows.Add(window); };
         window.Closed += (_, _) => _windows.Remove(window);
         window.SettingsRequested += OpenSettings;
         window.SpaceRequested += OpenSpace;
-        window.NewWindowRequested += () => OpenWindow([Location.Home]);
-        window.Show();
+        window.NewWindowRequested += (place, beside, at) =>
+        {
+            var made = OpenWindow([place], at);
+            if (beside is not null)
+                made.OpenBeside(beside);
+        };
+        window.ShowWhenFilled();
         return window;
     }
 

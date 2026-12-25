@@ -29,7 +29,11 @@ public sealed partial class TrayIcon
         _themeChanged = (_, e) =>
         {
             if (e.Category is UserPreferenceCategory.Color or UserPreferenceCategory.General or UserPreferenceCategory.VisualStyle or UserPreferenceCategory.Accessibility)
-                System.Windows.Application.Current?.Dispatcher.BeginInvoke(Refresh);
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+                {
+                    Theme.OnSystemThemeChanged();
+                    Refresh();
+                });
         };
         SystemEvents.UserPreferenceChanged += _themeChanged;
     }

@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using OddExplorer.Files;
 using OddExplorer.Services;
+using OddExplorer.Shell;
 using OddExplorer.UI;
 using OddSnap.UI;
 using Button = Wpf.Ui.Controls.Button;
@@ -18,15 +19,18 @@ namespace OddExplorer.Explorer;
 internal sealed class JobsPanel : Border
 {
     private readonly FileJobs _jobs;
-    private readonly StackPanel _lines = new();
+    private readonly Arrivals? _arrivals;
+    private readonly StackPanel _lines = new(), _coming = new();
+    private readonly Dictionary<Guid, ArrivalLine> _comingShown = [];
     private readonly Dictionary<Guid, Line> _shown = [];
     private static readonly HashSet<Guid> _dismissed = []; // in every window
     private readonly System.Windows.Threading.DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly Dictionary<Guid, long> _firstSeen = [];
 
-    public JobsPanel(FileJobs jobs)
+    public JobsPanel(FileJobs jobs, Arrivals? arrivals = null)
     {
-        _jobs = jobs;
+        (_jobs, _arrivals) = (jobs, arrivals);
+        _lines.Children.Add(_coming);
         Width = 380;
         MaxHeight = 420;
         HorizontalAlignment = System.Windows.HorizontalAlignment.Right;
@@ -40,6 +44,8 @@ internal sealed class JobsPanel : Border
         Child = new Grid { Children = { back, new ScrollViewer { Content = _lines, Margin = new Thickness(16, 8, 16, 12), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false } } };
         AutomationProperties.SetName(this, Words.T("What is being done"));
         jobs.Changed += JobsChanged;
+        if (arrivals is not null)
+            arrivals.Changed += JobsChanged;
         _timer.Tick += (_, _) => Update();
         Update();
         jobs.Ready.ContinueWith(_ => Dispatcher.BeginInvoke(ShowInterrupted), TaskScheduler.Default);
@@ -91,11 +97,13 @@ internal sealed class JobsPanel : Border
 
     /// <summary>A question was asked. The window shows it, one after the other.</summary>
     public event Action<Job, Question>? Asked;
-    public bool IsBusy => _jobs.All.Any(IsRunning);
+    public bool IsBusy => _jobs.All.Any(IsRunning) || _arrivals?.All.Any(arrival => !arrival.IsFinished) == true;
 
     public void Close()
     {
         _jobs.Changed -= JobsChanged;
+        if (_arrivals is not null)
+            _arrivals.Changed -= JobsChanged;
         _timer.Stop();
     }
 
@@ -145,12 +153,58 @@ internal sealed class JobsPanel : Border
             line.Update();
         }
 
-        Visibility = visible.Count > 0 || _interrupted.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        any |= UpdateComing(now);
+        Visibility = visible.Count > 0 || _comingShown.Count > 0 || _interrupted.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (any && !_timer.IsEnabled)
             _timer.Start();
         else if (!any)
             _timer.Stop();
     }
+
+    /// <summary>What another program still gives. When it is there, its copy to the right place is a job like the others.</summary>
+    /// <returns>Whether some of it is still coming.</returns>
+    private bool UpdateComing(long now)
+    {
+        bool any = false;
+        var visible = new List<Arrival>();
+        foreach (var arrival in _arrivals?.All ?? [])
+        {
+            _firstSeen.TryAdd(arrival.Id, now);
+            bool isRunning = arrival is { IsFinished: false, IsCanceled: false };
+            any |= isRunning;
+            if (!_dismissed.Contains(arrival.Id) && (isRunning && now - _firstSeen[arrival.Id] > 500 || arrival is { IsFinished: true, IsCanceled: false } && (arrival.Trouble is not null || arrival.Folder.Problems.Count > 0)))
+                visible.Add(arrival);
+        }
+
+        foreach (var gone in _comingShown.Keys.Where(id => visible.All(arrival => arrival.Id != id)).ToList())
+        {
+            _coming.Children.Remove(_comingShown[gone]);
+            _comingShown.Remove(gone);
+        }
+
+        foreach (var arrival in visible)
+        {
+            if (!_comingShown.TryGetValue(arrival.Id, out var line))
+            {
+                _comingShown[arrival.Id] = line = new ArrivalLine(arrival, () => { _dismissed.Add(arrival.Id); _arrivals!.Forget(arrival); Update(); });
+                _coming.Children.Add(line);
+            }
+
+            line.Update();
+        }
+
+        return any;
+    }
+
+    /// <summary>Why something that another program gave did not arrive, and what helps.</summary>
+    internal static string Why(LooseTrouble trouble) => Words.T(trouble switch
+    {
+        LooseTrouble.NoRoom => "There is no room left",
+        LooseTrouble.NotWritten => "It could not be written there",
+        LooseTrouble.Loses => "This picture can't be turned without losing something of it. It is as it was.",
+        LooseTrouble.Shorter => "It is here, but smaller than the other app said. Open it to see whether something is missing.",
+        _ => "The other app stopped in the middle. Nothing of it was kept. Try it again there."
+    });
 
     public static string Doing(Job job)
     {
@@ -215,6 +269,78 @@ internal sealed class JobsPanel : Border
         ProblemKind.OnlineOnly => Words.T("It is only online"),
         _ => problem.Detail is { Length: > 0 } detail ? detail : Words.T("It did not work")
     };
+
+    private sealed class ArrivalLine : StackPanel
+    {
+        private readonly Arrival _arrival;
+        private readonly TextBlock _title = new() { FontSize = Sizes.Text, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock _facts = new() { FontSize = Sizes.SmallText, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 4, 0, 0) };
+        private readonly ProgressBar _bar = new() { Height = 4, Maximum = 1, Margin = new Thickness(0, 6, 0, 0) };
+        private readonly Button _cancel;
+        private bool _isDone;
+
+        public ArrivalLine(Arrival arrival, Action dismiss)
+        {
+            _arrival = arrival;
+            Margin = new Thickness(0, 6, 0, 6);
+            _title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+            _facts.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            LocalizationService.SetSkipContentLocalization(this, true);
+            _cancel = SearchWindow.IconButton(Icons.Close, "Cancel", () => { if (arrival.IsFinished) dismiss(); else arrival.Cancel(); });
+            DockPanel.SetDock(_cancel, Dock.Right);
+            Children.Add(new DockPanel { Children = { _cancel, _title } });
+            Children.Add(_bar);
+            Children.Add(_facts);
+            AutomationProperties.SetName(_bar, Words.T("Progress"));
+        }
+
+        public void Update()
+        {
+            if (_isDone)
+                return;
+            var folder = _arrival.Folder;
+            if (_arrival.IsFinished)
+            {
+                _isDone = true;
+                _bar.Visibility = _facts.Visibility = Visibility.Collapsed;
+                AutomationProperties.SetName(_cancel, Words.T("Close"));
+                ShowProblems();
+                return;
+            }
+
+            string to = Location.Folder(_arrival.ToFolder).Title;
+            _title.Text = _arrival.Doing ?? Words.T(folder.Items <= 1 ? "Getting it for {1}" : "Getting {0} files for {1}", Words.Number(folder.Items), to);
+            _bar.IsIndeterminate = folder.Bytes <= 0 && folder.Items <= 1;
+            _bar.Value = folder.Bytes > 0 ? Math.Min(1, (double)folder.BytesDone / folder.Bytes) : folder.Items > 0 ? (double)folder.ItemsDone / folder.Items : 0;
+            _facts.Text = folder.Bytes > 0 ? Words.T("{0} of {1}", Words.Size(folder.BytesDone), Words.Size(folder.Bytes)) : folder.BytesDone > 0 ? Words.Size(folder.BytesDone) : _arrival.Doing is null ? Words.T("Waiting for the other app") : "";
+        }
+
+        private void ShowProblems()
+        {
+            var problems = _arrival.Folder.Problems;
+            int lost = problems.Count(problem => problem.Why != LooseTrouble.Shorter);
+            _title.Text = _arrival.Trouble is not null ? Words.T("It did not work") : lost > 0 ? Words.Count(lost, "One file did not work", "{0} files did not work") : Words.Count(problems.Count, "Look at this file", "Look at these {0} files");
+            if (_arrival.Trouble is { } trouble)
+                Say("", trouble);
+            foreach (var problem in problems.Take(20))
+                Say(problem.Name, Why(problem.Why));
+            if (problems.Count > 20)
+                Say("", Words.T("and {0} more", Words.Number(problems.Count - 20)));
+
+            void Say(string name, string why)
+            {
+                if (name.Length > 0)
+                    Add(new TextBlock { Text = name, FontSize = Sizes.SmallText, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 8, 0, 0) }, "TextFillColorPrimaryBrush");
+                Add(new TextBlock { Text = why, FontSize = Sizes.SmallText, TextWrapping = TextWrapping.Wrap }, "TextFillColorSecondaryBrush");
+            }
+
+            void Add(TextBlock text, string color)
+            {
+                text.SetResourceReference(TextBlock.ForegroundProperty, color);
+                Children.Add(text);
+            }
+        }
+    }
 
     private sealed class Line : StackPanel
     {

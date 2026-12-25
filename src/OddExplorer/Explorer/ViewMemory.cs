@@ -1,6 +1,8 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OddExplorer.Files;
+using OddExplorer.Services;
 using OddSnap.Services;
 
 namespace OddExplorer.Explorer;
@@ -45,7 +47,25 @@ internal sealed class ViewMemory
     public ViewSettings For(string folder)
     {
         lock (_gate)
-            return _kept.TryGetValue(folder, out var kept) ? kept.View : IsPictures(folder) ? Standard with { View = ViewKind.Grid } : Standard;
+            if (_kept.TryGetValue(folder, out var kept))
+                return kept.View;
+        foreach (var place in Known())
+            if (place.Kind == PlaceKind.Pictures && (Finder.Same(folder, place.Path) || folder.StartsWith(Path.TrimEndingDirectorySeparator(place.Path) + Path.DirectorySeparatorChar, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)))
+                return Standard with { View = ViewKind.Grid };
+            // What was just downloaded is what people look for there. Unless they chose an order for every folder.
+            else if (place.Kind == PlaceKind.Downloads && Finder.Same(folder, place.Path) && Standard is { Sort: SortKey.Name, Group: GroupKey.None })
+                return Standard with { Sort = SortKey.Modified, Descending = true, Group = GroupKey.Modified };
+        return Standard;
+    }
+
+    private (KnownPlaces From, Task<IReadOnlyList<Place>> Places)? _known;
+
+    private IReadOnlyList<Place> Known()
+    {
+        if (_known is not { } known || known.From != KnownPlaces.Current)
+            _known = known = (KnownPlaces.Current, Task.Run(KnownPlaces.Current.Standard));
+        // A folder of these can be on a computer that is off. Then the folder that is opened now looks like any other.
+        return Task.WaitAny([known.Places], 150) == 0 && known.Places.IsCompletedSuccessfully ? known.Places.Result : [];
     }
 
     public void Keep(string folder, ViewSettings view)
@@ -72,9 +92,6 @@ internal sealed class ViewMemory
 
         Save();
     }
-
-    private static bool IsPictures(string folder) => Environment.GetFolderPath(Environment.SpecialFolder.MyPictures) is { Length: > 0 } pictures
-        && folder.StartsWith(pictures, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
     private async Task SaveSoon()
     {

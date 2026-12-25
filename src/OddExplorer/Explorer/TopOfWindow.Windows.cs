@@ -22,14 +22,25 @@ internal static class TopOfWindow
 
     public static void Use(Window window)
     {
+        WindowReveal.ShowWhenDrawn(window);
         OddSnapWindowChrome.ExtendIntoTitleBar(window);
         window.SourceInitialized += (_, _) =>
         {
             nint handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
             OddSnap.Native.Dwm.TrySetWindowCornerPreference(handle, OddSnap.Native.Dwm.DWMWCP_ROUND);
             OddSnap.Native.Dwm.TrySetImmersiveDarkMode(handle, Theme.IsDark);
+            Fill();
         };
+        Theme.Changed += Fill;
+        window.Closed += (_, _) => Theme.Changed -= Fill;
         Scale(window);
+
+        // What Windows shows where nothing was drawn yet, while the window is made larger.
+        void Fill()
+        {
+            if (PresentationSource.FromVisual(window) is System.Windows.Interop.HwndSource { CompositionTarget: { } target } && window.Background is System.Windows.Media.SolidColorBrush { Color: var color })
+                target.BackgroundColor = color;
+        }
     }
 
     public static void Scale(Window window) => OddSnapWindowChrome.SetTitleBarHeight(window, Height * UiScale.Current);

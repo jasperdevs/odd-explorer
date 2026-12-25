@@ -1,13 +1,15 @@
-20261225-191015
+20261225-191059
+key Ctrl+W
+wait 1000
+key Ctrl+F
+key Ctrl+A
+type elephant
+wait 1200
 click 830 482
 wait 1500
-wait 5000
-key Escape
+click 1030 329
+wait 3000
+type C:\Users\runneradmin\Files
 wait 800
-key Ctrl+F
-type beach
-wait 1500
-key Down
-key Down
-key Ctrl+Enter
+key Enter
 wait 2500

@@ -1,6 +1,5 @@
-20261225-144910
-click 730 172
-wait 2000
+20261225-144948
+click 700 420
 key Down
 key Ctrl+Enter
 wait 1500

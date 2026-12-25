@@ -1,11 +1,25 @@
-20261225-192127
-click 655 504
-wait 900
-click 761 504
-wait 900
+20261225-192200
 key Escape
-wait 900
-shell ls Target | % { "$($_.Name) $(gc $_)" }
+key Ctrl+V
+wait 1000
+click 437 452
+click 761 504
+wait 1200
+shell gc Target/note?.txt; (ls Target).Count
 key Ctrl+Z
 wait 1200
-shell ls Target | % { "$($_.Name) $(gc $_)" }
+shell gc Target/note?.txt; (ls Target).Count
+key Ctrl+Y
+wait 1200
+shell gc Target/note?.txt; (ls Target).Count
+key Ctrl+Z
+wait 900
+key Ctrl+V
+wait 900
+click 864 504
+wait 900
+click 967 504
+wait 900
+click 928 480
+wait 1200
+shell gc Target/note?.txt; ls Target -Name

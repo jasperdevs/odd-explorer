@@ -1,15 +1,9 @@
-20261225-122921
-click 1250 663
-press 430 233
-move 440 300
-move 440 489
-key Esc
-release 440 489
-shell (Get-ChildItem).Name -join ', '
-click 420 201
-drag 1299 785 300 250
-wait 500
-click 260 200
-wait 300
-double 500 85
+20261225-122951
+start
+wait 1500
+click 571 230
+click 549 82
 wait 1200
+key Ctrl+T
+wait 500
+key Ctrl+W

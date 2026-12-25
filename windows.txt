@@ -1,24 +1,24 @@
-20261225-193040
-key Escape
-wait 500
+20261225-193130
+click 1174 130
+wait 600
+click 1210 374
+wait 900
+key Down
+key Enter
+wait 1000
+key Ctrl+End
+wait 700
 key Escape
 key Ctrl+L
-type %USERPROFILE%\Files\Mixed
+type %USERPROFILE%\Files\Words
 key Enter
+wait 700
+key Home
+key Delete
 wait 900
-click 1174 130
-wait 900
-key Escape
-drag 938 170 780 170
-wait 900
-key Win+Shift+F
-wait 900
-type beach
-wait 900
-click 547 176
-wait 900
-click 1450 176
-click 1010 176
-wait 900
-key Escape
-wait 600
+key Ctrl+L
+type Recycle Bin
+key Enter
+wait 1500
+right 420 201
+wait 1200

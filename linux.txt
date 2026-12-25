@@ -1,19 +1,15 @@
-20261225-142103
-key Ctrl+W
-key Enter
-wait 500
-key Home
-press 1294 230
-move 1294 500
-wait 300
-release 1294 500
-wait 500
+20261225-142208
+click 925 567
+wait 1200
+key Ctrl+Z
+wait 1200
+shell ls -l ../Files/Clash
+key Ctrl+Y
+wait 1200
 key Alt+Up
-wait 500
 double 520 392
 wait 500
-click 520 296
-click 520 360 Shift
+key Ctrl+A
 key Ctrl+C
 key Alt+Up
 double 520 264

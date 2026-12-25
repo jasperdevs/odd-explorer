@@ -1,7 +1,22 @@
-20261225-145942
-click 385 259
-click 385 304
-wait 500
-click 1027 694
+20261225-150044
+key Escape
+wait 200
+key Escape
+wait 400
+click 430 700
+shell cd Job; set-content outside.txt a; ren c1.txt renamed-c1.txt; add-content note6.txt 'longer text'
 wait 1200
-shell (gci Job -rec).Name -join ','
+shell del Job/a1.jpg; mkdir Job/newdir | out-null
+wait 1200
+key Ctrl+L
+type C:\Users\runneradmin\Files\Job\newdir
+key Enter
+wait 500
+shell rmdir Job/newdir
+wait 1500
+key Ctrl+L
+type C:\Users\runneradmin\Files\Huge
+key Enter
+wait 800
+shell cd Huge; 1..3000 | % { set-content ('AAA '+$_+'.txt') x }; del 'Item 00001.txt'
+wait 1500

@@ -1,7 +1,23 @@
-20261225-145029
-key Alt+F4
+20261225-145123
+key Ctrl+L
+type C:\Users\runneradmin\Files\Looks
+key Enter
+wait 1000
+click 1140 130
 wait 500
-right 430 240
-wait 400
-click 500 317
-wait 1200
+key Escape
+click 1174 130
+wait 500
+key Escape
+click 1242 130
+wait 700
+key Home
+key Down
+key Down
+wait 700
+key Space
+wait 1000
+key Down
+wait 800
+key Down
+wait 800

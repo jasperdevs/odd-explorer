@@ -1,12 +1,4 @@
-20261225-141404
-key Alt+F4
+20261225-141527
+shell pwd; ls; ls
+; ls * | select -first 40
 wait 500
-key Win+Shift+F
-wait 2000
-type plan
-wait 1500
-key Escape
-wait 500
-key Escape
-click 900 666
-wait 3000

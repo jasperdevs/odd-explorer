@@ -25,6 +25,9 @@ internal sealed record Home(string Data, string Index)
 
     /// <summary>A made-up cloud, for tests.</summary>
     public (Func<string, Shell.CloudFacts?> Look, Func<string, bool?, bool> Act)? Cloud { get; init; }
+
+    /// <summary>A made-up phone, for tests.</summary>
+    public Shell.Phones? Phones { get; init; }
     public HttpMessageHandler? Web { get; init; }
 
     /// <summary>When the list of the files was saved. Null: there is none.</summary>

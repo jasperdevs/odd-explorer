@@ -29,6 +29,7 @@
   <!-- What other programs hold over a window, made up. -->
   <ItemGroup>
     <Compile Include="..\OddExplorer.Shell.Tests\MadeUpData.Windows.cs" Link="Shared\MadeUpData.Windows.cs" />
+    <Compile Include="..\OddExplorer.Shell.Tests\MadeUpPhone.cs" Link="Shared\MadeUpPhone.cs" />
   </ItemGroup>
 
   <!-- A tiny video, made for the tests of the player. -->

@@ -21,6 +21,10 @@ internal sealed class MadeUpComputer(MadeUpFiles files) : KnownPlaces
 
     public override IReadOnlyList<Place> Cloud() => [new(PlaceKind.Cloud, "Nextcloud", files.PathOf("Nextcloud"))];
     public override IReadOnlyList<Place> Network() => [];
+
+    /// <summary>None, unless a test makes one up.</summary>
+    public MadeUpPhone? Phone { get; init; }
+    public override IReadOnlyList<OddExplorer.Shell.Phone> Phones() => Phone?.Connected() ?? [];
 }
 
 /// <summary>A trash in the made-up folder. The one of this computer is only used where a test is told that it may.</summary>

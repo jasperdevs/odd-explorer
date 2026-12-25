@@ -1,5 +1,6 @@
 using Odd.Commands;
 using OddExplorer.Files;
+using OddExplorer.Shell;
 
 namespace OddExplorer.Commands;
 
@@ -116,6 +117,8 @@ internal static class Working
         }
 
         await job.Completion.ConfigureAwait(false);
+        // The copies are there, and are read back. When this program ends, nobody does that any more.
+        await Task.WhenAny(job.Checked, Task.Delay(Timeout.Infinite, run.Stop)).ConfigureAwait(false);
         foreach (var problem in job.Problems)
         {
             var (error, message) = Say.Why(problem);
@@ -186,6 +189,33 @@ internal static class Working
                 question.Answer(Choice.Skip);
                 return true;
         }
+    }
+
+    /// <summary>What is not a file on a disk yet goes into a hidden folder first.</summary>
+    /// <param name="then">Brings it from there to its place. After that the folder goes.</param>
+    public static async Task ReceiveAsync(Run run, Home home, LooseSource source, string target, Func<LooseFolder, Task> then)
+    {
+        LooseFolder folder = null!;
+        folder = new LooseFolder(target, run.Stop, () => run.Progress(folder.Bytes > 0 ? folder.BytesDone : folder.ItemsDone, folder.Bytes > 0 ? folder.Bytes : folder.Items, ""));
+        string notes = Path.Combine(Path.GetDirectoryName(home.Journal)!, "arrivals"), name = Path.Combine(notes, Guid.NewGuid().ToString("N") + ".txt");
+        Directory.CreateDirectory(notes);
+        // If this is cut off, the app finds the note and takes the hidden folder away.
+        using (var note = new FileStream(name, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+        {
+            note.Write(System.Text.Encoding.UTF8.GetBytes(folder.Path));
+            note.Flush(flushToDisk: true);
+            try
+            {
+                source.Receive(folder);
+                await then(folder).ConfigureAwait(false);
+            }
+            finally
+            {
+                folder.Delete();
+            }
+        }
+
+        File.Delete(name);
     }
 
     /// <summary>What came out, each with what it was made from: in the same order, and with the same name unless that was taken.</summary>

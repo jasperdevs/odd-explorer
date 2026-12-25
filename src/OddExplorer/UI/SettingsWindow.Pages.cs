@@ -147,7 +147,7 @@ public partial class SettingsWindow
             Card(page, "\uE8A7", "Open folders of other apps", OperatingSystem.IsWindows() ? "Folders that you or other apps open come here, and not to File Explorer. Win+E too. Turned off, everything is as it was." : "Folders that you or other apps open come here. Turned off, everything is as it was.", DefaultSwitch());
 
         Section(page, "Safety");
-        Card(page, "\uE73E", "Check copies", "Reads every copy back and compares it. It takes longer. When something moves to another drive, this is always done.", Switch(explorer.CheckCopies, on => explorer.CheckCopies = on));
+        Card(page, "\uE73E", "Check copies", "Reads copies on another drive back and compares them. When something moves there, this is always done.", Switch(explorer.CheckCopies, on => explorer.CheckCopies = on));
         Card(page, "\uE74D", "Ask before deleting", Words.OnWindows ? "Without asking, what you delete goes to the Recycle Bin, and Undo brings it back." : "Without asking, what you delete goes to the Trash, and Undo brings it back.", Switch(explorer.AskBeforeDelete, on => explorer.AskBeforeDelete = on));
 
         Wpf.Ui.Controls.ToggleSwitch Seen(bool isOn, Action<bool> set) => Switch(isOn, on => { set(on); _space?.Changed(); });

@@ -120,6 +120,7 @@ public class HabitTests
     {
         using var files = new MadeUpFiles();
         var memory = files.Space.Memory;
+        AppThread.Until(() => memory.For(files.PathOf("Downloads")).Descending, "The folders of the system were not asked.");
         Assert.Equal((SortKey.Modified, true, GroupKey.Modified), (memory.For(files.PathOf("Downloads")).Sort, memory.For(files.PathOf("Downloads")).Descending, memory.For(files.PathOf("Downloads")).Group));
         Assert.Equal(ViewKind.Grid, memory.For(files.PathOf("Pictures/2026 Lake trip")).View);
         Assert.Equal(ViewKind.Details, memory.For(files.PathOf("Pictures2")).View);

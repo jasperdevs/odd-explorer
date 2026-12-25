@@ -11,7 +11,11 @@ internal class KnownPlaces
     public virtual IReadOnlyList<Drive> Drives() => [.. Places.Drives().Select(drive => drive.Name.Length > 0 ? drive : drive with { Name = Named(drive.Path) })];
     internal static string Named(string path) => path == "/" ? OddExplorer.Services.Words.T("Computer") : path;
     public virtual IReadOnlyList<Place> Cloud() => Places.Cloud();
-    public virtual IReadOnlyList<Place> Network() => Places.Network();
+    /// <summary>Linux has phones among the shares.</summary>
+    public virtual IReadOnlyList<Place> Network() => [.. Places.Network().Where(place => Shell.Phones.AtFolder(place.Path) is null)];
+
+    /// <summary>Phones and cameras that are no drive.</summary>
+    public virtual IReadOnlyList<Shell.Phone> Phones() => Shell.Phones.Current.Connected();
 
     /// <summary>The folders in a folder, in no order. Takes as long as the drive or the server does. Throws <see cref="FolderException"/>.</summary>
     public virtual List<Entry> Folders(string path)

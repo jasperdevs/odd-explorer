@@ -33,6 +33,8 @@ internal sealed class MadeUpFiles : IDisposable
         AppStoragePaths.Override = Path.Combine(Home, "data");
         Words.Home = Root;
         KnownPlaces.Current = new MadeUpComputer(this);
+        // It stays, so that no test ever asks a phone of this computer.
+        Shell.Phones.Current = new(new MadeUpPhone { IsAway = true });
         FileClipboard.Current = Clipboard = new MemoryClipboard();
         ItemMenu.SystemMenuIsOn = false;
         MediaView.StartsByItself = false;

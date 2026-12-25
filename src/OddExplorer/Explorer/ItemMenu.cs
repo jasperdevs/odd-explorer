@@ -57,6 +57,10 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
             Trash(menu, pane, chosen);
         else if (pane.Place.Kind == PageKind.Zip)
             InZip(menu, pane, chosen);
+        else if (pane.Place.Kind == PageKind.Phone)
+            OnPhone(menu, pane, chosen);
+        else if (chosen.Count > 0 && chosen.All(item => item.OnPhone is not null))
+            Phone(menu, pane);
         else if (chosen.Count == 0)
             Background(menu, pane);
         else
@@ -227,6 +231,34 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         menu.Items.Add(window.GroupMenu(pane));
         menu.Items.Add(Entry("Copy path", commands.CopyPath));
         menu.Items.Add(PropertiesEntry());
+    }
+
+    /// <summary>Everything on it can be looked at and copied, and nothing changed.</summary>
+    private void OnPhone(ContextMenu menu, Pane pane, IReadOnlyList<Item> chosen)
+    {
+        if (chosen.Count > 0)
+        {
+            Phone(menu, pane);
+            menu.Items.Add(Entry("Quick preview", window.ShowQuickPreview, "Space", glyph: "\uE7B3"));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Entry("Copy", () => commands.Copy(cut: false), "Ctrl+C", glyph: Icons.Copy));
+            if (window.HasTwoSides)
+                menu.Items.Add(Entry("Copy to the other side", () => commands.ToOtherSide(move: false), "Shift+F5"));
+        }
+        else
+        {
+            menu.Items.Add(window.SortMenu(pane));
+            menu.Items.Add(window.GroupMenu(pane));
+        }
+
+        menu.Items.Add(Entry("Copy path", commands.CopyPath, chosen.Count > 0 ? "Ctrl+Shift+C" : null));
+    }
+
+    private static void Phone(ContextMenu menu, Pane pane)
+    {
+        menu.Items.Add(Entry("Open", () => pane.Items.OpenChosen(elsewhere: false), OperatingSystem.IsMacOS() ? "Ctrl+Down" : "Enter", glyph: Icons.Open));
+        if (pane.Chosen.All(item => item.Opens))
+            menu.Items.Add(Entry("Open in a new tab", () => pane.Items.OpenChosen(elsewhere: true), OperatingSystem.IsMacOS() ? null : "Ctrl+Enter"));
     }
 
     private void Trash(ContextMenu menu, Pane pane, IReadOnlyList<Item> chosen)

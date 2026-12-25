@@ -37,8 +37,9 @@ Made from the commands themselves. Don't edit it by hand.
 | [`compare`](#compare) | Checks whether a copy is the same as the original, every byte. Works for whole folders. |
 | [`facts`](#facts) | Shows what the window shows about a file: size, dates, length, camera, and more. |
 | [`text`](#text) | Writes the words that are in documents, PDF files, and other texts. |
-| [`places`](#places) | Lists drives with their free space, favorites, cloud folders, and the network. |
+| [`places`](#places) | Lists drives with free space, phones, favorites, clouds, and the network. |
 | [`eject`](#eject) | Makes it safe to take a drive out, or disconnects a network drive. |
+| [`phone`](#phone) | Lists what is on a phone or camera, or copies it. places shows their names. |
 | [`open`](#open) | Opens folders in the window, and files with their app. The only command that opens a window. |
 | [`quit`](#quit) | Closes OddExplorer, also where it waits for its shortcut. |
 | [`index`](#index) | Shows what is in the list of your files, or brings it up to date with build. |
@@ -156,7 +157,7 @@ oddexplorer copy FILE...
 |---|---|
 | `-o, --output FOLDER` | the folder that they go into. It can be a new one |
 | `--if-exists replace\|newer\|keep-both\|skip` | what to do when the name is taken, instead of asking |
-| `--check on\|off` | read the copies back and compare them. Settings says what is usual |
+| `--check on\|off` | read copies on another drive back and compare them. Settings says what is usual |
 | `--yes` | don't ask, the answer is yes |
 | `--dry-run` | show what would happen, and change nothing |
 | `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
@@ -374,7 +375,9 @@ oddexplorer zip FILE...
 
 | Option | |
 |---|---|
-| `-o, --output FILE` | the ZIP file. Without it, it lies beside the first one and is called like that |
+| `-o, --output FILE` | the ZIP file, or a folder for it. Without it, it lies beside the first one and is called like that |
+| `--add` | add them to the ZIP file that is there, instead of making another one |
+| `--yes` | don't ask, the answer is yes |
 | `--dry-run` | show what would happen, and change nothing |
 | `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
 | `--json` | write the result as JSON, one object on each line |
@@ -384,6 +387,7 @@ oddexplorer zip FILE...
 ```
 oddexplorer zip Holiday
 oddexplorer zip *.pdf -o Papers.zip
+oddexplorer zip more.pdf -o Papers.zip --add
 ```
 
 ## extract
@@ -769,7 +773,7 @@ oddexplorer text *.pdf --json
 
 ## places
 
-Lists drives with their free space, favorites, cloud folders, and the network.
+Lists drives with free space, phones, favorites, clouds, and the network.
 
 ```
 oddexplorer places
@@ -777,7 +781,7 @@ oddexplorer places
 
 | Option | |
 |---|---|
-| `--kind drive\|favorite\|cloud\|network\|trash` | only these |
+| `--kind drive\|phone\|favorite\|cloud\|network\|trash` | only these |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -803,6 +807,30 @@ oddexplorer eject DRIVE
 
 ```
 oddexplorer eject E:
+```
+
+## phone
+
+Lists what is on a phone or camera, or copies it. places shows their names.
+
+```
+oddexplorer phone PLACE...
+```
+
+| Option | |
+|---|---|
+| `-o, --output FOLDER` | copy it into this folder. Folders come with all that is in them |
+| `--if-exists replace\|newer\|keep-both\|skip` | what to do when the name is taken, instead of asking |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddexplorer phone "Pixel 7"
+oddexplorer phone "Pixel 7/Internal storage/DCIM/Camera"
+oddexplorer phone "Pixel 7/Internal storage/DCIM" -o Pictures
 ```
 
 ## open
@@ -1063,9 +1091,9 @@ One object on each line. A field is missing when there is nothing to say. More m
 
 | Command | Fields |
 |---|---|
-| search, list, recent | `path`, `name`, `folder`, `kind`, `isFolder`, `size`, `modified`, `created`, `hidden`, `link`, `excerpt` |
+| search, list, recent, phone | `path`, `name`, `folder`, `kind`, `isFolder`, `size`, `modified`, `created`, `hidden`, `link`, `excerpt` |
 | search --count | `count` |
-| copy, move, duplicate, rename, rename-many, new-folder, new-file, link, delete, zip, extract, rotate, print, background, keep-here, free-up, put-back, empty-trash, duplicates --delete, eject | `file`, `output`, `error`, `message` |
+| copy, move, duplicate, rename, rename-many, new-folder, new-file, link, delete, zip, extract, rotate, print, background, keep-here, free-up, put-back, empty-trash, duplicates --delete, eject, phone -o | `file`, `output`, `error`, `message` |
 | trash | `file`, `name`, `trashed`, `isFolder`, `size`, `deleted` |
 | undo, redo | `step`, `count`, `name`, `outputs` |
 | unfinished | `number`, `step`, `files`, `toFolder`, `started`, `canUndo` |
@@ -1091,7 +1119,7 @@ Sizes are bytes, dates are ISO 8601 with their zone, and paths are full.
 | `path` | where it is, in full |
 | `name` | what it is called |
 | `folder` | the folder it is in, or a folder of the list |
-| `kind` | `folder`, `document`, `picture`, `video`, `audio`, `archive`, `code`, `app`, or `other`. For `places`: `drive`, `favorite`, `cloud`, `network`, or `trash` |
+| `kind` | `folder`, `document`, `picture`, `video`, `audio`, `archive`, `code`, `app`, or `other`. For `places`: `drive`, `phone`, `camera`, `favorite`, `cloud`, `network`, or `trash` |
 | `isFolder` | `true` for a folder |
 | `size` | bytes |
 | `modified` | when it was changed |

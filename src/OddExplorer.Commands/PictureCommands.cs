@@ -1,4 +1,3 @@
-using System.Text;
 using Odd.Commands;
 using OddExplorer.Files;
 using OddExplorer.Shell;
@@ -41,39 +40,22 @@ internal sealed class PictureCommands(Home home)
         await using var jobs = home.Jobs();
         foreach (var group in files.GroupBy(file => Path.GetDirectoryName(file)!))
         {
-            var folder = new LooseFolder(group.Key, run.Stop);
-            string notes = Path.Combine(Path.GetDirectoryName(home.Journal)!, "arrivals"), name = Path.Combine(notes, Guid.NewGuid().ToString("N") + ".txt");
-            Directory.CreateDirectory(notes);
-            // If this is cut off, the app finds the note and takes the hidden folder away.
-            using (var note = new FileStream(name, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            using var source = new TurnedPictures([.. group], !run.Has("--left"));
+            await Working.ReceiveAsync(run, home, source, group.Key, async folder =>
             {
-                note.Write(Encoding.UTF8.GetBytes(folder.Path));
-                note.Flush(flushToDisk: true);
-                try
+                foreach (var problem in folder.Problems)
                 {
-                    using (var source = new TurnedPictures([.. group], !run.Has("--left")))
-                        source.Receive(folder);
-                    foreach (var problem in folder.Problems)
-                    {
-                        var (error, message) = Say.Why(problem.Why);
-                        Working.NotDone(run, Path.Combine(group.Key, problem.Name), error, message);
-                    }
-
-                    if (folder.Results.Count > 0)
-                    {
-                        var job = jobs.Copy(folder.Results, group.Key, new JobOptions(Choice.Replace));
-                        await Working.FollowAsync(run, job, ifExists: Choice.Replace).ConfigureAwait(false);
-                        foreach (string result in job.Results)
-                            Working.Done(run, result, result);
-                    }
+                    var (error, message) = Say.Why(problem.Why);
+                    Working.NotDone(run, Path.Combine(group.Key, problem.Name), error, message);
                 }
-                finally
-                {
-                    folder.Delete();
-                }
-            }
 
-            File.Delete(name);
+                if (folder.Results.Count == 0)
+                    return;
+                var job = jobs.Copy(folder.Results, group.Key, new JobOptions(Choice.Replace));
+                await Working.FollowAsync(run, job, ifExists: Choice.Replace).ConfigureAwait(false);
+                foreach (string result in job.Results)
+                    Working.Done(run, result, result);
+            }).ConfigureAwait(false);
         }
     }
 

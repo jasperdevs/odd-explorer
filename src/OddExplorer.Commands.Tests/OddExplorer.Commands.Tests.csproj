@@ -26,6 +26,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\OddExplorer.Shell.Tests\MadeUpPhone.cs" Link="Shared\MadeUpPhone.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
 

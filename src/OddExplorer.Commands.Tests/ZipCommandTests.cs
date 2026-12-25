@@ -26,6 +26,21 @@ public sealed class ZipCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Zip_adds_to_one_that_is_there()
+    {
+        string a = _room.File("a.txt", "one"), b = _room.File("b.txt", "two"), zip = Path.Combine(_room.Files, "a.zip");
+        Assert.Equal("not-found", (await _room.Run("zip", a, "-o", zip, "--add", "--json")).Row.GetProperty("error").GetString());
+        await _room.Do("zip", a);
+        await _room.Do("zip", b, "-o", zip, "--add", "--dry-run");
+        Assert.Equal(["a.txt"], (await _room.Do("extract", zip, "--list")).Lines);
+        await _room.Do("zip", b, "-o", zip, "--add");
+        Assert.Equal(["a.txt", "b.txt"], (await _room.Do("extract", zip, "--list")).Lines.Order());
+        await _room.Do("undo");
+        Assert.Equal(["a.txt"], (await _room.Do("extract", zip, "--list")).Lines);
+        Assert.Equal(["a.txt", "a.zip", "b.txt"], _room.Names());
+    }
+
+    [Fact]
     public async Task Extract_says_what_is_no_zip()
     {
         Assert.Equal("damaged", (await _room.Run("extract", _room.File("a.zip"), "--list", "--json")).Row.GetProperty("error").GetString());

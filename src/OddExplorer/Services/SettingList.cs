@@ -56,7 +56,7 @@ internal static class SettingList
             s => Math.Max(0, Array.IndexOf(ViewSettings.GridSizes, s.Explorer.Standard.GridSize)), (s, which) => s.Explorer.Standard = s.Explorer.Standard with { GridSize = ViewSettings.GridSizes[which] }),
         new("columns", "What stands behind the name.", "modified,kind,size, and also created, folder, taken, length, pixels, artist and title", s => string.Join(',', s.Explorer.Standard.Columns.Select(column => column.ToString().ToLowerInvariant())), SetColumns),
         Switch("open-last-tabs", "Opens the tabs of last time.", s => s.Explorer.KeepTabs, (s, on) => s.Explorer.KeepTabs = on),
-        Switch("check-copies", "Reads every copy back and compares it.", s => s.Explorer.CheckCopies, (s, on) => s.Explorer.CheckCopies = on),
+        Switch("check-copies", "Reads copies on another drive back and compares them.", s => s.Explorer.CheckCopies, (s, on) => s.Explorer.CheckCopies = on),
         Switch("ask-before-deleting", "Asks also when it can be undone.", s => s.Explorer.AskBeforeDelete, (s, on) => s.Explorer.AskBeforeDelete = on),
 
         Switch("words-in-pictures", "Also reads pictures in the folders of inside-files.", s => s.ReadPictures, (s, on) => s.ReadPictures = on),

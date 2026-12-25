@@ -22,11 +22,15 @@ internal sealed class ItemPictures
     private readonly object _gate = new();
     private int _working;
 
+    // Those of a phone wait for the cable, and nothing else is to wait for them.
+    private readonly LinkedList<Wish> _onPhones = [];
+    private bool _worksOnPhones;
+
     public static ItemPictures Shared => t_shared ??= new ItemPictures();
     [ThreadStatic] private static ItemPictures? t_shared;
 
     /// <summary>For tests: whether everything that was asked for has come.</summary>
-    internal bool IsIdle { get { lock (_gate) return _working == 0; } }
+    internal bool IsIdle { get { lock (_gate) return _working == 0 && !_worksOnPhones; } }
 
     private sealed record Wish(Item Item, int Size, bool Thumbnail, Func<bool> IsWanted, Action<ImageSource, bool> Got);
 
@@ -67,7 +71,7 @@ internal sealed class ItemPictures
         worker.Start();
     }
 
-    private static bool CanHaveThumbnail(Item item) => item.IsFolder ? item is { Opens: true, IsLink: false, IsHidden: false, IsOnlineOnly: false, Label: null, Trashed: null, InZip: null } : item.InZip is null && item.Entry.Size > 0 && item.Kind is Engine.FileKind.Picture or Engine.FileKind.Video or Engine.FileKind.Document or Engine.FileKind.Audio;
+    private static bool CanHaveThumbnail(Item item) => item.IsFolder ? item is { Opens: true, IsLink: false, IsHidden: false, IsOnlineOnly: false, Label: null, IsElsewhere: false } : item.OnPhone is not null ? item.Kind is Engine.FileKind.Picture or Engine.FileKind.Video : item.InZip is null && item.Entry.Size > 0 && item.Kind is Engine.FileKind.Picture or Engine.FileKind.Video or Engine.FileKind.Document or Engine.FileKind.Audio;
     private static string KeyOf(Item item, int size) => $"{item.Path}|{item.Entry.ModifiedTicksUtc}|{item.Entry.Size}|{size}";
 
     private void Work()
@@ -104,6 +108,12 @@ internal sealed class ItemPictures
                     _window.BeginInvoke(DispatcherPriority.Background, () => wish.Got(icon, false));
                 if (!wish.Thumbnail)
                     continue;
+                if (wish.Item.OnPhone is not null)
+                {
+                    AskPhone(wish);
+                    continue;
+                }
+
                 string key = KeyOf(wish.Item, wish.Size);
                 var picture = ToPicture(wish.Item.IsFolder ? FolderPictures.Of(path, wish.Size, CancellationToken.None) : FilePictures.Thumbnail(path, wish.Size, wish.Item.IsOnlineOnly, CancellationToken.None));
                 _window.BeginInvoke(DispatcherPriority.Background, () =>
@@ -116,6 +126,60 @@ internal sealed class ItemPictures
             catch (Exception ex)
             {
                 AppDiagnostics.LogWarning("pictures.make", ex.GetType().Name);
+            }
+        }
+    }
+
+    private void AskPhone(Wish wish)
+    {
+        lock (_gate)
+        {
+            _onPhones.AddFirst(wish);
+            if (_worksOnPhones)
+                return;
+            _worksOnPhones = true;
+        }
+
+        new Thread(WorkOnPhones) { IsBackground = true, Name = "Pictures of phones", Priority = ThreadPriority.BelowNormal }.Start();
+    }
+
+    private void WorkOnPhones()
+    {
+        while (true)
+        {
+            Wish wish;
+            lock (_gate)
+            {
+                if (_onPhones.First is not { } first)
+                {
+                    _worksOnPhones = false;
+                    return;
+                }
+
+                wish = first.Value;
+                _onPhones.RemoveFirst();
+            }
+
+            try
+            {
+                if (!wish.IsWanted())
+                    continue;
+                string key = KeyOf(wish.Item, wish.Size);
+                var picture = PhonePage.Picture(wish.Item.OnPhone!, wish.Size);
+                _window.BeginInvoke(DispatcherPriority.Background, () =>
+                {
+                    Remember(key, picture);
+                    if (picture is not null)
+                        wish.Got(picture, true);
+                });
+            }
+            catch (PhoneException)
+            {
+                // It is locked or away now. That says nothing about the picture.
+            }
+            catch (Exception ex)
+            {
+                AppDiagnostics.LogWarning("pictures.phone", ex.GetType().Name);
             }
         }
     }

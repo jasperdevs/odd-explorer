@@ -10,6 +10,11 @@ public enum LooseTrouble
     Shorter,
     /// <summary>It can't be changed without losing something of it.</summary>
     Loses,
+    /// <summary>A phone that has to be unlocked first.</summary>
+    Locked,
+    /// <summary>The phone was pulled out.</summary>
+    Away,
+    NoAnswer,
 }
 
 public sealed record LooseProblem(string Name, LooseTrouble Why);

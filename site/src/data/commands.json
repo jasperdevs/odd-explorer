@@ -8,8 +8,8 @@
     "line": "oddexplorer search --kind picture --changed week --sort date"
   },
   {
-    "what": "Copy a folder and check every file",
-    "line": "oddexplorer copy Photos -o Backup"
+    "what": "Copy a folder to a backup drive and check every file",
+    "line": "oddexplorer copy Photos -o E:\\Backup"
   },
   {
     "what": "See the 10 largest files in a folder",

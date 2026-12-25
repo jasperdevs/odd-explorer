@@ -40,6 +40,8 @@ internal sealed class ViewMemory
         {
             AppDiagnostics.LogWarning("folders.read", ex.Message); // damaged: every folder starts again with the standard
         }
+
+        _known = (KnownPlaces.Current, Task.Run(KnownPlaces.Current.Standard)); // so that the first folder does not wait for it
     }
 
     public ViewSettings Standard { get; set; } = new();

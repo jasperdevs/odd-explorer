@@ -7,9 +7,10 @@ namespace OddExplorer.Commands;
 internal sealed class FileCommands(Home home)
 {
     private static readonly Option ToFolder = new("-o, --output FOLDER", "the folder that they go into. It can be a new one"),
-        IfExists = new("--if-exists replace|newer|keep-both|skip", "what to do when the name is taken, instead of asking"),
-        Check = new("--check on|off", "read the copies back and compare them. Settings says what is usual"),
+        Check = new("--check on|off", "read copies on another drive back and compare them. Settings says what is usual"),
         Forever = new("--forever", $"delete for good, not to the {Say.Trash}. This can't be undone");
+
+    internal static readonly Option IfExists = new("--if-exists replace|newer|keep-both|skip", "what to do when the name is taken, instead of asking");
 
     public Command Copy => new("copy FILE...", "Copies files and folders into a folder.", run => BringAsync(run, moves: false))
     {
@@ -109,6 +110,9 @@ internal sealed class FileCommands(Home home)
         Examples = ["unfinished", "unfinished go-on 1", "unfinished leave"],
     };
 
+    /// <summary>What was typed for names that are taken.</summary>
+    internal static Choice? Chosen(Run run) => run.Value("--if-exists") switch { "replace" => Choice.Replace, "newer" => Choice.ReplaceOlder, "keep-both" => Choice.KeepBoth, "skip" => Choice.Skip, _ => null };
+
     private async Task BringAsync(Run run, bool moves)
     {
         string folder = Working.Target(run, run.Value("--output") ?? throw new Mistake("Where to? Add -o and a folder."));
@@ -116,7 +120,7 @@ internal sealed class FileCommands(Home home)
         if (files.Count == 0)
             return;
         bool isNew = Working.IsNew(folder, files);
-        Choice? choice = run.Value("--if-exists") switch { "replace" => Choice.Replace, "newer" => Choice.ReplaceOlder, "keep-both" => Choice.KeepBoth, "skip" => Choice.Skip, _ => null };
+        var choice = Chosen(run);
         // Skipping and keeping both put nothing away, so there is nothing to look for before.
         var meetings = run.Has("--dry-run") || choice is null or Choice.Replace or Choice.ReplaceOlder
             ? await Task.Run(() => Meetings.Look(files, folder, choice ?? Choice.Replace, moves, run.Stop), run.Stop).ConfigureAwait(false) : [];

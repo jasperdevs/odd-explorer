@@ -38,7 +38,7 @@
   <tr>
     <td width="50%" valign="top">
       <img src="assets/readme/copying.webp" alt="" width="100%" />
-      <strong>Copies you can trust</strong><br />One queue with pause. It checks each copy and says what did not work.
+      <strong>Copies you can trust</strong><br />One queue with pause. It checks copies to another drive and says what did not work.
     </td>
     <td width="50%" valign="top">
       <img src="assets/readme/preview.webp" alt="" width="100%" />
@@ -58,6 +58,8 @@
 </table>
 
 - **Undo for everything**, also for files that were replaced, and also after a restart.
+- **ZIP files open like folders.** Take one file out, extract all, or drop files on one to add them.
+- **Drop in what is not a file yet**: an attachment from your mail, a picture from the browser.
 - **List, details, grid, and columns.** Each folder remembers its view.
 - **The menu and the keys of your system.** On Windows also the entries that other apps added.
 - **Words inside files**, only in the folders you choose: documents, PDF files, code, and pictures.
@@ -81,10 +83,10 @@ See this week's pictures, newest first:
 oddexplorer search --kind picture --changed week --sort date
 ```
 
-Copy a folder and check every file:
+Copy a folder to a backup drive and check every file:
 
 ```bash
-oddexplorer copy Photos -o Backup
+oddexplorer copy Photos -o E:\Backup
 ```
 
 See the 10 largest files in a folder:

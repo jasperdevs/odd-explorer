@@ -170,7 +170,7 @@ move to the other side (`:76-77`), Space is the quick preview.
 | Drives and Eject | Finder: Cmd+E | 1 | 2 in the sidebar, not on the first page | `Sidebar.cs:108-114` | As good |
 | Network drive | Explorer | 2 | 2 to connect. No way to disconnect | `ExplorerWindow.cs:795` | Worse, because there is no way back |
 | Look for computers in the network | Explorer, Dolphin (not checked) | 1 | Only shares that are connected. Typing `\\server\share` works as a path | `Files/Places.Windows.cs:96-126` | Missing |
-| **Phone or camera on a cable** | Explorer: under This PC ([a user's answer][phone-user]). Dolphin too (not checked) | 1 | Not shown. We only ask for drive letters | `Files/Places.Windows.cs:36-53` | **Missing** |
+| **Phone or camera on a cable** | Explorer: under This PC ([a user's answer][phone-user]). Dolphin too (not checked) | 1 | 1. Under the drives on Windows and Linux, to look at and to copy from. Not to write or delete, see 14 | `Shell/Phones.cs`, `PhonePage.cs` | As good for reading. Not tried with a real phone |
 | Phone without a cable | [Explorer][phone]: a switch in Settings | 1 | It is a folder in the user's folder. If it shows by itself: not checked | missing | Not checked |
 | Path with quotation marks, `~` or `%NAME%` | [Explorer][ms-blog] since 2026 for quotation marks | 1 | 1 | `Location.cs:41-77` | As good |
 | `shell:startup`, `control` in the address | Explorer (not checked) | 1 | It becomes a search | `Location.cs:41-77` | Missing |
@@ -180,7 +180,7 @@ move to the other side (`:76-77`), Space is the quick preview.
 
 ## To build
 
-The tables above show how it was before. Built since then: everything but 14 and the second half of 32 (drop on a ZIP file).
+The tables above show how it was before. Built since then: everything.
 
 In the order of how many people meet it, and how often. The order is my judgement, not a count. S touches one or two files, M touches several, L is a new part of its own.
 
@@ -197,7 +197,7 @@ In the order of how many people meet it, and how often. The order is my judgemen
 11. **Signs of cloud and sync programs,** in the list and in the grid. `ItemCell.cs:208` for the cloud, `Shell/Pictures.Windows.cs:73` for the others, with a time limit as those programs run foreign code. M
 12. **Columns: double click fits, Ctrl + Plus on the number pad fits all, drag to reorder.** `ColumnHeader.cs:107`. M
 13. **More columns: date taken, length, pixels, artist, title.** `ColumnHeader.cs:17`, `ViewSettings.cs`, values from `Shell/FileFacts.cs`. M
-14. **Phones and cameras.** `Files/Places.Windows.cs:36` for the list. They have no paths, so reading and copying needs its own way in `Files/`. L. Until then: show them, and open them in Explorer, as [OneCommander does][oc-notes]. S
+14. **Phones and cameras.** `Files/Places.Windows.cs:36` for the list. They have no paths, so reading and copying needs its own way in `Files/`. L. Until then: show them, and open them in Explorer, as [OneCommander does][oc-notes]. S Built: `Shell/Phones.cs` reads them, copying is a normal job with undo. Writing and deleting are left out, because a phone has no bin and a copy that is cut off leaves half a file, so neither could be undone. On a Mac nothing is shown: the system has no files of a phone, only pictures through Image Capture.
 15. **Filter in the open folder.** `Pane.cs` with a small bar above the list. M
 16. **Share, Print, Rotate and Set as wallpaper in our own menu.** `ItemMenu.cs:113`, only for kinds of files that fit. M
 17. **Delete one thing from the bin.** `Commands.cs:34`, `ItemMenu.cs:154`. Also "Empty" on the bin in the sidebar, `Sidebar.cs:103`. S

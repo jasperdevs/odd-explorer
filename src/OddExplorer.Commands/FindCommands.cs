@@ -90,9 +90,9 @@ internal sealed class FindCommands(Home home, FileCommands files)
         Examples = ["text letter.docx", "text *.pdf --json"],
     };
 
-    public Command Places => new("places", "Lists drives with their free space, favorites, cloud folders, and the network.", PlacesAsync)
+    public Command Places => new("places", "Lists drives with free space, phones, favorites, clouds, and the network.", PlacesAsync)
     {
-        Options = [new("--kind drive|favorite|cloud|network|trash", "only these"), Option.Json, Option.Quiet],
+        Options = [new("--kind drive|phone|favorite|cloud|network|trash", "only these"), Option.Json, Option.Quiet],
         Examples = ["places", "places --kind drive --json"],
     };
 
@@ -601,10 +601,12 @@ internal sealed class FindCommands(Home home, FileCommands files)
             all.AddRange(SettingCommands.Favorites(home.ReadSettings().Settings).Select(folder => new PlaceRow(Path.GetFileName(folder) is { Length: > 0 } name ? name : folder, folder, "favorite")));
         if (only is null or "drive")
             all.AddRange(Files.Places.Drives().Select(drive => new PlaceRow(drive.Name.Length > 0 ? drive.Name : drive.Path, drive.Path, "drive", drive.Total < 0 ? null : drive.Total, drive.Free < 0 ? null : drive.Free, drive.Format is { Length: > 0 } format ? format : null, drive.CanEject)));
+        if (only is null or "phone")
+            all.AddRange((home.Phones ?? Shell.Phones.Current).Connected().Select(phone => new PlaceRow(PhoneCommands.NameOf(phone), phone.Folder, phone.Kind == Shell.PhoneKind.Camera ? "camera" : "phone")));
         if (only is null or "cloud")
             all.AddRange(Files.Places.Cloud().Select(place => new PlaceRow(place.Name, place.Path, "cloud")));
         if (only is null or "network")
-            all.AddRange(Files.Places.Network().Select(place => new PlaceRow(place.Name, place.Path, "network")));
+            all.AddRange(Files.Places.Network().Where(place => Shell.Phones.AtFolder(place.Path) is null).Select(place => new PlaceRow(place.Name, place.Path, "network")));
         if (only is null or "trash")
             all.Add(new PlaceRow(Say.Trash, Files.Places.Standard().FirstOrDefault(place => place.Kind == PlaceKind.Trash)?.Path is { Length: > 0 } trash ? trash : null, "trash"));
         foreach (var place in all)

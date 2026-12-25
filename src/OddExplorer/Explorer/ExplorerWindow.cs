@@ -140,6 +140,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         space.Finder.StatusChanged += EngineChanged;
         space.SettingsChanged += LayOutMiddle;
         Places.Changed += PlacesChanged;
+        Shell.Phones.Current.Changed += PlacesChanged;
         UiScale.Changed += Scale;
         Scale(UiScale.Current);
         if (settings.IsMaximized && start is null)
@@ -151,6 +152,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             space.Finder.StatusChanged -= EngineChanged;
             space.SettingsChanged -= LayOutMiddle;
             Places.Changed -= PlacesChanged;
+            Shell.Phones.Current.Changed -= PlacesChanged;
             UiScale.Changed -= Scale;
             _unsay.Stop();
             _jobs.Close();
@@ -428,6 +430,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         pane.MenuRequested += beside => _menu.Open(pane, beside);
         pane.PreviewRequested += ShowQuickPreview;
         pane.RenameRequested += _commands.Rename;
+        pane.AddToZipRequested += (zip, files) => _commands.AddToZip(pane, zip, files);
         pane.OpenWithRequested += (program, files) => _commands.OpenWith(pane, program, files);
         pane.ExtractRequested += () => { pane.FocusItems(); _commands.ExtractAll(); };
         pane.Dropped += (folder, files, wish) => LetGo(pane, folder, files, wish);
@@ -705,6 +708,8 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         if (chosen.Count == 0 && pane.Folder is not null && _room.Length > 0)
             parts.Add(_room);
 
+        if (_isChecking)
+            parts.Add(Words.T("Checking the copies"));
         var engine = Space.Finder.Engine.Status;
         if (engine.State is EngineState.Scanning)
             parts.Add(Words.T("Reading your files for the first time: {0} so far", Words.Number(Math.Max(engine.ScannedEntries, engine.Files + engine.Folders))));
@@ -738,6 +743,23 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         return sure;
     }
 
+    private bool _isChecking;
+
+    /// <summary>Copies are there and can be used while they are still read back. Only when that takes a while it is said, below the files.</summary>
+    private void FollowCheck(Job job)
+    {
+        if (!job.IsChecking)
+            return;
+        Task.Delay(1000).ContinueWith(_ => Dispatcher.BeginInvoke(Look), TaskScheduler.Default);
+        job.Checked.ContinueWith(_ => Dispatcher.BeginInvoke(Look), TaskScheduler.Default);
+
+        void Look()
+        {
+            _isChecking = Space.Jobs.All.Any(one => one.IsChecking);
+            ShowStatus();
+        }
+    }
+
     public void Follow(Job job) => Follow(job, null);
 
     public void Follow(Job job, Func<string>? done)
@@ -747,6 +769,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         {
             _roomAsked = 0;
             AskForRoom();
+            FollowCheck(job);
             if (job.Problems.FirstOrDefault(problem => !problem.IsNote) is { } problem && job.Items <= 1)
                 Say($"{Path.GetFileName(problem.Path)}: {JobsPanel.Why(problem)}");
             else if (job.Kind is JobKind.Undo or JobKind.Redo && job.TakenBack is null && job.State != JobState.Canceled)

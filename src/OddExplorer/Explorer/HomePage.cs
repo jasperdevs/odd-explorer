@@ -13,7 +13,7 @@ internal static class HomePage
         var items = new List<Item>();
         var groups = new List<Group>();
         Add(Words.T("Folders"), KnownPlaces.Current.Standard().Where(place => place.Kind != PlaceKind.Trash).Select(place => Of(place.Path, NameOf(place), null, Sidebar.SymbolOf(place.Kind), isPlace: true)));
-        Add(Words.T("Drives"), KnownPlaces.Current.Drives().Where(drive => drive.Kind != DriveKind.Network).Select(OfDrive));
+        Add(Words.T("Drives"), KnownPlaces.Current.Drives().Where(drive => drive.Kind != DriveKind.Network).Select(OfDrive).Concat(KnownPlaces.Current.Phones().Select(OfPhone)));
         Add(Words.T("Cloud"), KnownPlaces.Current.Cloud().Select(place => Of(place.Path, place.Name, null, "\uE753")));
         Add(Words.T("Network"), KnownPlaces.Current.Network().Select(place => Of(place.Path, place.Name, null, "\uE968")));
         // What a file is called is asked of the list of files, not of the disk: it can be on a drive that sleeps.
@@ -57,6 +57,10 @@ internal static class HomePage
     };
 
     private static Item OfDrive(Drive drive) => Of(drive.Path, drive.Name, drive.IsReady && drive.Total > 0 ? Words.T("{0} free", Words.Size(drive.Free)) : Words.T("Not ready"), Sidebar.SymbolOf(drive));
+
+    /// <summary>A phone has no icon that a path leads to.</summary>
+    private static Item OfPhone(Shell.Phone phone) => phone.Folder is { } folder ? Of(folder, Location.NameOf(phone), null, PhonePage.SymbolOf(phone))
+        : new Item("phone:", new Entry(phone.Id, -1, 0, 0, EntryFlags.Folder)) { Label = Location.NameOf(phone), Symbol = PhonePage.SymbolOf(phone), KeepsSymbol = true, OnPhone = new PhonePlace(phone.Id, "", null) };
 
     private static Item Of(string path, string label, string? note, string symbol, bool isPlace = false)
     {

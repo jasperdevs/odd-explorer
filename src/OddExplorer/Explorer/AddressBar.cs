@@ -101,9 +101,16 @@ internal sealed class AddressBar : Border
     /// <summary>From the drive or the own folder down to here.</summary>
     internal static List<(string Name, string? Path)> PartsOf(Location place)
     {
-        if (place.Kind is not (PageKind.Folder or PageKind.Zip))
+        if (place.Kind is not (PageKind.Folder or PageKind.Zip or PageKind.Phone))
             return [(place.Title, null)];
         var parts = new List<(string, string?)>();
+        if (place.Kind == PageKind.Phone)
+        {
+            for (var at = place; at is { Kind: PageKind.Phone }; at = at.Parent)
+                parts.Insert(0, (at.Title, PhonePlace.PathOf(at.Path, at.Query)));
+            return parts;
+        }
+
         string home = Path.TrimEndingDirectorySeparator(Words.Home);
         string whole = place.Kind == PageKind.Zip ? Packed.PathOf(place.Path, place.Query) : place.Path;
         for (string? at = Path.TrimEndingDirectorySeparator(whole); at is { Length: > 0 }; at = Path.GetDirectoryName(at))
@@ -118,8 +125,8 @@ internal sealed class AddressBar : Border
         return parts;
     }
 
-    /// <summary>Inside a ZIP file the last parts are no folders of the disk.</summary>
-    private Location To(string path) => _place.Kind == PageKind.Zip && path.Length >= _place.Path.Length && path.StartsWith(_place.Path, StringComparison.Ordinal)
+    /// <summary>Inside a ZIP file the last parts are no folders of the disk, and on a phone all of them.</summary>
+    private Location To(string path) => _place.Kind == PageKind.Phone ? Location.Phone(_place.Path, path[PhonePlace.PathOf(_place.Path, "").Length..].Trim(Path.DirectorySeparatorChar).Replace(Path.DirectorySeparatorChar, '/')) : _place.Kind == PageKind.Zip && path.Length >= _place.Path.Length && path.StartsWith(_place.Path, StringComparison.Ordinal)
         ? Location.Zip(_place.Path, path[_place.Path.Length..].Trim(Path.DirectorySeparatorChar).Replace(Path.DirectorySeparatorChar, '/')) : Location.Folder(path);
 
     private static string NameOfHome() => KnownPlaces.Current.Standard().FirstOrDefault(place => place.Kind == PlaceKind.Home)?.Name is { Length: > 0 } name ? name : Path.GetFileName(Path.TrimEndingDirectorySeparator(Words.Home));
@@ -183,7 +190,7 @@ internal sealed class AddressBar : Border
             e.Handled = true;
             ElsewhereRequested?.Invoke(To(path));
         };
-        if (To(path).Kind == PageKind.Zip)
+        if (To(path).Kind != PageKind.Folder)
             return part;
         DropTarget.Make(part, () => path, (files, wish) => Dropped?.Invoke(path, files, wish), over =>
         {
@@ -199,7 +206,7 @@ internal sealed class AddressBar : Border
     {
         Button arrow = null!;
         arrow = Small("\uE76C", Words.T("Folders in it"), () => _ = ShowFolders(arrow, path));
-        arrow.Visibility = path is null || To(path).Kind == PageKind.Zip ? Visibility.Collapsed : Visibility.Visible;
+        arrow.Visibility = path is null || To(path).Kind != PageKind.Folder ? Visibility.Collapsed : Visibility.Visible;
         return arrow;
     }
 
@@ -252,7 +259,7 @@ internal sealed class AddressBar : Border
         _parts.Visibility = Visibility.Collapsed;
         _box.Visibility = Visibility.Visible;
         _completes = false;
-        _box.Text = text ?? (_place.Kind == PageKind.Folder ? _place.Path : _place.Kind == PageKind.Zip ? Packed.PathOf(_place.Path, _place.Query) : "");
+        _box.Text = text ?? (_place.Kind == PageKind.Folder ? _place.Path : _place.Kind == PageKind.Zip ? Packed.PathOf(_place.Path, _place.Query) : _place.Kind == PageKind.Phone ? PhonePlace.ShownPath(_place.Path, _place.Query) : "");
         SetResourceReference(BorderBrushProperty, "AccentFillColorDefaultBrush");
         _box.UpdateLayout();
         _box.Focus();
@@ -313,6 +320,12 @@ internal sealed class AddressBar : Border
         if (OperatingSystem.IsMacOS() && typed.Length > 6 && (typed.StartsWith("smb://", StringComparison.OrdinalIgnoreCase) || typed.StartsWith("afp://", StringComparison.OrdinalIgnoreCase)))
         {
             Task.Run(() => Shell.SystemWindows.ConnectTo(typed));
+            return;
+        }
+
+        if (Location.OnPhone(typed) is { } phone)
+        {
+            Requested?.Invoke(phone);
             return;
         }
 

@@ -57,8 +57,17 @@ internal sealed class Item(string folder, Entry entry)
     /// <summary>Is in a ZIP file, under this name. Its path leads to nothing on the disk.</summary>
     public (string Zip, string Inside)? InZip { get; init; }
 
+    /// <summary>Is on a phone, or is one. Its path leads to nothing on the disk.</summary>
+    public PhonePlace? OnPhone { get; init; }
+
+    /// <summary>Is not where its path says, or nowhere on the disk.</summary>
+    public bool IsElsewhere => Trashed is not null || InZip is not null || OnPhone is not null;
+
     /// <summary>Files that are let go over it are opened with it.</summary>
-    public bool IsProgram => Trashed is null && InZip is null && Services.Receivers.Is(Entry.Name, IsFolder);
+    public bool IsProgram => !IsElsewhere && Services.Receivers.Is(Entry.Name, IsFolder);
+
+    /// <summary>A ZIP file on the disk: what is let go over it is added to it.</summary>
+    public bool TakesFiles => IsZip && InZip is null && OnPhone is null && !IsOnlineOnly;
 
     /// <summary>A ZIP file to look into.</summary>
     public bool IsZip => !IsFolder && Trashed is null && ZipFolder.IsZip(Name);

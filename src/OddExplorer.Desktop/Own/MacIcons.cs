@@ -121,6 +121,7 @@ internal static class MacIcons
         ["\uE76C"] = "chevron.right",
         ["\uE77B"] = "house",
         ["\uE77F"] = "doc.on.clipboard",
+        ["\uE784"] = "rectangle.split.3x1",
         ["\uE8C0"] = "rectangle.split.3x1",
         ["\uE7A6"] = "arrow.uturn.forward",
         ["\uE7A7"] = "arrow.uturn.backward",

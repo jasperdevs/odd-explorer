@@ -42,7 +42,12 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     /// <summary>What was chosen inside a ZIP file. That is not on the disk yet.</summary>
     private Packed? InZip => IsZip && Pane.Chosen is { Count: > 0 } chosen ? Packed.Of(chosen) : null;
 
-    private string[] Chosen => IsTrash || IsZip ? [] : [.. Pane.Chosen.Select(item => item.Path)];
+    private bool IsPhone => Pane.Place.Kind == PageKind.Phone;
+
+    /// <summary>The same on a phone.</summary>
+    private OnPhone? ChosenOnPhone => IsPhone && Pane.Chosen is { Count: > 0 } chosen ? OnPhone.Of(chosen) : null;
+
+    private string[] Chosen => IsTrash || IsZip || IsPhone ? [] : [.. Pane.Chosen.Where(item => item.OnPhone is null).Select(item => item.Path)];
 
     /// <summary>The drives of the first page can be opened and copied from, not renamed or deleted.</summary>
     public bool CanChange => Pane.Place.Kind is PageKind.Folder or PageKind.Search && Pane.Chosen.Count > 0;
@@ -61,12 +66,14 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         }
     }
 
-    /// <summary>true: this is a ZIP file, and somebody was told what to do instead.</summary>
+    /// <summary>true: this is a ZIP file or a phone, and somebody was told what to do instead.</summary>
     private bool IsReadOnly()
     {
         if (IsZip)
             host.Say(Words.T("Nothing can be changed inside a ZIP file. Extract it first."));
-        return IsZip;
+        if (IsPhone)
+            host.Say(Words.T("Nothing can be changed on a phone from here, because it could not be undone. Copy files out of it instead."));
+        return IsZip || IsPhone;
     }
 
     public void Copy(bool cut) => Try(() =>
@@ -76,6 +83,14 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
             packed.Copy(ex => host.Say(JobsPanel.Why(ZipFolder.WhyNot(ex, packed.Zip))));
             host.ShowCut([]);
             host.Say(packed.Count == 1 ? Words.T("Copied {0}", Path.GetFileName(packed[0])) : Words.T("Copied {0} files", Words.Number(packed.Count)));
+            return;
+        }
+
+        if (ChosenOnPhone is { } phone)
+        {
+            phone.Copy();
+            host.ShowCut([]);
+            host.Say(phone.Count == 1 ? Words.T("Copied {0}", Path.GetFileName(phone[0])) : Words.T("Copied {0} files", Words.Number(phone.Count)));
             return;
         }
 
@@ -100,6 +115,12 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         {
             if (FileClipboard.Current.GetLoose() is not { } loose || !Bring(Pane, folder, loose, isPasted: true))
                 host.Say(Words.T("There are no copied files"));
+            return;
+        }
+
+        if (OnPhone.Copied(files.Paths) is { } phone)
+        {
+            Bring(Pane, folder, phone);
             return;
         }
 
@@ -285,7 +306,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
 
     public void CopyPath() => Try(() =>
     {
-        string[] paths = Chosen is { Length: > 0 } chosen ? chosen : InZip is { } packed ? [.. packed] : Folder is { } folder ? [folder] : IsZip ? [Pane.Place.Path] : [];
+        string[] paths = Chosen is { Length: > 0 } chosen ? chosen : InZip is { } packed ? [.. packed] : ChosenOnPhone is { } phone ? [.. phone.ShownPaths] : IsPhone ? [PhonePlace.ShownPath(Pane.Place.Path, Pane.Place.Query)] : Folder is { } folder ? [folder] : IsZip ? [Pane.Place.Path] : [];
         if (paths.Length == 0)
             return;
         FileClipboard.Current.PutText(string.Join(Environment.NewLine, paths));
@@ -299,6 +320,13 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         {
             if (!move || !IsReadOnly())
                 Watch(Jobs.Extract(packed.Zip, packed.Inside, there, Options), beside, there);
+            return;
+        }
+
+        if (host.Other is { Folder: { } here } side && ChosenOnPhone is { } phone)
+        {
+            if (!move || !IsReadOnly())
+                Bring(side, here, phone);
             return;
         }
 
@@ -369,6 +397,8 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         });
     });
 
+    public void AddToZip(Pane pane, string zip, IReadOnlyList<string> files) => Try(() => Watch(Jobs.AddToZip(files, zip, Options), pane, null));
+
     /// <summary>What is chosen, in one new ZIP file beside it.</summary>
     public void Compress() => Try(() =>
     {
@@ -382,7 +412,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     // What the system does with files
 
     /// <summary>Only files whose content is here. Empty as soon as something else is chosen too, or more than anybody means.</summary>
-    private string[] ChosenFiles => !IsTrash && !IsZip && Pane.Chosen is { Count: > 0 and <= 500 } chosen && chosen.All(item => !item.IsFolder && !item.IsOnlineOnly) ? [.. chosen.Select(item => item.Path)] : [];
+    private string[] ChosenFiles => !IsTrash && !IsZip && !IsPhone && Pane.Chosen is { Count: > 0 and <= 500 } chosen && chosen.All(item => !item.IsFolder && !item.IsOnlineOnly) ? [.. chosen.Select(item => item.Path)] : [];
 
     public bool CanShare => SystemActions.CanShare(ChosenFiles);
     public bool CanPrint => SystemActions.CanPrint(ChosenFiles);
@@ -518,6 +548,9 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         }
     }
 
+    /// <summary>A copy like any other, only that the phone is slower: how far it is stands among the jobs, and it can be stopped and undone.</summary>
+    private void Bring(Pane pane, string folder, OnPhone files) => space.Arrivals.Start(files.Open(), folder, Options, job => Watch(job, pane, folder, () => JobsPanel.Done(job)), files.Doing);
+
     /// <summary>The first of what the other program offers that works. It is closed here.</summary>
     private bool Bring(Pane pane, string folder, LooseSource source, bool isPasted)
     {
@@ -572,7 +605,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     /// <summary>What would happen with these files over that folder, or null when nothing would.</summary>
     public static DropWish? WishFor(string folder, IReadOnlyList<string> files, DropWish? wanted, bool isLent = false)
     {
-        if (files is Loose or Packed)
+        if (files is Loose or Packed or OnPhone)
             return DropWish.Copy; // it is nowhere yet
         // Not into itself, nor into something inside itself.
         if (files.Any(file => Finder.Same(file, folder) || IsInside(folder, file)))
@@ -617,7 +650,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
 
             try
             {
-                Receivers.Open(program, files is Packed packed ? Unpacked.All(packed) : files);
+                Receivers.Open(program, files is Packed packed ? Unpacked.All(packed) : files is OnPhone phone ? phone.All() : files);
             }
             catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException or InvalidOperationException)
             {
@@ -634,6 +667,12 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         {
             if (loose.Open() is not { } source || !Bring(pane, folder, source, isPasted: false))
                 host.Say(Words.T("The other app gave nothing that can be a file"));
+            return;
+        }
+
+        if (files is OnPhone phone)
+        {
+            Bring(pane, folder, phone);
             return;
         }
 

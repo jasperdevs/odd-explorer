@@ -157,6 +157,18 @@ internal sealed class PreviewPane : Border
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return LoadPicture(stream, edge);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
+    internal static BitmapSource? LoadPicture(Stream stream, int edge)
+    {
+        try
+        {
             var (width, height) = PictureSize.Read(stream);
             if (width < 1 || height < 1 || (long)width * height > MostPixels)
                 return null;

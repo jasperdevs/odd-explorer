@@ -4,9 +4,10 @@
 - **Tabs and two folders side by side.** The tabs of last time come back.
 - **List, details, grid, and columns.** Each folder remembers its view.
 - **A folder tree in the sidebar**, columns for pixels, length, artist, and more, groups you can close, and a filter for the open folder.
-- **Copies you can trust.** One queue with pause. It goes on after a problem, tells you what did not work, and checks that each copy is right.
+- **Copies you can trust.** One queue with pause. It goes on after a problem, tells you what did not work, and compares copies on another drive with the original.
 - **Drop and paste more than files.** Attachments from a mail app, pictures from a web page, and what you copied become files.
 - **ZIP files open like folders.** Copy out what you need, extract all of it, or make a new one.
+- **Phones and cameras** on a cable stand under the drives, on Windows and Linux. Look through them and copy what you want.
 - **Pictures** can be turned without losing anything, printed, shared, and set as background.
 - **Undo for everything**, also for files that were replaced, and also after a restart.
 - **Quick preview.** Press the space bar on a picture, video, song, PDF, text, archive, or folder. The arrows go on to the next one, and F fills the screen.

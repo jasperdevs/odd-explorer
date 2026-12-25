@@ -32,7 +32,7 @@ internal sealed class ItemClouds
     internal static void Forget() => Folders.Clear();
     internal static TimeSpan Pause { get; set; } = TimeSpan.FromSeconds(3);
 
-    private static bool CanHave(Item item) => item.Label is null && item.Trashed is null && item.InZip is null;
+    private static bool CanHave(Item item) => item.Label is null && !item.IsElsewhere;
 
     /// <summary>null: it has to be asked first.</summary>
     public static CloudFacts? Look(Item item) => item.Cloud ?? (!CanHave(item) || Folders.TryGetValue(item.Folder, out var folder) && !folder.IsSynced && Environment.TickCount64 - folder.At < 60_000 ? default(CloudFacts) : null);

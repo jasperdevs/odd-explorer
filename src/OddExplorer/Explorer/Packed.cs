@@ -56,7 +56,7 @@ internal sealed class Packed(string zip, IReadOnlyList<string> inside) : IReadOn
 }
 
 /// <summary>
-/// Files out of a ZIP file that other programs open, show or paste. They lie in a folder that only this user can read, are marked as "only
+/// Files out of a ZIP file or a phone that other programs open, show or paste. They lie in a folder that only this user can read, are marked as "only
 /// to read" so that nobody works in them by mistake, and are cleared away with the app or at the next start.
 /// </summary>
 internal static class Unpacked
@@ -85,6 +85,20 @@ internal static class Unpacked
         }
     }
 
+    /// <summary>The same for a file that comes from somewhere else.</summary>
+    /// <param name="get">Writes it into the folder, and says how it is called.</param>
+    public static string Keep(string key, Func<string, string> get)
+    {
+        lock (Gate)
+            if (Known.TryGetValue(key, out string? there) && File.Exists(there))
+                return there;
+        // Not within the lock: a phone can take its time.
+        string file = get(NewFolder());
+        new FileInfo(file).IsReadOnly = true;
+        lock (Gate)
+            return Known[key] = file;
+    }
+
     public static IReadOnlyList<string> All(Packed packed, CancellationToken ct = default) =>
         [.. ZipFolder.Unpack(packed.Zip, packed.Inside, NewFolder(), ct).OfType<string>()];
 
@@ -107,7 +121,7 @@ internal static class Unpacked
     /// <summary>When the app closes. What was copied stays for whoever pastes it later; the next start takes it away.</summary>
     public static void Close()
     {
-        if (s_root is null || Packed.IsInUse)
+        if (s_root is null || Packed.IsInUse || OnPhone.IsInUse)
             return;
         Remove(s_root);
         lock (Gate)

@@ -71,4 +71,14 @@ public static class LooseNames
             end = "";
         return $"{name[..^end.Length]} ({number}){end}";
     }
+
+    /// <summary>Whether it is this name, or came out of it with a number.</summary>
+    internal static bool IsNumbered(string name, string plain)
+    {
+        if (name == plain)
+            return true;
+        int open = name.LastIndexOf(" (", StringComparison.Ordinal);
+        int close = open < 0 ? -1 : name.IndexOf(')', open);
+        return close > open && int.TryParse(name.AsSpan(open + 2, close - open - 2), out int number) && Numbered(plain, number) == name;
+    }
 }

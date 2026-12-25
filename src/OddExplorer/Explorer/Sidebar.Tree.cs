@@ -282,7 +282,7 @@ internal sealed partial class Sidebar
 
     // Which one is open
 
-    private bool IsMarked(Row row) => row.Node is { } node ? node == _marked : row.Place.Kind == _current.Kind;
+    private bool IsMarked(Row row) => row.Node is { } node ? node == _marked : row.Place.Kind == _current.Kind && (row.Place.Kind != PageKind.Phone || row.Place.Path == _current.Path);
 
     private void Request(Row row)
     {

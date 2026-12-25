@@ -104,6 +104,18 @@ public static class CloudFiles                               // Windows (Cloud F
     CloudFacts Look(string path, bool isFolder);   // State None, Here, Online, Kept or Syncing; CanKeep, CanDownload, CanFree. Downloads nothing
     bool Keep(string path, bool on = true);  bool FreeUp(string path);     // the program of the cloud does it later
 }
+public sealed class Phones(IPhoneLink link, TimeSpan? patience)   // phones and cameras without a drive. Phones.Current is the system's. None of it on the window's thread
+{
+    event Action? Changed;           // one came or went, on any thread. Not on Linux
+    IReadOnlyList<Phone> Connected();                        // Id, Name, Kind, and Folder on Linux: then it is an ordinary folder, and nothing below is needed
+    IReadOnlyList<PhoneItem> Read(string phone, string inside, CancellationToken ct);   // "Internal storage/DCIM". Throws PhoneException: Locked, Gone, Missing, NoAnswer, BrokeOff
+    PhoneItem Now(phone, inside, item, ct);                  // the same file with the id that it has now
+    byte[]? Picture(phone, item, ct);  void Copy(phone, item, Stream output, ct);
+    static Phone? AtFolder(string path);                     // Linux: the phone that a mounted folder is
+}
+public sealed class PhoneSource(string phone, string inside, items, Phones? phones) : LooseSource;   // copying out, then Arrive. What did not come is in its Problems
+public interface IPhoneLink;         // the calls themselves, each may hang. Tests have MadeUpPhone.cs
+
 public static class FolderPictures { Pixels? Of(string folder, int size, CancellationToken ct); }   // null: only the icon. Not in the network
 
 public static class SystemActions                            // what the system does with files. Can... is quick enough for a menu

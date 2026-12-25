@@ -207,8 +207,11 @@ internal sealed class JobsPanel : Border
         LooseTrouble.NoRoom => "There is no room left",
         LooseTrouble.NotWritten => "It could not be written there",
         LooseTrouble.Loses => "This picture can't be turned without losing something of it. It is as it was.",
-        LooseTrouble.Shorter => "It is here, but smaller than the other app said. Open it to see whether something is missing.",
-        _ => "The other app stopped in the middle. Nothing of it was kept. Try it again there."
+        LooseTrouble.Locked => "The phone is locked. Unlock it and allow access, then copy it again.",
+        LooseTrouble.Away => "The phone was pulled out. Connect it and copy it again.",
+        LooseTrouble.NoAnswer => "The phone did not answer. Unlock it, or pull the cable out and put it in again.",
+        LooseTrouble.Shorter => "It is here, but smaller than it was said to be. Open it to see whether something is missing.",
+        _ => "It stopped in the middle. Nothing of it was kept. Try it again there."
     });
 
     public static string Doing(Job job)
@@ -225,6 +228,7 @@ internal sealed class JobsPanel : Border
             JobKind.Redo => Words.T("Doing it again"),
             JobKind.Restore => Words.T(count == 1 ? "Putting it back" : "Putting {0} files back", Words.Number(count)),
             JobKind.Compress => Words.T("Making a ZIP file"),
+            JobKind.AddToZip => Words.T("Adding to a ZIP file"),
             JobKind.Extract => Words.T("Extracting"),
             _ => Words.T("Making it")
         };
@@ -246,6 +250,7 @@ internal sealed class JobsPanel : Border
             JobKind.Redo => Words.T("Done again"),
             JobKind.Restore => count == 1 ? Words.T("Put {0} back", one) : Words.T("Put {0} files back", Words.Number(count)),
             JobKind.Compress => Words.T("Made {0}", one),
+            JobKind.AddToZip => Words.T("Added to {0}", one),
             JobKind.Extract => count == 1 ? Words.T("Extracted {0}", one) : Words.T("Extracted {0} files", Words.Number(count)),
             _ => ""
         };

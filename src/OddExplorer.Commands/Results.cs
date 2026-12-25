@@ -59,9 +59,9 @@ public static class JsonFields
 {
     public static IReadOnlyList<(string Commands, Type Row)> Rows { get; } =
     [
-        ("search, list, recent", typeof(FileRow)),
+        ("search, list, recent, phone", typeof(FileRow)),
         ("search --count", typeof(CountRow)),
-        ("copy, move, duplicate, rename, rename-many, new-folder, new-file, link, delete, zip, extract, rotate, print, background, keep-here, free-up, put-back, empty-trash, duplicates --delete, eject", typeof(DoneRow)),
+        ("copy, move, duplicate, rename, rename-many, new-folder, new-file, link, delete, zip, extract, rotate, print, background, keep-here, free-up, put-back, empty-trash, duplicates --delete, eject, phone -o", typeof(DoneRow)),
         ("trash", typeof(TrashRow)),
         ("undo, redo", typeof(StepRow)),
         ("unfinished", typeof(UnfinishedRow)),
@@ -83,7 +83,7 @@ public static class JsonFields
 
     public static IReadOnlyDictionary<string, string> About { get; } = new Dictionary<string, string>
     {
-        ["path"] = "where it is, in full", ["name"] = "what it is called", ["folder"] = "the folder it is in, or a folder of the list", ["kind"] = "`folder`, `document`, `picture`, `video`, `audio`, `archive`, `code`, `app`, or `other`. For `places`: `drive`, `favorite`, `cloud`, `network`, or `trash`",
+        ["path"] = "where it is, in full", ["name"] = "what it is called", ["folder"] = "the folder it is in, or a folder of the list", ["kind"] = "`folder`, `document`, `picture`, `video`, `audio`, `archive`, `code`, `app`, or `other`. For `places`: `drive`, `phone`, `camera`, `favorite`, `cloud`, `network`, or `trash`",
         ["isFolder"] = "`true` for a folder", ["size"] = "bytes", ["modified"] = "when it was changed", ["created"] = "when it was made", ["hidden"] = "it is kept out of sight", ["link"] = "it leads to something else",
         ["excerpt"] = "the words around what was found in it", ["count"] = "how many", ["file"] = "what the command worked on, in full", ["output"] = "where it is now, or the new one", ["error"] = "a short word that never changes, see below",
         ["message"] = "the same for people. It can change", ["step"] = "`copy`, `move`, `delete`, `delete-forever`, `rename`, `new`, `link`, or `put-back`", ["outputs"] = "what is there now", ["trashed"] = "where it is in the trash", ["deleted"] = "when it was deleted",

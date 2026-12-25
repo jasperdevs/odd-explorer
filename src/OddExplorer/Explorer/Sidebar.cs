@@ -64,19 +64,19 @@ internal sealed partial class Sidebar : Border
     public void Refresh()
     {
         int turn = ++_turn;
-        Task.Run(() => (Favorites: Favorites(_space.Explorer), Standard: KnownPlaces.Current.Standard(), Drives: KnownPlaces.Current.Drives(), Cloud: KnownPlaces.Current.Cloud(), Network: KnownPlaces.Current.Network()))
+        Task.Run(() => (Favorites: Favorites(_space.Explorer), Standard: KnownPlaces.Current.Standard(), Drives: KnownPlaces.Current.Drives(), Phones: KnownPlaces.Current.Phones(), Cloud: KnownPlaces.Current.Cloud(), Network: KnownPlaces.Current.Network()))
             .ContinueWith(found => Dispatcher.BeginInvoke(() =>
             {
                 if (turn != _turn || !found.IsCompletedSuccessfully)
                     return;
-                var (favorites, standard, drives, cloud, network) = found.Result;
-                Location.Drives = drives;
-                Build(favorites, standard, drives, cloud, network);
+                var (favorites, standard, drives, phones, cloud, network) = found.Result;
+                (Location.Drives, Location.Phones) = (drives, phones);
+                Build(favorites, standard, drives, phones, cloud, network);
                 DrivesRead?.Invoke();
             }), TaskScheduler.Default);
     }
 
-    private void Build(List<string> favorites, IReadOnlyList<Place> standard, IReadOnlyList<Drive> drives, IReadOnlyList<Place> cloud, IReadOnlyList<Place> network)
+    private void Build(List<string> favorites, IReadOnlyList<Place> standard, IReadOnlyList<Drive> drives, IReadOnlyList<Shell.Phone> phones, IReadOnlyList<Place> cloud, IReadOnlyList<Place> network)
     {
         var before = _all.ToList();
         var focused = Focused();
@@ -119,7 +119,7 @@ internal sealed partial class Sidebar : Border
             menu.Items.Add(ItemMenu.Entry(Words.OnWindows ? "Empty the Recycle Bin" : "Empty the Trash", () => EmptyRequested?.Invoke()));
         });
         var local = drives.Where(drive => drive.Kind != DriveKind.Network).ToList();
-        if (local.Count > 0)
+        if (local.Count + phones.Count > 0)
             Title("Drives");
         foreach (var drive in local)
             Line(Location.Folder(drive.Path), drive.Name, SymbolOf(drive), "drive", drive, menu =>
@@ -129,6 +129,8 @@ internal sealed partial class Sidebar : Border
                 menu.Items.Add(new Separator());
                 menu.Items.Add(ItemMenu.Entry("Eject", () => Eject(drive), glyph: "\uF847"));
             });
+        foreach (var phone in phones)
+            Line(PhonePage.PlaceOf(phone), Location.NameOf(phone), PhonePage.SymbolOf(phone), "phone");
         if (cloud.Count > 0)
             Title("Cloud");
         foreach (var place in cloud)
@@ -180,11 +182,32 @@ internal sealed partial class Sidebar : Border
     /// <summary>For F6: the line of the open folder, or the first one.</summary>
     public bool FocusCurrent() => _all.Count > 0 && FocusOn(_marked ?? (object?)_all.FirstOrDefault(IsMarked) ?? _all[0]);
 
-    public void Eject(Drive drive) => Task.Run(() => (Works: Places.Eject(drive, out string? problem), Problem: problem)).ContinueWith(done => Dispatcher.BeginInvoke(() =>
+    /// <summary>Copies to it are finished first. That can take a while, and then somebody has to know why nothing happens.</summary>
+    private async Task LetGo(string path)
+    {
+        var letGo = _space.Jobs.LetGo(path);
+        if (await Task.WhenAny(letGo, Task.Delay(500)) != letGo)
+            Said?.Invoke(Words.T("Finishing the copies first"));
+        await letGo;
+    }
+
+    public async void Eject(Drive drive)
+    {
+        await LetGo(drive.Path);
+        await EjectNow(drive);
+    }
+
+    private Task EjectNow(Drive drive) => Task.Run(() => (Works: Places.Eject(drive, out string? problem), Problem: problem)).ContinueWith(done => Dispatcher.BeginInvoke(() =>
         Said?.Invoke(done is { IsCompletedSuccessfully: true, Result.Works: true } ? Words.T("You can take {0} out now", drive.Name)
             : done.IsCompletedSuccessfully && done.Result.Problem is { Length: > 0 } problem ? problem : Words.T("{0} is still in use. Close what uses it and try again.", drive.Name))), TaskScheduler.Default);
 
-    private void Disconnect(Place place) => Task.Run(() => KnownPlaces.Current.Disconnect(place)).ContinueWith(done => Dispatcher.BeginInvoke(() =>
+    private async void Disconnect(Place place)
+    {
+        await LetGo(place.Path);
+        await DisconnectNow(place);
+    }
+
+    private Task DisconnectNow(Place place) => Task.Run(() => KnownPlaces.Current.Disconnect(place)).ContinueWith(done => Dispatcher.BeginInvoke(() =>
     {
         Said?.Invoke(done is { IsCompletedSuccessfully: true, Result.Works: true } ? Words.T("{0} is disconnected", place.Name)
             : done.IsCompletedSuccessfully && done.Result.Problem is { Length: > 0 } problem ? problem : Words.T("Files on {0} are still open. Close them and try again.", place.Name));

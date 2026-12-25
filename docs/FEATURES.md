@@ -33,6 +33,7 @@ setting of the window is not here, and when a command here does not exist.
 | `Back`, `Forward`, `Up`, `Refresh`, `View`, `More` | not needed: each command reads the folder anew, and starts in the one you name |
 | `Select all`, `Turn the selection around` | `*` takes all. `search -word` finds what does not have a word |
 | `Computer`, `Drives`, `Folders`, `Cloud`, `Network` | `places`, `places --kind drive` |
+| Phones and cameras on a cable, under the drives. On Windows and Linux: a Mac gives no files of them | `places --kind phone`, `phone "Pixel 7"` |
 | `Eject`, `Disconnect` | `eject DRIVE` |
 | The folders under a place, `Show the open folder` | `list FOLDER` has them. The tree itself is only a look |
 | The columns `Date taken`, `Length`, `Pixels`, `Artist`, `Title`, `Folder` | `facts FILE`, for all files at once `facts *.mp3 --json` |
@@ -68,6 +69,8 @@ setting of the window is not here, and when a command here does not exist.
 | `Compress to a ZIP file` | `zip FILE`, `zip FILE -o NAME.zip` |
 | `Extract all` | `extract NAME.zip`, `extract NAME.zip -o FOLDER` |
 | Looking into a ZIP file like into a folder, and copying out of it | `extract NAME.zip --list` |
+| Copying from a phone or camera, with `Copy` and `Paste` or by dragging. Nothing on it is changed | `phone "Pixel 7/Internal storage/DCIM" -o FOLDER` |
+| Letting go files over a ZIP file: they are added | `zip FILE -o NAME.zip --add` |
 | Letting go files over a program | `open FILE --with APP` |
 | `Rotate left`, `Rotate right`: JPEG and PNG, without losing anything | `rotate FILE --left`, `rotate FILE` |
 | `Set as background` | `background FILE` |

@@ -130,6 +130,13 @@ internal sealed class FileView : Grid
             return;
         }
 
+        if (item.OnPhone is not null && (item.IsFolder || item.Size > Unpacked.MostInPassing))
+        {
+            Sized?.Invoke(null);
+            Say(item.IsFolder ? "" : Words.T("It is too large to be shown from the phone. Copy it first."));
+            return;
+        }
+
         if (item.IsFolder && !item.IsOnlineOnly)
         {
             Sized?.Invoke(null);
@@ -161,6 +168,8 @@ internal sealed class FileView : Grid
                 await Task.Delay(60, ct);
             if (item.InZip is { } packed)
                 path = await Task.Run(() => Unpacked.One(packed.Zip, packed.Inside, ct), ct);
+            if (item.OnPhone is { } phone)
+                path = await Task.Factory.StartNew(() => OnPhone.One(phone, ct), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             if (Pictures.Contains(extension) && await Task.Run(() => PreviewPane.LoadPicture(path, _isLarge ? 3840 : 640), ct) is { } picture)
             {
                 // Reading does not stop halfway, so another file can be shown by now.
@@ -238,6 +247,11 @@ internal sealed class FileView : Grid
         catch (OperationCanceledException)
         {
             // Another file is chosen already.
+        }
+        catch (Shell.PhoneException ex)
+        {
+            if (!ct.IsCancellationRequested)
+                Say(PhonePage.Why(ex.Why));
         }
         catch (IOException ex) when (item.InZip is not null)
         {

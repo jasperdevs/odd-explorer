@@ -94,7 +94,27 @@ ffmpeg -f lavfi -i "color=blue:s=2560x1440:r=10:d=0.5,W,C" X large.mp4
 - Pictures on folders are drawn by us, the same on all systems. Not for folders with an icon of their own, in the network, or online only.
   On a Mac looking into Documents or Downloads would make the system ask for permission: those have icons of their own.
 
+## Phones and cameras
+
+- Windows: "Windows Portable Devices", which Explorer uses too. The list comes from `CM_Get_Device_Interface_List`, which costs nothing, and only
+  when there is a phone in it the rest is loaded. Sticks are in that list too ("wpdbusenum") and are left out: they have a letter.
+- Every call runs on a thread of its own, and the one who asks waits 40 seconds from one answer to the next, not for all of it. A thread that hangs
+  is left behind. With three of them for one phone nobody asks it any more until one comes back.
+- A phone that is locked, or that was not told to give files, says so by having no storage. There is no other sign.
+- The ids of files are only good until the phone is pulled out: afterwards the same id can be another file. So before a copy each chosen
+  file is looked at again, and looked up by its name when it is not the same.
+- **Nothing is written to a phone, and nothing deleted.** There is no bin on it, a copy that is cut off leaves half a file under its real name,
+  and the ids change, so undo could hit another file. It is opened only to read.
+- Pictures are the small ones that the phone has itself. They are fetched one at a time, for what is seen, on a thread that no other picture needs.
+- Linux: gvfs has them under `/run/user/N/gvfs` as `mtp:host=`, `gphoto2:host=` and `afc:host=`. They were among the network places. Now they
+  stand with the drives, with a name made out of that. gvfs tells only its own programs when one comes, so the sidebar sees it when it is read again.
+- macOS: phones are no folders there, and `ImageCaptureCore` gives only the pictures of a camera, not its files. Apple's Image Capture does that. Nothing is shown.
+
 ## Not run yet
+
+- `Phones.Windows.cs` and `PortableDevices.Windows.cs` with a real phone or camera, locked or not, and how long a folder with 10,000 pictures
+  takes. What ran on Windows: reading the facts out of the system's own `PortableDeviceValues`, being told of changes, and opening a phone that is not there.
+- Phones on Linux with a real gvfs.
 
 - Clouds on both systems with a real OneDrive or iCloud. `CloudFiles.Mac.cs` is written from the documentation and only compiled.
 

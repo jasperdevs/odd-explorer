@@ -142,6 +142,19 @@ public class ZipTests
     });
 
     [Fact]
+    public void WhatIsLetGoOverItIsAdded() => With((window, files, zip) =>
+    {
+        byte[] before = File.ReadAllBytes(zip);
+        Assert.True(window.Active.Items.Items.First(item => item.Name == "Trip.zip").TakesFiles);
+        window.Commands.AddToZip(window.Active, zip, [files.PathOf("Documents/Letters")]);
+        AppThread.Until(() => files.Space.Jobs.All.Count > 0 && files.Space.Jobs.All.All(job => job.IsFinished), "The job did not end.");
+        Assert.NotNull(ZipFolder.Read(zip).In("Letters"));
+        GoInto(window, "Trip.zip", "Letters", "Tickets", "Plan.txt");
+        window.Commands.Undo();
+        AppThread.Until(() => File.Exists(zip) && File.ReadAllBytes(zip).SequenceEqual(before), "Undo did not bring the old one back.");
+    });
+
+    [Fact]
     public void AFileInItIsOpenedAsACopyThatIsOnlyToRead() => With((_, files, zip) =>
     {
         string file = Unpacked.One(zip, "Tickets/Train.txt");

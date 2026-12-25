@@ -34,10 +34,13 @@ internal static class Say
 
     public const string KindDiffers = "A file, a folder, and a link to a folder don't replace each other.";
 
-    /// <summary>What a picture has that was not turned.</summary>
+    /// <summary>Why a picture was not turned, or something did not come from a phone.</summary>
     public static (string Error, string Message) Why(Shell.LooseTrouble trouble) => trouble switch
     {
         Shell.LooseTrouble.Loses => ("lost-parts", "It can't be turned without losing something of it. It is as it was."),
+        Shell.LooseTrouble.Locked => ("no-access", "The phone is locked. Unlock it and allow access."),
+        Shell.LooseTrouble.Away => ("drive-gone", "The phone is not connected anymore."),
+        Shell.LooseTrouble.NoAnswer => ("not-ready", "The phone does not answer. Unlock it, or pull the cable out and put it in again."),
         Shell.LooseTrouble.NoRoom => ("no-space", "There is no room for it."),
         Shell.LooseTrouble.NotWritten => ("not-written", "It could not be written."),
         _ => ("not-read", "It could not be read."),

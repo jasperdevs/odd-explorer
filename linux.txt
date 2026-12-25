@@ -1,24 +1,62 @@
-20261225-172706
-key Super+Shift+F
-wait 900
-type purple lighthouse
-wait 500
-click 903 189
-wait 2000
-wait 1
+20261225-172753
 key Escape
-key Ctrl+Shift+Tab
-wait 400
-key Escape
-drag 420 328 1047 112
-wait 1200
-shell ls -A Job; ls -A Kinds | wc -l
-key Ctrl+Z
+move 700 700
 wait 700
-click 1275 160
-wait 600
-key Escape
-right 700 780
-wait 500
-key Escape
-shell ls -A Job; ls -A Kinds | wc -l
+click 1241 160
+wait 700
+move 700 700
+wait 700
+click 1241 160
+wait 700
+move 700 700
+wait 700
+click 1241 160
+wait 700
+move 700 700
+wait 700
+click 1241 160
+wait 700
+move 700 700
+wait 700
+click 1241 160
+wait 700
+move 700 700
+wait 700
+click 1241 160
+wait 700
+move 700 700
+wait 400
+move 1241 160
+wait 1500
+click 1241 160
+wait 700
+move 700 700
+wait 400
+move 1241 160
+wait 1500
+click 1241 160
+wait 700
+move 700 700
+wait 400
+move 1241 160
+wait 1500
+click 1241 160
+wait 700
+move 700 700
+wait 400
+move 1241 160
+wait 1500
+click 1241 160
+wait 700
+move 700 700
+wait 400
+move 1241 160
+wait 1500
+click 1241 160
+wait 700
+move 700 700
+wait 400
+move 1241 160
+wait 1500
+click 1241 160
+wait 700

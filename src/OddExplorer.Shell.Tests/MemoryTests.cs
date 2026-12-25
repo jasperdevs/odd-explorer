@@ -18,18 +18,14 @@ public class MemoryTests(ITestOutputHelper output)
         var watch = Stopwatch.StartNew();
         foreach (string path in pictures) Assert.NotNull(FilePictures.Thumbnail(path, 96, false, default));
         output.WriteLine($"new thumbnail: {watch.Elapsed.TotalMilliseconds / pictures.Length:F1} ms");
-        // Warm up first: what is loaded once is not a leak.
-        for (int i = 0; i < 200; i++) FilePictures.Thumbnail(pictures[i % 40], 96, false, default);
-        var (memory, handles) = Now();
-        // As many as fit into ten seconds, on a computer that may be busy.
-        watch.Restart();
+        // Warm up first, just like what is measured: what is loaded once is not a leak, and Linux keeps memory for each thread.
         int done = 0;
-        Parallel.For(0, 3000, new ParallelOptions { MaxDegreeOfParallelism = 4 }, (i, state) =>
-        {
-            if (watch.Elapsed.TotalSeconds > 10) { state.Stop(); return; }
-            Assert.NotNull(FilePictures.Thumbnail(pictures[i % 40], 96, false, default));
-            Interlocked.Increment(ref done);
-        });
+        Many(500, 3);
+        var (memory, handles) = Now();
+        done = 0;
+        watch.Restart();
+        // As many as fit into ten seconds, on a computer that may be busy.
+        Many(3000, 10);
         output.WriteLine($"known thumbnail: {watch.Elapsed.TotalMilliseconds / done:F2} ms with 4 at a time ({done})");
         watch.Restart();
         for (int i = 0; i < 200; i++) FilePictures.Icon("/x/a.txt", false, 32);
@@ -39,13 +35,25 @@ public class MemoryTests(ITestOutputHelper output)
         Assert.True(memoryAfter - memory < 30 * 1024 * 1024, "the memory grows");
         Assert.True(handlesAfter - handles < 200, "handles stay open");
 
+        void Many(int count, int seconds)
+        {
+            var clock = Stopwatch.StartNew();
+            Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, (i, state) =>
+            {
+                if (clock.Elapsed.TotalSeconds > seconds) { state.Stop(); return; }
+                Assert.NotNull(FilePictures.Thumbnail(pictures[i % 40], 96, false, default));
+                Interlocked.Increment(ref done);
+            });
+        }
+
         static (long, int) Now()
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
             using var me = Process.GetCurrentProcess();
-            return (me.PrivateMemorySize64, me.HandleCount);
+            // On Linux the private memory also counts what is only set aside: 64 MB for each new thread.
+            return (OperatingSystem.IsLinux() ? me.WorkingSet64 : me.PrivateMemorySize64, me.HandleCount);
         }
     }
 }

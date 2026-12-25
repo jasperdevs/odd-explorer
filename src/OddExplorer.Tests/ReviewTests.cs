@@ -34,6 +34,13 @@ public class ReviewTests
         Assert.Equal(DragDropEffects.None, Drops.Shown(null, All));
     }
 
+    [Fact]
+    public void EveryDriveHasAName()
+    {
+        Assert.Equal("Computer", KnownPlaces.Named("/"));
+        Assert.All(new KnownPlaces().Drives(), drive => Assert.NotEmpty(drive.Name));
+    }
+
     [Theory]
     [InlineData(@"Could not find a part of the path 'C:\Users\ada\Divorce papers\a.txt'.")]
     [InlineData(@"Access to C:\Users\ada\Divorce papers is denied")]

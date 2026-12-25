@@ -145,7 +145,7 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
             Open();
     }
 
-    private void Leave()
+    internal void Leave()
     {
         if (_isLeaving || !IsVisible)
             return;

@@ -153,6 +153,7 @@ public partial class App
 
     private void OpenSettings()
     {
+        _search?.Leave(); // it stays above everything else
         if (_settingsWindow is null)
         {
             _settingsWindow = new SettingsWindow(_settings, _finder, _shared);

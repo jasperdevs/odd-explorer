@@ -289,8 +289,9 @@ main:has(.page-header) { isolation: isolate; }
 @keyframes show { from { opacity: 0; transform: translateY(8px); } }
 
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 24px; }
-.facts > div { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto auto 1fr; column-gap: 22px; overflow: hidden; border-radius: 16px; background: var(--band); }
-.fact-picture { grid-row: 1 / -1; width: clamp(104px, 10vw, 144px); aspect-ratio: 1; }
+.facts > div { display: grid; grid-template-columns: auto 1fr; grid-template-rows: minmax(16px, 1fr) auto auto minmax(16px, 1fr); column-gap: 22px; overflow: hidden; border-radius: 16px; background: var(--band); }
+.fact-picture { grid-row: 1 / -1; width: clamp(104px, 10vw, 144px); min-height: clamp(104px, 10vw, 144px); }
+.fact-picture svg { width: 100%; height: 100%; }
 .facts dt { grid-area: 2 / 2; padding-inline-end: 20px; font-weight: 600; font-size: clamp(1.1875rem, 1.6vw, 1.375rem); line-height: 1.25; }
 .facts dd { grid-area: 3 / 2; margin-top: 6px; padding-inline-end: 20px; color: var(--quiet); line-height: 1.45; text-wrap: balance; }
 

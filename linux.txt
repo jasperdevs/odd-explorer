@@ -1,20 +1,2 @@
-20261225-130854
-shell echo H4sICOVqLmsCA2RsZy5weQAtzD0LwjAQBuA9v+IQShJp1VmnDq2KRkELOgSC0rTN0CYkgaj0xxs/bjiOu+c91RttPbinW33azNx8N1ODk9aTRYrnvjeYosbqHozVdwnqF5iiRlsIoAYIkRO6RBDLWDV4EtJWahJo6joyecScgUzVkNRwYeJwPLF8LzbbQ3UGsa52ojzlrBDFtSq+K3astqWI8kdGaK2MDwrATr3k+Hfj98o5wVF4C5kDDJx7zgccJzxJAqXoDcTem6rfAAAA | base64 -d | gunzip > /tmp/dlg.py
-shell cat /tmp/loop.txt | head -c 300
-key Esc
-key Ctrl+L
-type /home/runner/Files/Mixed
-key Enter
-wait 800
-click 427 424
-key Ctrl+C
-key Ctrl+L
-type /home/runner/Files/Target
-key Enter
-wait 800
-click 900 650
-key Ctrl+V
-wait 1200
-key Ctrl+V
-wait 1200
-shell python3 /tmp/dlg.py
+20261225-131202
+end

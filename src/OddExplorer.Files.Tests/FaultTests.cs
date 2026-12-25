@@ -282,4 +282,29 @@ public class FaultTests
         Assert.Null(Journal.Decode(line[..^3]));
         Assert.Null(Journal.Decode(line.Replace("0041", "0042").TrimEnd('\n')));
     }
+
+    /// <summary>
+    /// Two files swap their names, and the drive goes in the moment when one of them stands under a hidden name. The drive is back, and the folder around them gets another
+    /// name before the next start: that finds the file there and gives it a real name again.
+    /// </summary>
+    [Fact]
+    public void A_hidden_name_is_found_also_when_its_folder_has_another_name_since()
+    {
+        using var bench = new Bench();
+        bench.Temp.File("d/a", "A"); bench.Temp.File("d/b", "B");
+        bool went = false;
+        bench.Disk.Fault = (step, path) =>
+        {
+            if (went || step != "rename to" || path.EndsWith(Parts.KeptEnd) || !bench.Temp.Names("d").Any(n => n.EndsWith(Parts.KeptEnd))) return null;
+            went = true;
+            return new DiskException(ProblemKind.DriveGone, 1167, path);
+        };
+        var job = bench.Run(bench.Jobs.RenameMany([(bench.Temp["d/a"], "b"), (bench.Temp["d/b"], "a")]));
+        Assert.True(went);
+        Assert.Equal(JobState.DoneWithProblems, job.State);
+        bench.Fine(bench.Jobs.Rename(bench.Temp["d"], "e"));
+        bench.Restart();
+        bench.Temp.NoLeftovers();
+        Assert.Equal(["A", "B"], bench.Temp.Names("e").Select(n => bench.Temp.Text("e/" + n)).Order());
+    }
 }

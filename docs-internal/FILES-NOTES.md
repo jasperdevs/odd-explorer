@@ -96,6 +96,9 @@ the file is told (`MayBeTorn`). So a copy that a cable has really spoiled, with 
 (Some programs write into a file and put its date back; VeraCrypt does with a container. By date and number alone that was taken for a bad copy.) On Windows the file is
 held from before it is read until it is gone, and nobody can write into it (`Disk.DeleteWhen`). Elsewhere it is looked at once more right before it goes.
 
+A folder only stands for its drive when all of it is waited for (`SettleDrive`). When it was taken back or renamed in that moment, the disk has refused nothing, and one above it
+on the same drive is asked. A copy that may not be opened for that is not proven, except a read-only one on Windows, which was written before it had its name.
+
 What is known otherwise only says where to look, and makes the gate stricter. It is needed too: by its content alone, a shorter version of a text would pass for a torn
 copy of the longer one.
 - A trail also leads to what had the place before, in the trash say. So the diary has a line `n part mark size date` for each copy. The mark is the number that the system gave to it and
@@ -193,7 +196,8 @@ The window and the commands may run at once. The files in the journal folder are
   (`LookBehind`): it asks for the date of the folder and reads it only when that has changed. One look at a time, so a folder that hangs holds one thread. Only the heads of
   the steps are in memory; the rest is read when the step is used.
 - `Undo()` only notes in its job which step it wants, and the job takes it (`Choose`). It takes this one or none (`Job.FoundNothing`): what is in memory may be old, and nobody
-  has asked for another one. Also none when another app has done something newer since. What this app itself has finished since then does not matter, as before.
+  has asked for another one. Also none when another app has done something newer since. While another app does the opposite, what comes of that is the last one: the first
+  press takes it, and all that were pressed after it move up (`TakesTheLast`). What this app itself has finished since then does not matter, as before.
 - The first listener of `Changed` starts a `FolderWatcher` on the folder.
 - When an app dies, any other one sorts out what it left: within about 2 s when it is running, or at its start. Order: the diary first
   (`Recover`), then the claims (`FreeClaims`). New steps are written before old files go: cut in between there is one too many, and the token tells.
@@ -230,9 +234,6 @@ there is no trash then, and deleting asks.
   power goes away then, what they wrote is lost. We did not write it and cannot flush it for them. Seed 11582119.
 - `RandomTests` make no exception for these two: with those seeds they fail, and once in some thousand rounds they can fail with another seed for the same reasons. Look
   at what is missing before you call it one of these.
-- Two apps that undo and do again at the same moment, over and over: in 5 of 600 rounds one of them took a step before the newer one, and said that a file is gone. It changed
-  nothing, and the same Undo worked right after. No content was missing in any round, and all folders were as before in the end. Probably `Claim`: it looks for steps of others
-  that are newer than the newest one known when Undo was pressed, but not for one that came in between.
 - Known limit: a copy that the disk could not take was undone (so it is in the trash), that undo can not be done again any more, the app was started anew and the
   power goes away. Then no paper says where the copy went, and "put back" can bring a torn one without a word. The original is where it was.
 - What a person copies with *another* program, or with us in the first moments after a start, from a torn copy that has not been mended yet, is torn as well.

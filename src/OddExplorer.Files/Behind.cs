@@ -182,9 +182,24 @@ internal sealed class Behind(FileJobs jobs) : IDisposable
         }
         foreach (string path in paths) One(path, null);
         foreach (var drive in folders.Where(f => f.Value.SettlesTogether).GroupBy(f => f.Value.Id))
-            try { Disk.SettleAll(drive.First().Key); }
+            try { SettleDrive(drive.Key, drive.First().Key); }
             catch (DiskException e) { failed.AddRange(paths.Select(p => (p, e.Kind))); }
         return failed;
+    }
+
+    /// <summary>
+    /// The folder only stands for its drive. When that has another name since, or was taken back, the disk has refused nothing, and one above it does as well, as long as it is
+    /// on the same drive: where a stick was, the folder belongs to another one.
+    /// </summary>
+    private void SettleDrive(ulong drive, string folder)
+    {
+        for (string at = folder; ;)
+            try { Disk.SettleAll(at); return; }
+            catch (DiskException e) when (e.Kind == ProblemKind.Gone)
+            {
+                if (Paths.Parent(at) is not { } up || Disk.LookThrough(up) is not null && Disk.Facts(up).Id != drive) throw;
+                at = up;
+            }
     }
 
     /// <summary>For the copy of an app that is gone, after WriteNow: whether the disk has it. null: somebody has it for himself now, or its drive is away.</summary>
@@ -502,7 +517,7 @@ internal sealed class Behind(FileJobs jobs) : IDisposable
         }
         // The system writes these by itself some time, but nobody has seen it.
         foreach (var file in left) IsOpen(late, file, false);
-        try { foreach (string folder in drives.Values) Disk.SettleAll(folder); }
+        try { foreach (var (drive, folder) in drives) SettleDrive(drive, folder); }
         catch (DiskException e) when (e.Kind != ProblemKind.DriveGone && files.All(IsDriveThere))
         {
             // One of them, and nobody knows which.
@@ -532,10 +547,10 @@ internal sealed class Behind(FileJobs jobs) : IDisposable
             catch (DiskException e) when (e.Kind is ProblemKind.WriteError or ProblemKind.NoSpace) { return Outcome.Wrong; }
             catch (DiskException e) when (e.Kind == ProblemKind.Locked) { return Outcome.Locked; }
             catch (DiskException e) when (e.Kind is ProblemKind.Gone or ProblemKind.KindDiffers && IsDriveThere(file)) { return Outcome.NotThere; }
-            // A read-only file was written before it had its name. Elsewhere than on Windows the wait for all of them is enough.
+            // A read-only file was written before it had its name; only Windows refuses those. Linux opens none of them for this, and a Mac that may not open one has not written it.
             catch (DiskException e) when (e.Kind == ProblemKind.NoAccess && IsDriveThere(file))
             {
-                return OperatingSystem.IsWindows() ? (file.After.Mode & 1) != 0 ? Outcome.Proven : Outcome.Unproven : facts[folder].SettlesTogether ? Outcome.Proven : Outcome.Unproven;
+                return OperatingSystem.IsWindows() && (file.After.Mode & 1) != 0 ? Outcome.Proven : Outcome.Unproven;
             }
         }
     }

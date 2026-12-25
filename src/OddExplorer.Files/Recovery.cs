@@ -117,6 +117,15 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines, Fi
         if (DateTime.UtcNow - Step.StartedUtc < TimeSpan.FromDays(60)
             && parts.Select(p => Paths.Parent(p.At)!).Concat(kept.Keys.Concat(staged.Keys).Select(k => Paths.Parent(k)!)).Distinct().Any(disk.IsAway)) return false;
 
+        // The folder around it may have another name since: the drive was gone in the middle, came back, and then somebody went on. Its hidden name is like no other.
+        foreach (var (at, was) in kept.ToList())
+        {
+            if (Paths.Parent(was.Original) != Paths.Parent(at) || Paths.Parent(was.Final) != Paths.Parent(at) || Look(at) != null || trail?.From(at).Find(p => p != at && Paths.Name(p) == Paths.Name(at) && Look(p) != null) is not { } place) continue;
+            string there = Paths.Parent(place)!;
+            kept.Remove(at);
+            kept[place] = (Paths.Join(there, Paths.Name(was.Original)), Paths.Join(there, Paths.Name(was.Final)), was.Since, was.Replaced);
+        }
+
         // A circle of names that was cut in the middle: the others have moved up already, and both names of the one that stands aside are taken.
         // They go back, the last one first, until its own name is free again.
         foreach (var (at, (original, final, since, _)) in kept)

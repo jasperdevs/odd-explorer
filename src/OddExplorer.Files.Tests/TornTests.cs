@@ -62,6 +62,50 @@ public class TornTests
         public void Dispose() { _gate.Set(); Bench.Dispose(); _gate.Dispose(); }
     }
 
+    /// <summary>
+    /// One folder stands for its drive when all of it is waited for. When that gets another name in this moment, or is taken back, the disk has refused nothing, and no copy
+    /// is a wrong one: none is made again, and nobody is told that one may not be complete.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_folder_that_goes_while_its_drive_is_waited_for_makes_no_copy_a_wrong_one(bool isNextStart)
+    {
+        using var scene = new Scene();
+        var (bench, temp) = (scene.Bench, scene.Temp);
+        bench.Disk.RealFlush = true;
+        int moved = 0, again = 0;
+        var old = isNextStart ? bench.Jobs : null;
+        DiskException? Move(string step, string path)
+        {
+            if (Thread.CurrentThread.Name != "Files behind") return null;
+            if (step == "create") Interlocked.Increment(ref again);
+            if (step != "settle all" || path != temp["to/d"] || Interlocked.Exchange(ref moved, 1) != 0) return null;
+            SpinWait.SpinUntil(() => bench.Jobs != old);
+            bench.Jobs.Ready.Wait();
+            bench.Jobs.Rename(temp["to/d"], "e").Completion.Wait();
+            return null;
+        }
+        scene.Before = (step, path) => (!isNextStart, isNextStart ? null : Move(step, path));
+        var job = bench.Run(bench.Jobs.Copy([temp["from/d"]], temp["to"]), waits: false);
+        if (isNextStart)
+        {
+            // The app dies before anything was written out, and the power stays.
+            scene.IsHeld.Wait();
+            bench.Disk.IsCut = true;
+            scene.Flush();
+            bench.Jobs.DisposeAsync().AsTask().Wait();
+            bench.Disk.Fault = Move;
+            bench.Restart();
+        }
+        bench.Quiet();
+        Assert.Equal((1, 0), (moved, again));
+        Assert.Empty(job.Problems);
+        Assert.DoesNotContain(bench.Jobs.All, j => j.IsReport);
+        for (int i = 0; i < Count; i++) Assert.Equal(Content(i), temp.Text($"to/e/{i}"));
+        Assert.Empty(Directory.GetFiles(temp["_journal"], "*.late"));
+    }
+
     /// <summary>Whatever happens in a test, nobody waits for ever.</summary>
     private sealed class Ending(Action what) : IDisposable { public void Dispose() => what(); }
 
@@ -673,7 +717,10 @@ public class TornTests
             "replaced" => jobs.Move([temp["else/d"]], temp["from"]),
             _ => jobs.Delete(all, true),
         };
-        for (var clock = Fair.Start(); clock.Seconds < 0.3; Thread.Sleep(1)) job.Question?.Answer(what == "replaced" ? Choice.Replace : Choice.Continue);
+        // On a busy computer it takes a while until the job is there. Then it has to stay there.
+        void Answer() => job.Question?.Answer(what == "replaced" ? Choice.Replace : Choice.Continue);
+        for (var clock = Fair.Start(); job.State != JobState.Securing && !job.IsFinished && clock.Seconds < 20; Thread.Sleep(1)) Answer();
+        for (var clock = Fair.Start(); clock.Seconds < 0.3; Thread.Sleep(1)) Answer();
         Assert.Equal(JobState.Securing, job.State);
         Assert.All(all, p => Assert.True(File.Exists(p)));
         s.Flush();

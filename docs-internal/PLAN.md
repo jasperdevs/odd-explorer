@@ -44,7 +44,6 @@ Files (more in [FILES-NOTES.md](FILES-NOTES.md), "Not certain, or not done"):
 
 - Linux and macOS: who writes into a copy that went wrong, in the last microseconds before it is replaced by a good one, can lose what they wrote
 - After a crash while a folder made room for a file out of itself, a hidden `.oddexplorer-part` file can stay. Nothing is lost
-- Two OddExplorer programs that undo at the same moment: one can say that a file is gone, although Undo works right after
 - What another program writes into a copy that was already named as perhaps not complete can be lost when the power goes away
 
 The window:

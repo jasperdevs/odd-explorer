@@ -660,17 +660,23 @@ public class CopyTests
         temp.File("two/w", "waiting"); temp.File("three/c", "canceled"); temp.File("bin/x", "X");
         string to = move ? bench.Drive("to") : temp.Folder("to");
         var one = temp.Tree("one");
-        bench.Disk.OnRead = (path, _) => { if (path.Contains("one")) Thread.Sleep(20); };
+        // On a slow computer the first one would be done before the others are there: it stands still in the middle until the app is being closed.
+        using var closing = new ManualResetEventSlim();
+        Job? first = null;
+        bench.Disk.OnRead = (path, _) => { if (path.Contains("one") && Volatile.Read(ref first)?.BytesDone >= 8 << 20) closing.Wait(TimeSpan.FromSeconds(60)); };
         Job Work(string name) => move ? bench.Jobs.Move([temp[name]], to) : bench.Jobs.Copy([temp[name]], to);
-        var first = Work("one");
+        first = Work("one");
         while (first.BytesDone < 8 << 20) Thread.Sleep(1);
+        Assert.False(first.IsFinished);
         var second = Work("two"); var third = Work("three");
         var asks = bench.Jobs.Delete([temp["bin"]], true);
         while (asks.Question == null) Thread.Sleep(1);
         third.Cancel();
         third.Completion.Wait();
         var clock = Fair.Start();
-        bench.Jobs.DisposeAsync().AsTask().Wait();
+        var end = bench.Jobs.DisposeAsync();
+        closing.Set();
+        end.AsTask().Wait();
         Assert.InRange(clock.Seconds, 0, 3);
         Assert.All(new[] { first, second, third, asks }, j => Assert.Equal(JobState.Canceled, j.State));
         temp.NoLeftovers();

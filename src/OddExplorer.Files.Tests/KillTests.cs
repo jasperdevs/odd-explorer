@@ -130,7 +130,8 @@ public class KillTests
             string Story() => string.Join(" | ", Files().Select(f => f.Key)) + "\n" + string.Join("\n", Directory.GetFiles(temp["_journal"]));
             void All(Func<Job?> next, SortedDictionary<string, string> end, string where)
             {
-                for (int i = 0; next() is { } job; i++) { Assert.True(i < 12, where + " never ends"); Fine(job); }
+                // What the dead one had in hand is free now. That is on the disk a moment before the window knows it, so this asks for what is there, as a command does.
+                for (int i = 0; ; i++) { window.LookNow(); if (next() is not { } job) break; Assert.True(i < 12, where + " never ends"); Fine(job); }
                 Assert.True(Files().SequenceEqual(end), $"{where}: {Story()}\ninstead of {string.Join(" | ", end.Keys)}");
             }
             All(window.Undo, first, "undone");

@@ -437,7 +437,7 @@ public sealed class FileJobs : IAsyncDisposable
             bool isTurn = Changing(() =>
             {
                 lock (_gate) if (_all.TakeWhile(j => j != job).Any(j => j.IsStep && !j.IsFinished && (job.Wants == null || j.Step == null))) return false;
-                if (OthersGoBack(job.Kind)) { if (!job.OnlyThisStep) job.Wants = null; return false; }   // what comes of that is the last one then
+                if (OthersGoBack(job.Kind)) { if (!job.OnlyThisStep) TakesTheLast(job); return false; }   // what comes of that is the last one then
                 job.Step = Claim(job.Kind, job.Wants, job.Newest);
                 return true;
             });
@@ -445,6 +445,17 @@ public sealed class FileJobs : IAsyncDisposable
             job.Check();
             job.Token.WaitHandle.WaitOne(15);
         }
+    }
+
+    /// <summary>
+    /// Undo was pressed three times, for the last three steps, and now there is a newer one, which the first press takes. Then the others move up as well: whoever still took
+    /// the second last would leave the last one out, and find files that are somewhere else.
+    /// </summary>
+    private void TakesTheLast(Job job)
+    {
+        lock (_gate)
+            foreach (var one in _all.SkipWhile(j => j != job))
+                if (one.IsStep && !one.IsFinished && one.Kind == job.Kind && one.Step == null && !one.OnlyThisStep) one.Wants = null;
     }
 
     /// <param name="step">Claimed, and perhaps only its head: the job reads the rest.</param>

@@ -136,15 +136,16 @@ public class PulledDriveTests : StepTests
         Each(scene, 0, (bench, before, first, last, step) =>
         {
             string at = "";
+            bool isBack = false;
             var drive = bench.Disk.Drives.FirstOrDefault();
             if (drive == null) return;
-            bench.Disk.Fault = (name, path) => { if (bench.Disk.StepCount >= step && at == "") { at = name; drive.Gone = true; return new DiskException(ProblemKind.DriveGone, 1167, path); } return null; };
+            bench.Disk.Fault = (name, path) => { if (bench.Disk.StepCount >= step && at == "") { at = name; isBack = name.StartsWith("read") || name == "look" && Thread.CurrentThread.Name == "Files behind" && bench.Disk.LooseFiles == 0; drive.Gone = true; return new DiskException(ProblemKind.DriveGone, 1167, path); } return null; };
             var job = bench.Run(scene.Work(bench), _ => Choice.Skip);
             bench.Disk.Fault = null;
             string where = $"{scene.Name}, drive gone at step {step} ({at})";
             drive.Gone = false;
-            // All was written and only the reading back was left: then there is nothing to tell.
-            Assert.True(job.IsFinished && (at == "" || job.Problems.Count > 0 || at.StartsWith("read") && Same(last, bench.Tree())), where);
+            // All was written, the disk has said so, and only the reading back was left, which begins with a look at the file: then there is nothing to tell.
+            Assert.True(job.IsFinished && (at == "" || job.Problems.Count > 0 || isBack && Same(last, bench.Tree())), where);
             Safe(bench, scene, before, where);
             bench.Restart();
             Safe(bench, scene, before, where + ", restarted");

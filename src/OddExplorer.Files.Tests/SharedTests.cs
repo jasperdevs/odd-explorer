@@ -240,6 +240,34 @@ public class SharedTests
         other.DisposeAsync().AsTask().Wait();
     }
 
+    /// <summary>
+    /// Undo is pressed three times here while another app is doing the last step again. What comes of that is the last one then: the first press is for that one, and the two
+    /// behind it move up. Otherwise one step in the middle is left out, and the next one finds files that are somewhere else.
+    /// </summary>
+    [Fact]
+    public void Presses_move_up_together_when_another_app_puts_a_newer_step_back()
+    {
+        using var bench = new Bench();
+        using var other = new Other(bench);
+        using var go = new ManualResetEventSlim();
+        using var here = new ManualResetEventSlim();
+        var temp = bench.Temp;
+        temp.File("0", "A");
+        for (int i = 0; i < 5; i++) bench.Fine(bench.Jobs.Rename(temp[$"{i}"], $"{i + 1}"));
+        bench.Fine(Back(other.Jobs));
+        Assert.Equal("3", Undone(bench.Jobs)?.FirstName);
+        other.Disk.Fault = (step, _) => { if (step == "rename") { here.Set(); go.Wait(TimeSpan.FromSeconds(60)); } return null; };
+        var again = Again(other.Jobs)!;
+        here.Wait();
+        var presses = Enumerable.Range(0, 3).Select(_ => bench.Jobs.Undo()!).ToList();
+        Assert.False(presses[0].Completion.Wait(200));
+        go.Set();
+        bench.Fine(again);
+        foreach (var press in presses) bench.Fine(press);
+        Assert.Equal(["4", "3", "2"], presses.Select(p => p.TakenBack?.FirstName));
+        Assert.Equal("A", temp.Text("2"));
+    }
+
     [Fact]
     public void Undo_in_both_at_once_goes_from_the_last_to_the_first()
     {

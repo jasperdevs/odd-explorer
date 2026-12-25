@@ -1,0 +1,59 @@
+name: Try
+
+# The real app on a real desktop, for somebody who has never seen it: steps come from the branch `try-steps`, pictures go to
+# `try-pictures-windows` and `try-pictures-linux`. Use tools/film/try.py, see docs-internal/TRY.md.
+on:
+  workflow_dispatch:
+  push:
+    branches: [try]
+
+permissions:
+  contents: read
+
+concurrency: { group: try, cancel-in-progress: true }
+
+jobs:
+  try:
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: windows, runner: windows-latest, project: src/OddExplorer, build: '-r win-x64 --no-self-contained -p:PublishSingleFile=true' }
+          - { system: linux, runner: ubuntu-latest, project: src/OddExplorer.Desktop, build: '-r linux-x64 --self-contained' }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 340
+    permissions:
+      contents: write # for the pictures
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      # Only steps that were sent after this are done.
+      - name: Look at the clock
+        run: |
+          name="$(git log -1 --format=%s)"
+          [[ "$name" =~ ^Try\ ([0-9]{8}-[0-9]{6})$ ]] && begun="${BASH_REMATCH[1]}" || begun="$(date -u +%Y%m%d-%H%M%S)"
+          echo "BEGUN=$begun" >> "$GITHUB_ENV"
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - name: Get Rust
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
+      - name: Build the app
+        run: dotnet publish ${{ matrix.project }} -c Release ${{ matrix.build }} -o app
+      - name: Build the hands
+        run: dotnet build tools/film -c Release -o camera
+      - name: Get what Linux needs
+        if: matrix.system == 'linux'
+        run: bash scripts/apt.sh x11-utils xvfb openbox xdotool dbus-x11 x11-xserver-utils python3-dbus python3-gi libxext6 adwaita-icon-theme libgdk-pixbuf-2.0-0 librsvg2-common shared-mime-info libpoppler-glib8 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav fonts-cantarell fonts-noto-core
+      - name: Wait for steps (Windows)
+        if: matrix.system == 'windows'
+        run: camera/film.exe app/OddExplorer.exe --try windows --begun "$BEGUN" --size 1440x900
+      - name: Wait for steps (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          echo 1 > /tmp/film-scheme
+          xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- bash -c 'openbox & /usr/bin/python3 tools/film/portal.py & sleep 2; xsetroot -solid "#4a6fa5"; camera/film app/OddExplorer --try linux --begun "$BEGUN"'

@@ -214,13 +214,14 @@ internal sealed unsafe class WindowsHands : Hands
         {
             "ctrl" => 0x11, "shift" => 0x10, "alt" => 0x12, "Return" => 0x0D, "space" => 0x20, "Escape" => 0x1B, "Tab" => 9, "BackSpace" => 8, "Delete" => 0x2E,
             "Up" => 0x26, "Down" => 0x28, "Left" => 0x25, "Right" => 0x27, "Home" => 0x24, "End" => 0x23, "Page_Up" => 0x21, "Page_Down" => 0x22, "comma" => 0xBC,
+            "plus" => 0xBB, "minus" => 0xBD, "Insert" => 0x2D, "Menu" => 0x5D, "Super_L" => 0x5B,
             ['F', '1', >= '0' and <= '2'] => (ushort)(0x79 + key[2] - '0'),
             ['F', >= '1' and <= '9'] => (ushort)(0x70 + key[1] - '1'),
             [>= 'a' and <= 'z'] => (ushort)(key[0] - 32),
             [>= '0' and <= '9'] => key[0],
             _ => throw new ArgumentException(key)
         };
-        bool far = code is >= 0x21 and <= 0x28 or 0x2E;
+        bool far = code is >= 0x21 and <= 0x28 or 0x2D or 0x2E or 0x5B or 0x5D;
         Send(new Input { Kind = 1, Key = code, Code = (ushort)MapVirtualKeyW(code, 0), KeyHow = (down ? 0 : KeyUp) | (far ? Extended : 0) });
     }
 

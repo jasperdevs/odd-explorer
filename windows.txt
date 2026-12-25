@@ -1,18 +1,14 @@
-20261225-162400
-click 420 393
-click 420 457 Ctrl
-key F2
-type Trip
-key Enter
-wait 500
-key Ctrl+Z
-click 420 361
-click 420 425 Shift
-key Ctrl+C
-double 420 233
-key Ctrl+V
-wait 1000
-key Ctrl+Z
-key Ctrl+Y
-key Backspace
-shell ls Job,Job/Beta | % Name; cat Job/note*.txt
+20261225-162515
+move 1207 130
+wait 1200
+click 1207 130
+wait 600
+click 1275 130
+key Escape
+click 1140 130
+key Escape
+click 1174 130
+key Escape
+key F1
+right 420 361
+right 420 201

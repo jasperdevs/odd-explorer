@@ -1,13 +1,11 @@
-20261225-181825
-key Super+Shift+F
-wait 800
-type zzqqxx
+20261225-185354
+click 900 713
 wait 1500
-key Escape
-wait 300
-click 1278 160
-wait 500
-key Escape
-wait 300
-key Ctrl+comma
+click 900 713
+wait 1000
+wait 1000
+wait 1000
+wait 1000
 wait 1500
+wait 2000
+wait 3000

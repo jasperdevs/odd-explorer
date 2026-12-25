@@ -77,6 +77,7 @@ internal abstract partial class ItemCell : Grid
         ArrangeColumns(columns);
         _columns = columns;
         AutomationProperties.SetName(this, Said(item));
+        AutomationProperties.SetHelpText(this, item.Note ?? "");
         FileTip.Refresh(this);
     }
 

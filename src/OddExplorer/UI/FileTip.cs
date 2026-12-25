@@ -86,7 +86,8 @@ internal static class FileTip
     /// <summary>Something else is done now. It is gone until the mouse moves.</summary>
     public static void Interrupt()
     {
-        if (Last.TryGetTarget(out var window))
+        // A window that is closed has no place to ask about.
+        if (Last.TryGetTarget(out var window) && window is { IsVisible: true })
             _still = Mouse.GetPosition(window);
         Hide();
     }
@@ -160,14 +161,15 @@ internal static class FileTip
     }
 
     private static readonly EventHandler LostFocus = (_, _) => Interrupt();
+    private static readonly EventHandler WasClosed = (_, _) => Hide();
 
     private static void Listen(Window window, bool on)
     {
         window.Deactivated -= LostFocus;
-        window.Closed -= LostFocus;
+        window.Closed -= WasClosed;
         if (!on)
             return;
         window.Deactivated += LostFocus;
-        window.Closed += LostFocus;
+        window.Closed += WasClosed;
     }
 }

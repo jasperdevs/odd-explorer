@@ -456,6 +456,7 @@ internal sealed class ResultList : Border
             if (_path != row.Path)
                 FileTip.Leave(this); // it is about the file that was here
             _path = row.Path;
+            AutomationProperties.SetHelpText(this, row.Path);
             AutomationProperties.SetName(this, $"{row.Name}, {Words.Kind(row.Kind)}, {_place.Text}, {_date.Text} {_size.Text}");
         }
 

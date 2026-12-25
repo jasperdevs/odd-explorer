@@ -41,16 +41,16 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -yq xvfb dbus-x11 libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme-full libpoppler-glib8 xdg-utils
       - name: Copying, moving, deleting and undo
-        if: always()
+        if: ${{ !cancelled() }}
         run: dotnet test src/OddExplorer.Files.Tests --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
       - name: Search
-        if: always()
+        if: ${{ !cancelled() }}
         run: dotnet test src/OddExplorer.Engine.Tests --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
       - name: What the system adds
-        if: always() && runner.os != 'Linux'
+        if: ${{ !cancelled() && runner.os != 'Linux' }}
         run: dotnet test src/OddExplorer.Shell.Tests --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
       - name: What the system adds, on Linux
-        if: always() && runner.os == 'Linux'
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: xvfb-run -a dbus-run-session -- dotnet test src/OddExplorer.Shell.Tests --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
 
   windows:

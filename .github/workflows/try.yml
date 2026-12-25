@@ -48,7 +48,7 @@ jobs:
         run: dotnet build tools/film -c Release -o camera
       - name: Get what Linux needs
         if: matrix.system == 'linux'
-        run: bash scripts/apt.sh x11-utils xvfb openbox xdotool dbus-x11 x11-xserver-utils python3-dbus python3-gi libxext6 adwaita-icon-theme libgdk-pixbuf-2.0-0 librsvg2-common shared-mime-info libpoppler-glib8 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav fonts-cantarell fonts-noto-core
+        run: bash scripts/apt.sh x11-utils xvfb openbox picom xdotool dbus-x11 x11-xserver-utils python3-dbus python3-gi libxext6 adwaita-icon-theme libgdk-pixbuf-2.0-0 librsvg2-common shared-mime-info libpoppler-glib8 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav fonts-cantarell fonts-noto-core
       - name: Wait for steps (Windows)
         if: matrix.system == 'windows'
         run: camera/film.exe app/OddExplorer.exe --try windows --begun "$BEGUN" --size 1440x900
@@ -56,4 +56,4 @@ jobs:
         if: matrix.system == 'linux'
         run: |
           echo 1 > /tmp/film-scheme
-          xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- bash -c 'openbox & /usr/bin/python3 tools/film/portal.py & sleep 2; xsetroot -solid "#4a6fa5"; camera/film app/OddExplorer --try linux --begun "$BEGUN"'
+          xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- bash -c 'openbox & /usr/bin/python3 tools/film/portal.py & sleep 2; xsetroot -solid "#4a6fa5"; picom --backend xrender & sleep 2; camera/film app/OddExplorer --try linux --begun "$BEGUN"'

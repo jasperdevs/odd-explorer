@@ -303,6 +303,7 @@ internal sealed class Sidebar : Border
                 line.SetResourceReference(BackgroundProperty, "SubtleFillColorSecondaryBrush");
             else
                 line.Background = System.Windows.Media.Brushes.Transparent;
+            Marks.Outline(line, isCurrent);
             AutomationProperties.SetHelpText(line, isCurrent ? Words.T("Open now") : "");
         }
     }

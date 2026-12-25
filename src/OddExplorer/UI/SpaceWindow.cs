@@ -101,6 +101,7 @@ internal sealed class SpaceWindow : Window
                 Content = Words.T(name), Height = Sizes.ControlHeight, FontSize = Sizes.Text, Margin = new Thickness(0, 0, 4, 0),
                 Appearance = which == page ? ControlAppearance.Secondary : ControlAppearance.Transparent, BorderThickness = new Thickness(0),
             };
+            Marks.Outline(tab, which == page);
             AutomationProperties.SetHelpText(tab, which == page ? Words.T("On") : "");
             tab.Click += (_, _) => Open(which);
             _tabs.Children.Add(tab);

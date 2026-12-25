@@ -334,6 +334,7 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
         };
         chip.SetResourceReference(ForegroundProperty, isOn ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush");
         AutomationProperties.SetName(chip, text);
+        Marks.Outline(chip, isOn);
         AutomationProperties.SetHelpText(chip, isOn ? Words.T("On") : "");
         chip.Click += (_, _) => clicked();
         return chip;

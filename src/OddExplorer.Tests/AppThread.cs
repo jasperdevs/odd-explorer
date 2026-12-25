@@ -84,6 +84,13 @@ internal static class AppThread
             app.InitializeComponent();
         }
 
+        // One of the contrast themes of Windows ("Night sky" is like it). The real switch would change the whole computer.
+        if (Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_CONTRAST") == "1")
+        {
+            static System.Windows.Media.Color C(uint color) => System.Windows.Media.Color.FromRgb((byte)(color >> 16), (byte)(color >> 8), (byte)color);
+            OddSnap.Presentation.Theme.ReadContrast = () => new OddSnap.Presentation.ContrastPalette(C(0x000000), C(0xFFFFFF), C(0xD6B4FD), C(0x2B2B2B), C(0x8080FF), C(0xA6A6A6), C(0x000000), C(0xFFEE32));
+        }
+
         OddSnap.Presentation.Theme.OnSystemThemeChanged();
         // Private in the file that is shared with OddSnap.
         typeof(App).GetMethod("ApplyFluentControlTheme", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.Invoke(null, null);

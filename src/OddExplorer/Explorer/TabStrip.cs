@@ -82,6 +82,7 @@ internal sealed class TabStrip : Grid
         var tab = new Spoken(SpokenKind.Tab, _titles[index], () => isCurrent, () => Chosen?.Invoke(index)) { Width = width, Height = 32, CornerRadius = new CornerRadius(6, 6, 0, 0), Child = new DockPanel { Children = { close, name } }, Background = System.Windows.Media.Brushes.Transparent, ToolTip = _titles[index] };
         if (isCurrent)
             tab.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+        Marks.Outline(tab, isCurrent, new Thickness(2, 2, 2, 0));
         WindowChrome.SetIsHitTestVisibleInChrome(tab, true);
         tab.MouseEnter += (_, _) =>
         {

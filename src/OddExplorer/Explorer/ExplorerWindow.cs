@@ -509,6 +509,8 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         ((TextBlock)_viewButton.Content).Text = GlyphOf(Active.View.View);
         _split.Appearance = HasTwoSides ? ControlAppearance.Secondary : ControlAppearance.Transparent;
         _details.Appearance = Space.Explorer.ShowPreview ? ControlAppearance.Secondary : ControlAppearance.Transparent;
+        Marks.Outline(_split, HasTwoSides);
+        Marks.Outline(_details, Space.Explorer.ShowPreview);
     }
 
     private static string GlyphOf(ViewKind view) => view switch { ViewKind.Grid => "\uF0E2", ViewKind.List => "\uE71D", ViewKind.Columns => "\uE784", _ => "\uE8FD" };

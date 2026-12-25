@@ -158,12 +158,13 @@ internal abstract partial class ItemCell : Grid
     public void Paint(bool isChosen, bool isCurrent, bool isActive, bool isDropTarget)
     {
         _isChosen = isChosen;
+        Marks.Outline(_back, isChosen || isDropTarget);
         _tint.Opacity = isDropTarget ? 0.35 : isChosen ? isActive ? 0.24 : 0.12 : 0;
         _focus.Visibility = isCurrent ? Visibility.Visible : Visibility.Collapsed;
         PaintBack();
     }
 
-    private void PaintBack() => _back.Opacity = _isOver && !_isChosen ? 1 : 0;
+    private void PaintBack() => _back.Opacity = _isOver && !_isChosen || _back.BorderThickness.Left > 0 ? 1 : 0;
 
     protected static TextBlock Fact()
     {

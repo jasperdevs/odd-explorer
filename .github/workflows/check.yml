@@ -36,8 +36,7 @@ jobs:
       - name: Get what Linux needs
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq xvfb dbus-x11 libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme-full libpoppler-glib8 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav xdg-utils
+          bash scripts/apt.sh xvfb dbus-x11 libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme-full libpoppler-glib8 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav xdg-utils
       - name: Copying, moving, deleting and undo
         if: ${{ !cancelled() }}
         run: dotnet test src/OddExplorer.Files.Tests --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
@@ -103,8 +102,7 @@ jobs:
       - name: Get what Linux needs
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq xvfb openbox dbus-x11 fonts-cantarell fonts-noto-core fonts-noto-cjk tesseract-ocr libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme-full libpoppler-glib8 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+          bash scripts/apt.sh xvfb openbox dbus-x11 fonts-cantarell fonts-noto-core fonts-noto-cjk tesseract-ocr libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme-full libpoppler-glib8 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
       - name: Test the app
         run: dotnet test src/OddExplorer.Desktop.Tests --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
       - name: Build

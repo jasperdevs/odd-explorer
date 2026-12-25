@@ -1,15 +1,25 @@
-20261225-171641
-type /home/runner/Files/Kinds
+20261225-171723
+key Ctrl+W
+key Ctrl+,
+wait 900
+click 1033 371
+wait 1200
+type /home/runner/Files/Kinds/
 wait 700
-key Enter
-wait 2500
+click 1130 843
+wait 1500
+wait 1
 key Escape
-wait 700
 key Super+Shift+F
 type lighthouse
-wait 900
+wait 1200
 key Ctrl+A
-type photo 1500
+type beach 15
 wait 900
 key Ctrl+Enter
-wait 2500
+wait 1500
+wait 1
+key Alt+Enter
+wait 900
+key Escape
+wait 300

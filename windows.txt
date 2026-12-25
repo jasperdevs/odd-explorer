@@ -1,9 +1,10 @@
-20261225-121348
-shell (Get-ChildItem).Name -join ', '
-key F5
-click 260 175
-key Ctrl+F
-type orchard 001
-key Down
-click 400 300
+20261225-121408
+right 420 303
 key Esc
+click 400 153
+wait 300
+key Esc
+key Alt+Left
+key Ctrl+L
+type %USERPROFILE%\Files\Photos
+key Enter

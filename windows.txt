@@ -1,14 +1,19 @@
-20261225-145448
+20261225-145543
+key F9
+wait 500
+key Ctrl+L
+type C:\Users\runneradmin\Files\Job
+key Enter
+wait 500
+key Ctrl+Shift+6
+key F9
+wait 800
 key Alt+Up
 wait 500
-key Ctrl+Shift+8
-wait 700
-key Home
-key Down
-key Down
-key Right
-wait 700
-key Down
-wait 700
-click 1208 130
-wait 900
+drag 430 329 1000 680
+wait 1000
+shell (gci Job,Files -ea 0).Name -join ','
+key Ctrl+Z
+wait 800
+key F9
+wait 600

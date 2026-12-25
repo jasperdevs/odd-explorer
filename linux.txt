@@ -1,5 +1,31 @@
-20261225-180608
+20261225-180642
 click 900 713
-wait 1200
-key Escape
 wait 1500
+key Ctrl+L
+type /home/runner/Files/Mixed
+key Enter
+wait 1200
+right 420 392
+wait 400
+right 420 199
+wait 400
+key Escape
+wait 400
+right 1100 392
+wait 400
+click 420 199
+wait 400
+right 600 500
+wait 400
+right 180 210
+wait 400
+click 1424 160
+wait 400
+key Escape
+wait 300
+key Ctrl+Shift+N
+type My Fast Folder
+key Enter
+wait 1500
+wheel 700 500 -1
+wait 500

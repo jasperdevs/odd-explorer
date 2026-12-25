@@ -1,7 +1,10 @@
-20261225-121123
-double 420 393
-wheel 700 500 -22
-click 420 600
-click 420 728 Shift
-key F2
+20261225-121148
+key Ctrl+A
+key Delete
+click 445 407
 type Holiday
+click 335 568
+click 335 608
+key Enter
+wait 800
+key Ctrl+Z

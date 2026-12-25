@@ -24,15 +24,28 @@ public class MemoryTests(ITestOutputHelper output)
         var (memory, handles) = Now();
         done = 0;
         watch.Restart();
-        // As many as fit into ten seconds, on a computer that may be busy.
-        Many(3000, 10);
+        // What leaks grows in every round. What the system only keeps for later use, as Linux does, stops growing.
+        const int rounds = 4;
+        long least = long.MaxValue;
+        for (int round = 0; round < rounds; round++)
+        {
+            long before = Now().Item1;
+            // As many as fit into a few seconds, on a computer that may be busy.
+            Many(1500, 5);
+            long grown = Now().Item1 - before;
+            output.WriteLine($"round {round + 1}: {grown / 1024.0 / 1024:F1} MB more");
+            least = Math.Min(least, grown);
+        }
+
         output.WriteLine($"known thumbnail: {watch.Elapsed.TotalMilliseconds / done:F2} ms with 4 at a time ({done})");
         watch.Restart();
         for (int i = 0; i < 200; i++) FilePictures.Icon("/x/a.txt", false, 32);
         output.WriteLine($"icon: {watch.Elapsed.TotalMilliseconds / 200:F2} ms");
         var (memoryAfter, handlesAfter) = Now();
         output.WriteLine($"memory {memory / 1024 / 1024} -> {memoryAfter / 1024 / 1024} MB, handles {handles} -> {handlesAfter}");
-        Assert.True(memoryAfter - memory < 30 * 1024 * 1024, "the memory grows");
+        // 1,500 thumbnails that are never given back would be about 40 MB in each round.
+        Assert.True(least < 5 * 1024 * 1024, "the memory grows in every round");
+        Assert.True(memoryAfter - memory < 200 * 1024 * 1024, "the memory grows a lot");
         Assert.True(handlesAfter - handles < 200, "handles stay open");
 
         void Many(int count, int seconds)

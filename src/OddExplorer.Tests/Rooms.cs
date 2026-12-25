@@ -2,6 +2,7 @@ using System.Windows;
 using OddExplorer.Engine;
 using OddExplorer.Explorer;
 using OddExplorer.Files;
+using OddExplorer.Services;
 using OddExplorer.UI;
 using OddSnap.UI;
 
@@ -71,7 +72,7 @@ internal static class Rooms
                 AppThread.Settle();
                 return rename;
             default:
-                var confirm = ThemedConfirmDialog.Create("Delete this?", "Invoice photo.png\n\nYou can get it back from the Recycle Bin.", "Delete", "Cancel");
+                var confirm = ThemedConfirmDialog.Create("Delete this?", "Invoice photo.png\n\n" + (Words.OnWindows ? "You can get it back from the Recycle Bin." : "You can get it back from the Trash."), "Delete", "Cancel");
                 confirm.Show();
                 AppThread.Settle();
                 return confirm;

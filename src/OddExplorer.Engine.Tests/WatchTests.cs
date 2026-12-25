@@ -55,6 +55,65 @@ public class WatchTests
     }
 
     [Fact]
+    public async Task The_first_scan_does_not_wait_for_the_watching_and_misses_nothing()
+    {
+        using var data = new TempFolder("data");
+        using TempFolder tree = Tree();
+        using var watch = new ManualResetEventSlim();
+        CancellationToken stop = TestContext.Current.CancellationToken;
+        // As on Linux with very many folders: the system takes its time until it reports changes.
+        var options = new EngineOptions { BackgroundRefresh = false, BatchMilliseconds = 50, WatchBesideFirstScan = true, WatchingBegins = () => watch.Wait(TimeSpan.FromSeconds(60), stop) };
+        using SearchEngine engine = SearchEngine.Open(data.Path, options);
+        engine.AddRoot(tree.Path);
+        engine.Start();
+        await Wait.Until(() => engine.Search("report").Total == 1 && engine.Search("file.bin").Total == 1, "files are found before anything is watched");
+        Assert.False(engine.Status.Roots.Single().Watching);
+        Assert.NotEqual(EngineState.Ready, engine.Status.State);
+
+        // Nobody reports these. The folders were read already.
+        await Task.Delay(50, stop); // so that the folders get another time
+        tree.File("docs/made meanwhile.txt");
+        File.Delete(tree.Sub("pics", "photo.jpg"));
+        watch.Set();
+        await engine.WhenIdleAsync(stop);
+        Assert.Equal(EngineTests.DiskPaths(tree.Path), EngineTests.AllPaths(engine, tree.Path));
+        Assert.True(engine.Status.Roots.Single().Watching);
+        Assert.Equal(EngineState.Ready, engine.Status.State);
+    }
+
+    [Fact]
+    public async Task A_first_scan_that_cannot_read_the_root_comes_to_an_end()
+    {
+        using var data = new TempFolder("data");
+        using TempFolder tree = Tree();
+        int begins = 0;
+        using SearchEngine engine = SearchEngine.Open(data.Path, new EngineOptions { BackgroundRefresh = false, WatchBesideFirstScan = true, WatchingBegins = () => Interlocked.Increment(ref begins) });
+        engine.AddRoot(tree.Sub("not there"));
+        engine.Start();
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        patience.CancelAfter(TimeSpan.FromSeconds(30));
+        await engine.WhenIdleAsync(patience.Token);
+        Assert.Equal(EngineState.Ready, engine.Status.State);
+        Assert.Equal(1, Volatile.Read(ref begins));
+    }
+
+    [Fact]
+    public async Task Closing_does_not_wait_for_the_watching()
+    {
+        using var data = new TempFolder("data");
+        using TempFolder tree = Tree();
+        using var watch = new ManualResetEventSlim();
+        SearchEngine engine = SearchEngine.Open(data.Path, new EngineOptions { WatchBesideFirstScan = true, WatchingBegins = () => watch.Wait(TimeSpan.FromSeconds(60)) });
+        engine.AddRoot(tree.Path);
+        engine.Start();
+        await Wait.Until(() => engine.Search("report").Total == 1, "files are found");
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        engine.Dispose();
+        Assert.True(time.Elapsed < TimeSpan.FromSeconds(20), $"It took {time.Elapsed}.");
+        watch.Set();
+    }
+
+    [Fact]
     public async Task Renames_and_moves_keep_what_is_inside()
     {
         using var data = new TempFolder("data");

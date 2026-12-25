@@ -211,6 +211,7 @@ public sealed partial class SearchEngine : IDisposable
     {
         ChangeFeed? feed = _feed;
         if (feed is null) return;
+        _options.WatchingBegins?.Invoke();
         if (!feed.Start(root)) EnsureFallbackTimer();
     }
 
@@ -261,9 +262,14 @@ public sealed partial class SearchEngine : IDisposable
     {
         if (_ix.Find(root) is not { } found || (found.Flags & F.Root) == 0) return;
         bool listed = (found.Flags & F.Listed) != 0;
-        // Watch first, then scan: what changes during the scan is then not missed.
-        StartWatching(root);
         bool first = !listed;
+        // Watch first, then scan: what changes during the scan is then not missed. But on Linux the system has to be
+        // asked for every single folder, which takes as long as reading them all, and a first scan would show nothing
+        // until that is through. So there both run at once, and what changed meanwhile is caught up with afterwards.
+        Task? watching = null;
+        if (first && !background && _options.WatchBesideFirstScan && _feed is not null && Volumes.FolderTimesTrusted(root))
+            watching = Task.Factory.StartNew(() => StartWatching(root), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        else StartWatching(root);
         var count = new ScanCount(root);
         if (!background)
         {
@@ -283,6 +289,13 @@ public sealed partial class SearchEngine : IDisposable
                 ScanMode mode = full || !listed || !Volumes.FolderTimesTrusted(root) ? ScanMode.Full : ScanMode.CatchUp;
                 int threads = _options.ScanThreads > 0 ? _options.ScanThreads : Math.Clamp(Environment.ProcessorCount, 1, 8);
                 scanned = Scan([(found.Id, root, mode != ScanMode.CatchUp)], mode, background ? 1 : threads, background, count, ct);
+            }
+            if (watching is not null)
+            {
+                try { watching.Wait(ct); }
+                catch (AggregateException) { EnsureFallbackTimer(); } // not watched: looked at every few minutes instead
+                // Not for a root that could not be read: it would be the first scan again, and so on without end.
+                if (_ix.Find(root) is { } now && (now.Flags & F.Listed) != 0) QueueScan(root, false, false);
             }
         }
         finally

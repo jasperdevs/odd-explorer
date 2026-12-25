@@ -1,4 +1,47 @@
-20261225-163434
-key Escape
-shell Start-Process explorer.exe C:\Users\runneradmin\Files\Job
-wait 4000
+20261225-163459
+move 1000 500
+move 1200 350
+move 1248 255
+move 1252 250
+wait 900
+press 1253 249
+wait 80
+release 1253 249
+wait 600
+move 1000 500
+move 1200 350
+move 1248 255
+move 1252 250
+wait 900
+press 1253 249
+wait 80
+release 1253 249
+wait 600
+move 1000 500
+move 1200 350
+move 1248 255
+move 1252 250
+wait 900
+press 1253 249
+wait 80
+release 1253 249
+wait 600
+move 1000 500
+move 1200 350
+move 1248 255
+move 1252 250
+wait 900
+press 1253 249
+wait 80
+release 1253 249
+wait 600
+move 700 600
+click 1253 249
+wait 600
+move 700 600
+click 1253 249
+wait 600
+move 700 600
+click 1253 249
+wait 600
+key Alt+F4

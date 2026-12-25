@@ -1,2 +1,22 @@
-20261225-150945
-shell echo $DBUS_SESSION_BUS_ADDRESS; gsettings get org.gnome.desktop.interface color-scheme; tr '\0' '\n' < /proc/5618/environ | grep -E 'DBUS|XDG|GTK'; pgrep -a portal.py; ps -eo args | grep portal | cut -c1-120
+20261225-151032
+key Ctrl+L
+type /home/runner/Files/Looks
+key Enter
+wait 600
+drag 1299 809 420 330
+wait 900
+key Ctrl+Comma
+wait 900
+key Escape
+wait 400
+drag 1299 809 700 500
+wait 600
+double 500 118
+wait 1200
+key F9
+wait 800
+key F9
+key Alt+P
+key Home
+key Down
+wait 900

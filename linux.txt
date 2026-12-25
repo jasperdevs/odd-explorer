@@ -1,14 +1,7 @@
-20261225-095029
-shell touch 'Mixed/AAA from outside.txt' && ls Mixed | wc -l
-click 440 240
-click 440 336 Ctrl
-drag 440 304 440 432
-key Ctrl+Z
-press 440 304
-move 600 500
-key Esc
-release 600 500
-jump 3
-click 7
-double 440 336
-end
+20261225-102226
+start
+click 700 300
+move 900 330
+wait 1500
+shell (for w in $(xdotool search --onlyvisible --name ''); do echo "$w $(xdotool getwindowname $w) $(xdotool getwindowgeometry --shell $w | tr '\n' ' ')"; done) 2>/dev/null | head -30
+shell w=$(xdotool search --onlyvisible --name 'Files|Home|Odd' | tail -1); echo "window $w"; (timeout 4 xev -id $w -event mouse > /tmp/mouse.txt 2>&1 &) ; (timeout 4 xev -root -event substructure > /tmp/tree.txt 2>&1 &) ; sleep 4.3; grep -A3 -E "Enter|Leave" /tmp/mouse.txt | head -60; echo ======; grep -vE "^$" /tmp/tree.txt | head -60

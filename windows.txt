@@ -1,43 +1,27 @@
-20261225-172114
-key Alt+F4
+20261225-172220
+shell Stop-Process -Name OddExplorer -Force; Start-Sleep 1
+start
+wait 2500
+key Ctrl+L
+type C:\Users\runneradmin\Files\Kinds
+key Enter
+key Ctrl+T
+wait 300
+key Ctrl+L
+type C:\Users\runneradmin\Files\Job
+key Enter
 wait 500
-shell Set-ItemProperty HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize AppsUseLightTheme 0
-wait 1500
-key Ctrl+L
-type "C:\Users\runneradmin\Files\Kinds"
-key Enter
+key Ctrl+Shift+Tab
+wait 500
+click 420 361
+drag 420 361 800 700
+wait 300
+right 420 393
+wait 500
+key Escape
+key Ctrl+,
+wait 1200
+click 410 344
 wait 700
-key Ctrl+L
-type C:\nope\nothing
-key Enter
-wait 900
-key Escape
-key Ctrl+L
-type C:\System Volume Information
-key Enter
-wait 900
-key Escape
-key Ctrl+L
-type C:\Users\runneradmin\Files\Kinds\i pack.zip
-key Enter
-wait 900
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-wait 600
-key Ctrl+Shift+T
+click 410 384
+wait 700

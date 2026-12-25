@@ -1,17 +1,6 @@
-20261225-185841
-start
-wait 2500
-shell gsettings set org.gnome.desktop.interface color-scheme prefer-light; gsettings set org.gnome.desktop.interface gtk-theme Adwaita; gsettings get org.gnome.desktop.interface color-scheme; ps aux | grep -i -E 'portal|gsd|gnome|kwin|mutter|dbus' | grep -v grep | cut -c1-150
-wait 3000
-key Ctrl+L
-type ~/Files
-key Enter
-wait 1500
-double 700 97
-wait 1500
-double 700 15
-wait 1500
-key F11
-wait 1500
-key F11
-wait 1500
+20261225-190000
+click 1276 160
+wait 800
+key Escape
+key Ctrl+,
+wait 2000

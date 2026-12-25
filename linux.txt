@@ -1,21 +1,23 @@
-20261225-145307
-click 1242 160
-key Escape
+20261225-145417
 key Ctrl+L
-type /home/runner/Files/Looks
+type /home/runner/Files/Photos
 key Enter
+wait 1200
+key Ctrl+2
+wait 1200
+wheel 700 500 -10
 wait 700
-click 430 296
-wait 300
-key Space
+key Ctrl+3
 wait 900
-key Escape
-wait 600
-click 700 700
-click 430 264
-key Space
-wait 900
-key Escape
-wait 600
-key Space
+key Ctrl+Up
+key Alt+Up
 wait 500
+key Ctrl+4
+wait 700
+key Home
+key Down
+key Down
+key Right
+wait 700
+key Down
+wait 700

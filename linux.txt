@@ -1,18 +1,23 @@
-20261225-190036
-shell gdbus introspect --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop 2>&1 | grep -v '^ *}' | tr -s ' \n' ' ' | tail -c 1500
-wheel 800 650 -30
-wait 900
+20261225-190118
 click 395 302
+click 1057 482
+click 1057 533
+click 1057 309
+wait 1200
+click 1057 257
+click 1057 421
+wait 1200
+click 1057 482
+click 1057 309
+click 1057 257
+click 1057 421
+click 420 215
+type trash
 wait 900
-wheel 800 650 -30
+key Ctrl+A
+type dark
 wait 900
-click 395 342
-wait 900
-wheel 800 650 -30
-wait 900
-click 395 382
-wait 900
-wheel 800 650 -30
-wait 900
-click 395 439
+key Escape
+click 395 262
+click 1057 411
 wait 900

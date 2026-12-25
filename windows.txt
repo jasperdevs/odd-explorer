@@ -1,37 +1,13 @@
-20261225-151809
-double 260 135
-double 260 135
-click 400 300
-wait 300
-key Alt+Left
-key Alt+Left
-key Alt+Right
-key Alt+Left
-wait 300
-key Home
-key Down
-key Down
-key Down
-key Down
-key Down
-key Down
-key Down
-key Down
-key Down
-key Down
-key Down
-key Down
-wait 100
+20261225-151915
+click 1333 317
+wait 600
+key Escape
+key Escape
 key Ctrl+L
-type C:\Users\runneradmin\Files\Huge
+type C:\Users\runneradmin\Files\Looks
 key Enter
-key Ctrl+T
-key Ctrl+W
-key Ctrl+L
-type C:\Users\runneradmin\Files\Photos
-key Enter
-key Ctrl+Shift+2
-key End
-wait 500
+wait 400
 click 1310 64
-wait 500
+wait 300
+click 1333 317
+wait 600

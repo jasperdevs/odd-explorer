@@ -1,5 +1,5 @@
 //! Which folders are listed as an entry but not looked into: the user's list, places where another disk begins,
-//! and folders that are searched as a root of their own. The same rules as ExcludeList in Platform.cs.
+//! and folders that are searched as a root of their own.
 
 use std::collections::HashSet;
 

@@ -20,18 +20,17 @@ public class SpeedTests
     {
         var ix = new FakeIndex();
         var random = new Random(7);
-        NameIndex names = ix.Index;
         var folders = new List<int> { ix.Add("top/") };
         for (int i = 0; i < count; i++)
         {
             int parent = folders[random.Next(folders.Count)];
             if (i % 13 == 0)
             {
-                folders.Add(names.Add(parent, $"{s_words[random.Next(s_words.Length)]}-{i}", 0, 0, (ushort)(F.Folder | F.Listed)));
+                folders.Add(ix.AddIn(parent, $"{s_words[random.Next(s_words.Length)]}-{i}", 0, 0, (ushort)(F.Folder | F.Listed)));
                 continue;
             }
             string name = $"{s_words[random.Next(s_words.Length)]} {s_words[random.Next(s_words.Length)]} {i}.{s_endings[random.Next(s_endings.Length)]}";
-            names.Add(parent, name, random.Next(1_000_000), 0, 0);
+            ix.AddIn(parent, name, random.Next(1_000_000), 0, 0);
         }
         return ix;
     }
@@ -41,7 +40,7 @@ public class SpeedTests
     {
         const int Count = 200_000;
         FakeIndex ix = Made(Count);
-        Assert.True(ix.Index.Live >= Count);
+        Assert.True(ix.Index.Now().Live >= Count);
         string[] typed = ["report", "holiday photo", "budget 2", "invoice", "final draft", "meeting"];
         var options = new SearchOptions { Count = 50 };
 

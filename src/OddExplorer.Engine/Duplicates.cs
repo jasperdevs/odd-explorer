@@ -12,56 +12,22 @@ internal static class Duplicates
 {
     private const int Edge = 64 * 1024;
 
-    public static IReadOnlyList<DuplicateGroup> Find(NameIndex ix, IEnumerable<string> folders, DuplicateOptions options,
+    public static IReadOnlyList<DuplicateGroup> Find(CoreIndex ix, IEnumerable<string> folders, DuplicateOptions options,
         IProgress<DuplicateProgress>? progress, CancellationToken ct)
     {
         long minSize = Math.Max(1, options.MinSize);
-        var bySize = new Dictionary<long, List<string>>();
-        ix.Lock.EnterReadLock();
-        try
-        {
-            ulong[] scope = ix.NewBits();
-            bool any = false;
-            foreach (string folder in folders)
-            {
-                if (string.IsNullOrWhiteSpace(folder)) continue;
-                int id = ix.FindPath(SearchEngine.NormalizeFolder(folder));
-                if (id < 0 || !ix.IsFolder(id)) continue;
-                scope[id >> 6] |= 1UL << id;
-                any = true;
-            }
-            if (!any) return [];
-            ix.MarkDescendants(scope);
-            var ids = new Dictionary<long, List<int>>();
-            for (int i = 0; i < ix.Count; i++)
-            {
-                if ((scope[i >> 6] & (1UL << i)) == 0) continue;
-                if ((ix.Flags[i] & (F.Deleted | F.Folder | F.Link | F.Cloud)) != 0) continue;
-                long size = ix.Size[i];
-                if (size < minSize) continue;
-                if (!ids.TryGetValue(size, out List<int>? list)) ids[size] = list = [];
-                list.Add(i);
-            }
-            foreach ((long size, List<int> list) in ids)
-            {
-                if (list.Count < 2) continue;
-                ct.ThrowIfCancellationRequested();
-                bySize[size] = list.ConvertAll(ix.GetPath);
-            }
-        }
-        finally
-        {
-            ix.Lock.ExitReadLock();
-        }
+        List<string> wanted = [.. folders.Where(folder => !string.IsNullOrWhiteSpace(folder)).Select(SearchEngine.NormalizeFolder)];
+        // Stage 1: the same size, which the index knows without the disk.
+        (long Size, string[] Paths)[] bySize = wanted.Count == 0 ? [] : ix.SameSize(wanted, minSize, ct);
 
-        int total = bySize.Values.Sum(l => l.Count), done = 0;
+        int total = bySize.Sum(group => group.Paths.Length), done = 0;
         long bytes = 0;
         progress?.Report(new DuplicateProgress(DuplicateStage.Sizes, total, total, 0));
 
         // Stage 2: the edges. For small files that is the whole file already.
         var byEdge = new Dictionary<(long Size, UInt128 Hash), List<string>>();
         byte[] buffer = new byte[Edge * 2];
-        foreach ((long _, List<string> paths) in bySize)
+        foreach ((long _, string[] paths) in bySize)
         {
             foreach (string path in paths)
             {

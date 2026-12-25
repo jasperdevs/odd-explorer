@@ -6,8 +6,8 @@
 //! another name gets a new number at the end. `compact` presses the holes out and counts `epoch` up, which
 //! tells everybody who still holds old numbers that they are void.
 //!
-//! It holds the same as NameIndex in src/OddExplorer.Engine/NameIndex.cs, which was there first, entry for entry.
-//! IndexTests compares the two.
+//! It holds, entry for entry, what the index in C# held that was there first (NameIndex.cs, deleted when the
+//! engine switched to this one).
 
 use crate::fold;
 use std::collections::HashMap;
@@ -231,8 +231,8 @@ impl Index {
         }
     }
 
-    /// Whether the root that an entry lies in is not there right now.
-    pub fn is_away(&self, id: i32) -> bool {
+    /// The root that an entry lies in. For a root itself.
+    pub fn root_above(&self, id: i32) -> i32 {
         let mut at = id;
         // The limit only counts for a broken index with a circle in it: never hang.
         for _ in 0..4096 {
@@ -241,7 +241,12 @@ impl Index {
                 _ => break,
             }
         }
-        self.flags[at as usize] & OFFLINE != 0
+        at
+    }
+
+    /// Whether the root that an entry lies in is not there right now.
+    pub fn is_away(&self, id: i32) -> bool {
+        self.flags[self.root_above(id) as usize] & OFFLINE != 0
     }
 
     /// The extension of an entry as it is searched, without the dot. Empty when it has none.
@@ -251,14 +256,7 @@ impl Index {
 
     /// The path of the root that an entry lies in. For a root its own.
     pub fn root_path_of(&self, id: i32) -> Option<&[u16]> {
-        let mut at = id;
-        // The limit only counts for a broken index with a circle in it: never hang.
-        for _ in 0..4096 {
-            match self.parent[at as usize] {
-                parent if parent >= 0 => at = parent,
-                _ => break,
-            }
-        }
+        let at = self.root_above(id);
         self.roots.iter().find(|(root, _)| *root == at).map(|(_, path)| path.as_slice())
     }
 
@@ -379,8 +377,8 @@ impl Index {
         }
     }
 
-    /// Everything below the folders that are marked in `marked`, parents before what is in them.
-    fn below(&self, marked: &mut [bool], from: usize) -> Vec<i32> {
+    /// Everything below the folders that are marked in `marked`, parents before what is in them. It is marked too.
+    pub fn below(&self, marked: &mut [bool], from: usize) -> Vec<i32> {
         let mut found = Vec::new();
         loop {
             let mut again = false;
@@ -716,7 +714,8 @@ impl Index {
         self.take(Index::new(self.case_sensitive));
     }
 
-    fn take(&mut self, other: Index) {
+    /// Becomes another index, as after loading one from a file. Every number somebody still holds is void.
+    pub fn take(&mut self, other: Index) {
         let (version, epoch) = (self.version, self.epoch);
         *self = other;
         self.version = version + 1;

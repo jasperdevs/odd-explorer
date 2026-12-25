@@ -8,12 +8,11 @@ namespace OddExplorer.Engine.Tests;
 /// Both have the same table, which is part of the program (written by `OddExplorer.Bench fold-table`), and neither
 /// asks the system it runs on: so this holds on every system, whatever version of Unicode that knows.
 /// </summary>
-[Collection(ReadingFoldersTests.OneWay)]
 public class FoldTests
 {
     private static void Same(List<string> names)
     {
-        byte[][] rust = Core.Fold(names);
+        byte[][] rust = CoreIndex.Fold(names);
         Assert.Equal(names.Count, rust.Length);
         for (int i = 0; i < names.Count; i++)
         {
@@ -26,7 +25,6 @@ public class FoldTests
     [Fact]
     public void Every_unit_alone_and_between_others()
     {
-        Assert.True(Core.Use, "odd_engine is missing beside the tests.");
         var names = new List<string>(4 * 65536);
         for (int unit = 0; unit <= 0xFFFF; unit++)
         {

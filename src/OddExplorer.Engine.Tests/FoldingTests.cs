@@ -94,12 +94,12 @@ public class FoldingTests
     public void The_same_name_in_two_unicode_forms()
     {
         // What macOS treats as one name: "é" as one character or as "e" with an accent after it.
-        Assert.True(NameIndex.SameInAnyForm("Caf\u00E9.txt", "Cafe\u0301.txt"));
-        Assert.True(NameIndex.SameInAnyForm("CAF\u00C9.txt", "cafe\u0301.TXT"));
-        Assert.False(NameIndex.SameInAnyForm("Caf\u00E9.txt", "Cafe.txt"));
-        Assert.False(NameIndex.SameInAnyForm("cafe.txt", "CAFE.txt")); // plain letters: the ordinary comparison decides
-        Assert.False(NameIndex.SameInAnyForm("a\uD800b", "a\uD800c"));
-        Assert.Equal(OperatingSystem.IsMacOS(), NameIndex.NormalizationBlind);
+        Assert.True(NameRules.SameInAnyForm("Caf\u00E9.txt", "Cafe\u0301.txt"));
+        Assert.True(NameRules.SameInAnyForm("CAF\u00C9.txt", "cafe\u0301.TXT"));
+        Assert.False(NameRules.SameInAnyForm("Caf\u00E9.txt", "Cafe.txt"));
+        Assert.False(NameRules.SameInAnyForm("cafe.txt", "CAFE.txt")); // plain letters: the ordinary comparison decides
+        Assert.False(NameRules.SameInAnyForm("a\uD800b", "a\uD800c"));
+        Assert.Equal(OperatingSystem.IsMacOS(), NameRules.NormalizationBlind);
     }
 
     [Fact]

@@ -134,7 +134,7 @@ internal static class PipeTalk
     public static string NameFor(string dataFolder)
     {
         string key = Path.GetFullPath(dataFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        if (!NameIndex.DefaultCaseSensitive) key = key.ToUpperInvariant();
+        if (!NameRules.DefaultCaseSensitive) key = key.ToUpperInvariant();
         return "oddexplorer-" + XxHash64.HashToUInt64(Encoding.UTF8.GetBytes(key)).ToString("x16");
     }
 

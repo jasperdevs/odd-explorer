@@ -229,8 +229,8 @@ public class SearchTests
         ix.Add("a/rep.txt");
         ix.Add("a/reply to bank.txt");
         ix.Add("a/annual report.txt");
-        var store = new UsageStore(Path.Combine(Path.GetTempPath(), "oddexplorer-never-written-" + Guid.NewGuid().ToString("N")), ix.Index.CaseSensitive);
-        ix.Usage = text => store.Boosts(ix.Index, text, ix.Now);
+        var store = new UsageStore(Path.Combine(Path.GetTempPath(), "oddexplorer-never-written-" + Guid.NewGuid().ToString("N")), ix.CaseSensitive);
+        ix.Usage = store;
         Assert.Equal("a/rep.txt", ix.Find("rep")[0]);
         store.Record(ix.Full("a/annual report.txt"), "rep", ix.Now);
         Assert.Equal("a/annual report.txt", ix.Find("rep")[0]);
@@ -250,8 +250,8 @@ public class SearchTests
         var ix = new FakeIndex();
         ix.Add("a/old favourite.txt");
         ix.Add("a/new favourite.txt");
-        var store = new UsageStore(Path.Combine(Path.GetTempPath(), "oddexplorer-never-written-" + Guid.NewGuid().ToString("N")), ix.Index.CaseSensitive);
-        ix.Usage = text => store.Boosts(ix.Index, text, ix.Now);
+        var store = new UsageStore(Path.Combine(Path.GetTempPath(), "oddexplorer-never-written-" + Guid.NewGuid().ToString("N")), ix.CaseSensitive);
+        ix.Usage = store;
         for (int i = 0; i < 3; i++) store.Record(ix.Full("a/old favourite.txt"), null, ix.Now.AddDays(-300));
         store.Record(ix.Full("a/new favourite.txt"), null, ix.Now.AddDays(-1));
         Assert.Equal("a/new favourite.txt", ix.Find("favourite")[0]);
@@ -359,20 +359,27 @@ public class SearchTests
     [InlineData("documentation9", "dokumentatoin9", 2)]
     [InlineData("documentation9", "dokumentatoin8", -1)]
     [InlineData("documentation", "d0kumentation", -1)]
-    public void How_many_typos_between_a_word_and_a_name(string word, string name, int expected)
+    public void A_word_with_typos_finds_a_name_or_not(string word, string name, int typos)
     {
-        FuzzyPattern? pattern = FuzzyPattern.For(Folding.FoldToBytes(word));
-        Assert.NotNull(pattern);
-        Assert.Equal(expected, pattern.Errors(Folding.FoldToBytes(name)));
+        // How many typos exactly is counted where the pattern is, with the same pairs: core/engine/src/search.rs.
+        var ix = new FakeIndex();
+        ix.Add("a/" + name);
+        Assert.Equal(typos >= 0 ? ["a/" + name] : [], ix.Find(word));
     }
 
     [Theory]
-    [InlineData("2026-03")]
-    [InlineData("IMG_2041")]     // three letters: too few for a typo, like any three-letter word
-    [InlineData("12345678")]
-    [InlineData("a1b2c3")]
-    [InlineData("cat")]
-    public void Words_that_get_no_typos_at_all(string word) => Assert.Null(FuzzyPattern.For(Folding.FoldToBytes(word)));
+    [InlineData("2026-03", "2026-30")]
+    [InlineData("IMG_2041", "IGM_2041")]     // three letters: too few for a typo, like any three-letter word
+    [InlineData("12345678", "12345687")]
+    [InlineData("a1b2c3", "b1a2c3")]
+    [InlineData("cat", "cta")]
+    public void Words_that_get_no_typos_at_all(string word, string nearly)
+    {
+        var ix = new FakeIndex();
+        ix.Add("a/" + nearly);
+        Assert.Empty(ix.Find(word));
+        Assert.Equal(["a/" + nearly], ix.Find(nearly));
+    }
 
     [Fact]
     public void Typos_with_several_words()
@@ -413,20 +420,20 @@ public class SearchTests
             string folder = string.Concat(Enumerable.Range(0, depth).Select(_ => parts[random.Next(parts.Length)] + "/"));
             ix.Add($"{folder}{parts[random.Next(parts.Length)]} {random.Next(40)}.txt");
         }
-        // Few results go through the comparer of paths, many through the table of path order: both must agree.
-        var comparer = new EntryComparer(ix.Index, SortBy.Path, false);
+        // Few results are compared path by path, many go through the table of path order (from RANKS_FROM results
+        // on, see core/engine/src/search.rs): both must agree, and with the order as it is meant.
+        const int PathRankFrom = 4096;
         foreach (bool descending in new[] { false, true })
         {
             SearchResults all = ix.Run("txt", new SearchOptions { Sort = SortBy.Path, Descending = descending, Count = 100_000 });
-            Assert.True(all.Total > Searcher.PathRankFrom);
+            Assert.True(all.Total > PathRankFrom);
             List<string> paths = all.Rows.Select(r => r.Path).ToList();
-            var ids = all.Rows.Select(r => (ulong)(uint)ix.Index.FindPath(r.Path)).ToList();
-            var expected = new List<ulong>(ids);
-            expected.Sort(comparer);
+            var expected = new List<string>(paths);
+            expected.Sort(ByPath);
             if (descending) expected.Reverse();
-            Assert.Equal(expected, ids);
+            Assert.Equal(expected, paths);
             List<string> few = ix.Run("\"alpha 7.txt\"", new SearchOptions { Sort = SortBy.Path, Descending = descending, Count = 100_000 }).Rows.Select(r => r.Path).ToList();
-            Assert.InRange(few.Count, 2, Searcher.PathRankFrom);
+            Assert.InRange(few.Count, 2, PathRankFrom);
             Assert.Equal(few, paths.Where(few.Contains).ToList());
         }
         // The table follows the index.
@@ -478,11 +485,26 @@ public class SearchTests
         Assert.Equal(2, results.GetRows(-3, 5).Count);
     }
 
+    // The order by path as it is meant: folder by folder, each name as it is searched and then as it is written,
+    // and a folder before what is in it.
+    private static int ByPath(string a, string b)
+    {
+        string[] one = a.Split(Path.DirectorySeparatorChar), other = b.Split(Path.DirectorySeparatorChar);
+        for (int i = 0; i < Math.Min(one.Length, other.Length); i++)
+        {
+            int c = Folding.FoldToBytes(one[i]).AsSpan().SequenceCompareTo(Folding.FoldToBytes(other[i]));
+            if (c == 0) c = System.Text.Encoding.UTF8.GetBytes(one[i]).AsSpan().SequenceCompareTo(System.Text.Encoding.UTF8.GetBytes(other[i]));
+            if (c != 0) return c;
+        }
+        return one.Length.CompareTo(other.Length);
+    }
+
     [Fact]
     public void Huge_results_are_sorted_lazily_but_correctly()
     {
         var ix = new FakeIndex();
-        int n = Searcher.FullSortLimit + 5000;
+        // Far more than the best that are kept by number at first (SearchResults.Kept).
+        int n = 105_000;
         for (int i = 0; i < n; i++) ix.Add($"d{i % 300}/item {i:0000000}.dat", i);
         ix.Add("d0/item.dat", 1);
         SearchResults relevance = ix.Run("item", new SearchOptions { Count = 3 });
@@ -505,13 +527,13 @@ public class SearchTests
         int id = ix.Add("a/keep.txt");
         int gone = ix.Add("a/gone.txt");
         SearchResults results = ix.Run("txt", new SearchOptions { Sort = SortBy.Name });
-        ix.Index.Remove(gone);
+        ix.Index.Do(new CoreIndex.Changes().Remove(gone));
         IReadOnlyList<SearchRow> rows = results.GetRows(0, 10);
         Assert.True(rows[0].IsGone);
         Assert.Equal("keep.txt", rows[1].Name);
         Assert.Equal(1, ix.Run("txt").Total);
         // After the index was renumbered old results know nothing any more, and say so.
-        ix.Index.Compact();
+        ix.Index.Do(new CoreIndex.Changes().Compact());
         Assert.All(results.GetRows(0, 10), r => Assert.True(r.IsGone));
         Assert.Equal("keep.txt", ix.Run("txt").Rows.Single().Name);
         _ = id;
@@ -521,18 +543,18 @@ public class SearchTests
     public void Case_sensitive_file_systems_keep_both_names()
     {
         var ix = new FakeIndex(caseSensitive: true);
-        int a = ix.Index.Add(ix.Index.Roots[0], "Readme.md", 1, 0, 0);
-        int b = ix.Index.Add(ix.Index.Roots[0], "README.md", 2, 0, 0);
-        Assert.Equal(a, ix.Index.Find(ix.Index.Roots[0], "Readme.md"));
-        Assert.Equal(b, ix.Index.Find(ix.Index.Roots[0], "README.md"));
-        Assert.Equal(-1, ix.Index.Find(ix.Index.Roots[0], "readme.md"));
+        int a = ix.AddIn(ix.RootId, "Readme.md", 1, 0, 0);
+        int b = ix.AddIn(ix.RootId, "README.md", 2, 0, 0);
+        Assert.Equal(a, ix.Find(ix.RootId, "Readme.md"));
+        Assert.Equal(b, ix.Find(ix.RootId, "README.md"));
+        Assert.Equal(-1, ix.Find(ix.RootId, "readme.md"));
         Assert.Equal(2, ix.Run("readme").Total);
 
         var insensitive = new FakeIndex(caseSensitive: false);
-        int c = insensitive.Index.Add(insensitive.Index.Roots[0], "Readme.md", 1, 0, 0);
-        Assert.Equal(c, insensitive.Index.Find(insensitive.Index.Roots[0], "README.MD"));
+        int c = insensitive.AddIn(insensitive.RootId, "Readme.md", 1, 0, 0);
+        Assert.Equal(c, insensitive.Find(insensitive.RootId, "README.MD"));
         // Accents are never folded away for identity: these are two files everywhere.
-        Assert.Equal(-1, insensitive.Index.Find(insensitive.Index.Roots[0], "Réadme.md"));
+        Assert.Equal(-1, insensitive.Find(insensitive.RootId, "Réadme.md"));
     }
 
     [Fact]
@@ -547,55 +569,12 @@ public class SearchTests
     }
 }
 
+/// <summary>
+/// Typing mistakes, as a search sees them. That the pattern counts them as the textbook does, on made-up words, is
+/// tested where the pattern is: core/engine/src/search.rs.
+/// </summary>
 public class FuzzyTests
 {
-    // The plain textbook way: fewest edits (wrong, missing, extra, swapped neighbours) to find the word anywhere in the text.
-    private static int Slow(string word, string text)
-    {
-        int best = int.MaxValue;
-        for (int start = 0; start <= text.Length; start++)
-            for (int end = start; end <= text.Length; end++)
-                best = Math.Min(best, Distance(word, text[start..end]));
-        return best;
-    }
-
-    private static int Distance(string a, string b)
-    {
-        int[,] d = new int[a.Length + 1, b.Length + 1];
-        for (int i = 0; i <= a.Length; i++) d[i, 0] = i;
-        for (int j = 0; j <= b.Length; j++) d[0, j] = j;
-        for (int i = 1; i <= a.Length; i++)
-            for (int j = 1; j <= b.Length; j++)
-            {
-                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
-                d[i, j] = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + cost);
-                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) d[i, j] = Math.Min(d[i, j], d[i - 2, j - 2] + 1);
-            }
-        return d[a.Length, b.Length];
-    }
-
-    [Fact]
-    public void Agrees_with_the_textbook_on_random_words()
-    {
-        var random = new Random(12345);
-        const string letters = "abcde";
-        for (int round = 0; round < 4000; round++)
-        {
-            string word = Make(random, letters, random.Next(4, 11));
-            string text = Make(random, letters, random.Next(0, 16));
-            FuzzyPattern pattern = FuzzyPattern.For(System.Text.Encoding.ASCII.GetBytes(word))!;
-            int slow = Slow(word, text);
-            int expected = slow <= pattern.MaxErrors ? slow : -1;
-            int fast = pattern.Errors(System.Text.Encoding.ASCII.GetBytes(text));
-            // It stops at the first place that needs one error, even if the word is there exactly further on.
-            bool same = expected == fast || (expected == 0 && fast == 1);
-            Assert.True(same, $"word '{word}' in '{text}': expected {expected}, got {fast}");
-        }
-    }
-
-    private static string Make(Random random, string letters, int length) =>
-        new(Enumerable.Range(0, length).Select(_ => letters[random.Next(letters.Length)]).ToArray());
-
     [Fact]
     public void Letters_count_not_bytes()
     {
@@ -606,19 +585,22 @@ public class FuzzyTests
         Assert.Equal(["a/Привет мир.txt"], ix.Find("пирвет"));   // two swapped
         Assert.Equal(["a/Привет мир.txt"], ix.Find("приввет"));  // one extra
         Assert.Equal(["a/Ελληνικά.txt"], ix.Find("ελληνηκα"));   // one wrong (8 letters: two allowed)
-        Assert.Null(FuzzyPattern.For(Folding.FoldToBytes("がっこう")));
-        Assert.Null(FuzzyPattern.For(Folding.FoldToBytes("2024")));
-        Assert.Null(FuzzyPattern.For(Folding.FoldToBytes("v2024")));      // one letter: nothing that could be a typo
-        Assert.NotNull(FuzzyPattern.For(Folding.FoldToBytes("plan2024")));
     }
 
     [Fact]
-    public void Short_words_have_no_pattern()
+    public void Short_words_and_numbers_are_never_mistakes()
     {
-        Assert.Null(FuzzyPattern.For("cat"u8.ToArray()));
-        Assert.Equal(1, FuzzyPattern.For("cats"u8.ToArray())!.MaxErrors);
-        Assert.Equal(1, FuzzyPattern.For("reports"u8.ToArray())!.MaxErrors);
-        Assert.Equal(2, FuzzyPattern.For("reported"u8.ToArray())!.MaxErrors);
-        Assert.Null(FuzzyPattern.For(new byte[65]));
+        var ix = new FakeIndex();
+        ix.Add("a/cat.txt");
+        ix.Add("a/cats and dogs.txt");
+        ix.Add("a/v2024.txt");
+        ix.Add("a/plan2024.txt");
+        ix.Add("a/がっこう.txt");
+        Assert.Empty(ix.Find("cta"));                            // three letters: nothing that could be a typo
+        Assert.Equal(["a/cats and dogs.txt"], ix.Find("ctas"));  // four: one may be wrong
+        Assert.Empty(ix.Find("v2042"));                          // one letter and digits
+        Assert.Empty(ix.Find("plan2042"));                       // digits are never a mistake
+        Assert.Equal(["a/plan2024.txt"], ix.Find("paln2024"));   // the letters beside them may be
+        Assert.Empty(ix.Find("がっこお"));
     }
 }

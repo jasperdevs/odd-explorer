@@ -148,19 +148,21 @@ internal static partial class Program
     private static void SpeedNames(int count, int rounds)
     {
         Row("repetitions of each measurement", rounds, "", "0");
-        NameIndex? ix = null;
+        CoreIndex? ix = null;
         var fills = new List<double>();
         for (int i = 0; i < rounds; i++)
         {
+            ix?.Dispose();
             ix = null;
             fills.Add(Quiet(() => Seconds(() => ix = MakeIndex(count))));
         }
-        NameIndex index = ix!;
-        Row("entries (files and folders)", index.Live, "", "N0");
-        Row("folders among them", index.FolderCount, "", "N0");
+        using CoreIndex index = ix!;
+        CoreIndex.Facts facts = index.Now();
+        Row("entries (files and folders)", facts.Live, "", "N0");
+        Row("folders among them", facts.Folders, "", "N0");
         Rounds("first index: putting the made-up names in, one thread", fills, "s");
-        Row("memory of the index per entry", (double)index.MemoryBytes / index.Live, "bytes", "0.0");
-        Row("memory of the index per million entries", (double)index.MemoryBytes / index.Live * 1_000_000 / 1048576.0, "MB", "0.0");
+        Row("memory of the index per entry", (double)facts.MemoryBytes / facts.Live, "bytes", "0.0");
+        Row("memory of the index per million entries", (double)facts.MemoryBytes / facts.Live * 1_000_000 / 1048576.0, "MB", "0.0");
         int threads = Math.Clamp(Environment.ProcessorCount, 1, 8);
         Row("search threads", threads, "", "0");
 
@@ -249,20 +251,21 @@ internal static partial class Program
         {
             string file = Path.Combine(folder, "index.odx");
             var saves = new List<double>();
-            for (int i = 0; i < rounds; i++) saves.Add(Quiet(() => Seconds(() => IndexFile.Save(index, file, new Dictionary<string, string>())) * 1000));
+            for (int i = 0; i < rounds; i++) saves.Add(Quiet(() => Seconds(() => index.Save(file, [])) * 1000));
             Rounds("saving the index", saves, "ms", "0");
             long bytes = new FileInfo(file).Length;
             Row("index file", bytes / 1048576.0, "MB", "0.0");
-            Row("index file per entry", (double)bytes / index.Live, "bytes", "0.0");
+            Row("index file per entry", (double)bytes / facts.Live, "bytes", "0.0");
             var loads = new List<double>();
             for (int i = 0; i < rounds; i++)
             {
                 loads.Add(Quiet(() =>
                 {
-                    var fresh = new NameIndex(index.CaseSensitive);
-                    bool ok = false;
-                    double ms = Seconds(() => ok = IndexFile.TryLoad(fresh, file, out _)) * 1000;
-                    if (!ok || fresh.Live != index.Live) throw new InvalidOperationException("The saved index did not load.");
+                    CoreIndex? fresh = null;
+                    string why = "";
+                    double ms = Seconds(() => fresh = CoreIndex.Load(file, out _, out why)) * 1000;
+                    using CoreIndex loaded = fresh ?? throw new InvalidOperationException("The saved index did not load: " + why);
+                    if (loaded.Now().Live != facts.Live) throw new InvalidOperationException("The index that was loaded is another one.");
                     return ms;
                 }));
             }
@@ -314,7 +317,8 @@ internal static partial class Program
                     EngineStatus status = engine.Status;
                     files = status.Files;
                     folders = status.Folders;
-                    bytesPerEntry = (double)engine.Index.MemoryBytes / Math.Max(1, engine.Index.Live);
+                    CoreIndex.Facts facts = engine.Index.Now();
+                    bytesPerEntry = (double)facts.MemoryBytes / Math.Max(1, facts.Live);
                     return seconds;
                 }));
                 fileMb = new FileInfo(Path.Combine(data, "index.odx")).Length / 1048576.0;
@@ -494,125 +498,63 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// Reading folders, the old way in C# beside Rust, in turns on the same made-up tree: the whole first index
-    /// (every folder read, everything put into the index, the index saved), not watching.
+    /// Reading folders on a made-up tree: the whole first index as the engine does it (every folder read, everything
+    /// put into the index, the index saved), not watching. Then where the time goes: the reading with the index but
+    /// without the engine around it, all at once and folder by folder.
     /// </summary>
     private static void SpeedWalk(string folder, int rounds)
     {
         if (!Directory.Exists(folder)) throw new ArgumentException("Run `speed tree <count> <folder>` first: it makes the files.");
         Row("repetitions of each measurement", rounds, "", "0");
-        Text("the Rust library is there", Core.Use ? "yes" : "NO: every row below is C#");
-        (string Name, bool Rust, bool OneHandle)[] ways = OperatingSystem.IsWindows()
-            ? [("C#, each folder opened twice (as .NET lists)", false, false), ("C#, each folder opened once", false, true), ("Rust", true, true)]
-            : [("C#", false, true), ("Rust", true, true)];
+        HashSet<string> mounts = Volumes.MountPoints();
         long entries = 0;
         foreach (int threads in new[] { 1, 8 })
         {
-            var times = ways.Select(_ => new List<double>()).ToArray();
-            // One round more than counted: the first one warms the system's cache for all of them.
+            var first = new List<double>();
+            var whole = new List<double>();
+            var each = new List<double>();
+            // One round more than counted: the first one warms the system's cache.
             for (int round = 0; round <= rounds; round++)
             {
-                for (int w = 0; w < ways.Length; w++)
-                {
-                    string data = Path.Combine(Path.GetTempPath(), "oddexplorer-benchdata-" + Guid.NewGuid().ToString("N"));
-                    Core.Allowed = ways[w].Rust;
-                    Scanner.OneHandleListing = ways[w].OneHandle;
-                    try
-                    {
-                        double seconds = Quiet(() =>
-                        {
-                            using SearchEngine engine = SearchEngine.Open(data, new EngineOptions { BackgroundRefresh = false, Watch = false, ScanThreads = threads });
-                            engine.AddRoot(folder);
-                            long start = Stopwatch.GetTimestamp();
-                            engine.Start();
-                            engine.WhenIdleAsync().GetAwaiter().GetResult();
-                            double took = Stopwatch.GetElapsedTime(start).TotalSeconds;
-                            EngineStatus status = engine.Status;
-                            entries = status.Files + status.Folders;
-                            return took;
-                        });
-                        if (round > 0) times[w].Add(seconds);
-                    }
-                    finally
-                    {
-                        Core.Allowed = true;
-                        Scanner.OneHandleListing = true;
-                        Remove(data);
-                    }
-                }
-            }
-            for (int w = 0; w < ways.Length; w++)
-                Rounds($"first index, {threads} thread{(threads == 1 ? "" : "s")}: {ways[w].Name}", times[w], "s", "0.###");
-        }
-        // Where the time goes: the reading alone (what Rust found crosses the border and is thrown away), and the
-        // reading with the index but without the engine around it (no saving, no events).
-        if (Core.Use)
-        {
-            foreach (int threads in new[] { 1, 8 })
-            {
-                var alone = new List<double>();
-                var both = new[] { new List<double>(), new List<double>() };
-                var each = new[] { new List<double>(), new List<double>() };
-                for (int round = 0; round <= rounds; round++)
+                string data = Path.Combine(Path.GetTempPath(), "oddexplorer-benchdata-" + Guid.NewGuid().ToString("N"));
+                try
                 {
                     double seconds = Quiet(() =>
                     {
+                        using SearchEngine engine = SearchEngine.Open(data, new EngineOptions { BackgroundRefresh = false, Watch = false, ScanThreads = threads });
+                        engine.AddRoot(folder);
                         long start = Stopwatch.GetTimestamp();
-                        long found = 0;
-                        Core.Walk([folder], threads, !NameIndex.DefaultCaseSensitive, [], [], [], (_, _, _, listing) => found += listing.Entries.Count, default);
-                        GC.KeepAlive(found);
+                        engine.Start();
+                        engine.WhenIdleAsync().GetAwaiter().GetResult();
+                        double took = Stopwatch.GetElapsedTime(start).TotalSeconds;
+                        EngineStatus status = engine.Status;
+                        entries = status.Files + status.Folders;
+                        return took;
+                    });
+                    if (round > 0) first.Add(seconds);
+                }
+                finally
+                {
+                    Remove(data);
+                }
+                // The whole tree in one go, and then one question for each folder, as the watcher and catching up ask.
+                foreach ((ScanMode mode, List<double> times) in new[] { (ScanMode.Full, whole), (ScanMode.Shallow, each) })
+                {
+                    double seconds = Quiet(() =>
+                    {
+                        using CoreIndex ix = CoreIndex.New(NameRules.DefaultCaseSensitive);
+                        int root = (int)ix.Do(new CoreIndex.Changes().AddRoot(folder))[0];
+                        long start = Stopwatch.GetTimestamp();
+                        ix.Scan([(root, folder, true)], mode, threads, [], mounts);
                         return Stopwatch.GetElapsedTime(start).TotalSeconds;
                     });
-                    if (round > 0) alone.Add(seconds);
-                    for (int w = 0; w < 2; w++)
-                    {
-                        Core.Allowed = w == 1;
-                        try
-                        {
-                            seconds = Quiet(() =>
-                            {
-                                var ix = new NameIndex(NameIndex.DefaultCaseSensitive);
-                                int root = ix.AddRoot(folder);
-                                long start = Stopwatch.GetTimestamp();
-                                new Scanner(ix, new ExcludeList([], ix.CaseSensitive)).ScanRoot(root, folder, ScanMode.Full, threads, ThreadPriority.Normal, default);
-                                return Stopwatch.GetElapsedTime(start).TotalSeconds;
-                            });
-                        }
-                        finally
-                        {
-                            Core.Allowed = true;
-                        }
-                        if (round > 0) both[w].Add(seconds);
-                    }
-                    // One question for each folder, as the watcher and catching up ask: the same tree, read that way.
-                    for (int w = 0; w < 2; w++)
-                    {
-                        Core.Allowed = w == 1;
-                        try
-                        {
-                            seconds = Quiet(() =>
-                            {
-                                var ix = new NameIndex(NameIndex.DefaultCaseSensitive);
-                                int root = ix.AddRoot(folder);
-                                long start = Stopwatch.GetTimestamp();
-                                new Scanner(ix, new ExcludeList([], ix.CaseSensitive)).Scan([(root, folder, true)], ScanMode.Shallow, threads, ThreadPriority.Normal, default);
-                                return Stopwatch.GetElapsedTime(start).TotalSeconds;
-                            });
-                        }
-                        finally
-                        {
-                            Core.Allowed = true;
-                        }
-                        if (round > 0) each[w].Add(seconds);
-                    }
+                    if (round > 0) times.Add(seconds);
                 }
-                string with = $"{threads} thread{(threads == 1 ? "" : "s")}";
-                Rounds($"reading alone, {with}: Rust, across the border, nothing kept", alone, "s", "0.###");
-                Rounds($"reading into the index, nothing saved, {with}: C#", both[0], "s", "0.###");
-                Rounds($"reading into the index, nothing saved, {with}: Rust", both[1], "s", "0.###");
-                Rounds($"the same, one question for each folder, {with}: C#", each[0], "s", "0.###");
-                Rounds($"the same, one question for each folder, {with}: Rust", each[1], "s", "0.###");
             }
+            string with = $"{threads} thread{(threads == 1 ? "" : "s")}";
+            Rounds($"first index, {with}", first, "s", "0.###");
+            Rounds($"reading into the index, nothing saved, {with}", whole, "s", "0.###");
+            Rounds($"the same, one question for each folder, {with}", each, "s", "0.###");
         }
         Row("files and folders", entries, "", "N0");
         OthersRow();

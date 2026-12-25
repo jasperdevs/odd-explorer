@@ -1101,6 +1101,118 @@ mod tests {
     }
 
     #[test]
+    fn how_many_mistakes_between_a_word_and_a_name() {
+        let cases = [
+            ("report", "reprot", Some(1)),
+            ("report", "rep-ort", Some(1)), // a sign too many in the name is a mistake, a digit is not
+            ("report", "rep1ort", None),
+            ("report", "rep0rt", None),
+            ("report", "eport", Some(1)),
+            ("report1", "eport1", Some(1)),
+            ("report1", "report2", None),
+            ("report1", "report", None),
+            ("report12", "report21", None),
+            ("report-a", "report_a", None), // signs of the typed word must be there as typed
+            ("1report", "report", None),
+            ("1report", "1eport", Some(1)),
+            ("documentation", "dokumentatoin", Some(2)),
+            ("documentation9", "dokumentatoin9", Some(2)),
+            ("documentation9", "dokumentatoin8", None),
+            ("documentation", "d0kumentation", None),
+        ];
+        for (word, name, expected) in cases {
+            assert_eq!(errors(word, name), expected, "{word} in {name}");
+        }
+        // Words that get no mistakes at all: too few letters, whatever else is in them. And very long ones.
+        for word in ["2026-03", "IMG_2041", "12345678", "a1b2c3", "cat", "v2024", "がっこう"] {
+            assert!(Fuzzy::of(&folded(word)).is_none(), "{word}");
+        }
+        assert!(Fuzzy::of(&[b'a'; 64]).is_some() && Fuzzy::of(&[b'a'; 65]).is_none());
+        assert!(Fuzzy::of(b"cats").is_some_and(|pattern| !pattern.two));
+        assert!(Fuzzy::of(b"reports").is_some_and(|pattern| !pattern.two));
+        assert!(Fuzzy::of(b"reported").is_some_and(|pattern| pattern.two));
+        assert!(Fuzzy::of(&folded("plan2024")).is_some());
+    }
+
+    /// The plain textbook way: the fewest changes (a letter wrong, missing, too many, two neighbours swapped) that
+    /// make the word one piece of the text.
+    #[allow(clippy::needless_range_loop)] // written as the textbook has it
+    fn slow(word: &[u8], text: &[u8]) -> usize {
+        let distance = |a: &[u8], b: &[u8]| {
+            let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+            for i in 0..=a.len() {
+                d[i][0] = i;
+            }
+            for j in 0..=b.len() {
+                d[0][j] = j;
+            }
+            for i in 1..=a.len() {
+                for j in 1..=b.len() {
+                    let cost = usize::from(a[i - 1] != b[j - 1]);
+                    d[i][j] = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
+                    if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                        d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+                    }
+                }
+            }
+            d[a.len()][b.len()]
+        };
+        let mut best = usize::MAX;
+        for start in 0..=text.len() {
+            for end in start..=text.len() {
+                best = best.min(distance(word, &text[start..end]));
+            }
+        }
+        best
+    }
+
+    #[test]
+    fn mistakes_are_counted_as_the_textbook_counts_them() {
+        // Made-up words of few letters, so that they are often nearly in the text. The same every time.
+        let mut seed = 12345u64;
+        let mut next = |below: usize| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as usize % below
+        };
+        let mut found = [0, 0, 0, 0];
+        for round in 0..4000 {
+            let word: Vec<u8> = (0..4 + next(7)).map(|_| b"abcde"[next(5)]).collect();
+            let mut text: Vec<u8> = (0..next(16)).map(|_| b"abcde"[next(5)]).collect();
+            if round % 2 == 1 {
+                // Every second time the word is in the text, with up to three changes made to it.
+                let mut inside = word.clone();
+                for _ in 0..next(4) {
+                    let (at, last) = (next(inside.len()), inside.len() - 1);
+                    match next(4) {
+                        0 => inside[at] = b"abcde"[next(5)],
+                        1 => inside.insert(at, b"abcde"[next(5)]),
+                        2 if last > 0 => {
+                            inside.remove(at);
+                        }
+                        _ => inside.swap(at, (at + 1).min(last)),
+                    }
+                }
+                let at = next(text.len() + 1);
+                text.splice(at..at, inside);
+            }
+            let pattern = Fuzzy::of(&word).expect("it has four letters or more");
+            let slow = slow(&word, &text);
+            let expected = (slow <= if word.len() >= 8 { 2 } else { 1 }).then_some(slow as i32);
+            let fast = pattern.errors(&text);
+            // It stops at the first place that needs one mistake, even if the word is there exactly further on.
+            assert!(
+                expected == fast || (expected == Some(0) && fast == Some(1)),
+                "{} in {}: the textbook says {expected:?}, the pattern {fast:?}",
+                String::from_utf8_lossy(&word),
+                String::from_utf8_lossy(&text)
+            );
+            found[fast.map_or(3, |errors| errors as usize)] += 1;
+        }
+        // And all of it happened: with one mistake (or none, which often counts as one), with two, and not found.
+        assert!(found[1] > 500 && found[2] > 100 && found[3] > 500, "{found:?}");
+    }
+
+    #[test]
     fn stars_and_question_marks() {
         let fits = |glob: &str, name: &str| glob_fits(&folded(glob), &folded(name));
         assert!(fits("*.txt", "readme.txt") && fits("re*me.t?t", "readme.txt") && fits("*", "") && fits("**", "a"));

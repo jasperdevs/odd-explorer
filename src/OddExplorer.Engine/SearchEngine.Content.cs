@@ -65,18 +65,18 @@ public sealed partial class SearchEngine
         }
         // Still covered by another chosen folder above it: the text stays.
         string prefix = path.EndsWith(Path.DirectorySeparatorChar) ? path : path + Path.DirectorySeparatorChar;
-        StringComparison comparison = _ix.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        StringComparison comparison = _caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         if (left.Exists(f => prefix.StartsWith(f.EndsWith(Path.DirectorySeparatorChar) ? f : f + Path.DirectorySeparatorChar, comparison))) return true;
         try
         {
             lock (_contentGate)
             {
-                if (_content is not null) _content.RemoveBelow(path, _ix.CaseSensitive);
+                if (_content is not null) _content.RemoveBelow(path, _caseSensitive);
                 else if (File.Exists(ContentPath))
                 {
                     // Switched off, but the text of this folder is still in the file: take it out now.
                     using ContentIndex? closed = ContentIndex.Open(ContentPath);
-                    closed?.RemoveBelow(path, _ix.CaseSensitive);
+                    closed?.RemoveBelow(path, _caseSensitive);
                 }
             }
         }
@@ -343,64 +343,13 @@ public sealed partial class SearchEngine
         content.Checkpoint();
     }
 
-    // The files in the chosen folders whose kind can be read. Taken in slices so a search or a scan never waits
-    // long for the lock. Null when the ids changed meanwhile (the index was compacted).
+    // The files in the chosen folders whose kind can be read. Null when the entries got new numbers meanwhile
+    // (the index was pressed together): the one who asks tries again.
     private List<(string Path, long Size, long Mtime)>? ContentCandidates(List<string> folders, CancellationToken ct)
     {
-        var list = new List<(string, long, long)>();
-        if (folders.Count == 0) return list;
-        NameIndex ix = _ix;
-        ulong[] scope;
-        bool[] readable;
-        int epoch, count;
-        ix.Lock.EnterReadLock();
-        try
-        {
-            epoch = ix.Epoch;
-            count = ix.Count;
-            scope = ix.NewBits();
-            bool any = false;
-            foreach (string folder in folders)
-            {
-                int id = ix.FindPath(folder);
-                if (id < 0 || !ix.IsFolder(id)) continue;
-                scope[id >> 6] |= 1UL << id;
-                any = true;
-            }
-            if (!any) return list;
-            ix.MarkDescendants(scope);
-            readable = new bool[ix.Ext.Count];
-            for (int e = 0; e < readable.Length; e++) readable[e] = FileText.Handles(ix.Ext.Name(e), _options.TextInPictures);
-        }
-        finally
-        {
-            ix.Lock.ExitReadLock();
-        }
-        const int Slice = 16384;
-        for (int from = 0; from < count; from += Slice)
-        {
-            ct.ThrowIfCancellationRequested();
-            ix.Lock.EnterReadLock();
-            try
-            {
-                if (ix.Epoch != epoch) return null;
-                int to = Math.Min(Math.Min(count, ix.Count), from + Slice);
-                for (int i = from; i < to; i++)
-                {
-                    if ((scope[i >> 6] & (1UL << i)) == 0) continue;
-                    ushort flags = ix.Flags[i];
-                    // Online-only files are left alone: reading one would download it.
-                    if ((flags & (F.Deleted | F.Folder | F.Link | F.Cloud)) != 0) continue;
-                    int ext = ix.ExtId[i];
-                    if (ext >= readable.Length || !readable[ext] || ix.Size[i] == 0) continue;
-                    list.Add((ix.GetPath(i), ix.Size[i], ix.Mtime[i]));
-                }
-            }
-            finally
-            {
-                ix.Lock.ExitReadLock();
-            }
-        }
-        return list;
+        if (folders.Count == 0) return [];
+        // The app says which kinds it can read, also for pictures, which only it knows.
+        string[] readable = [.. _ix.Extensions().Where(extension => FileText.Handles(extension, _options.TextInPictures))];
+        return readable.Length == 0 ? [] : _ix.Readable(folders, readable, ct);
     }
 }

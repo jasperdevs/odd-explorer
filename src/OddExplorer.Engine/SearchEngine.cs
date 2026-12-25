@@ -1,15 +1,19 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Odd.Core;
 
 namespace OddExplorer.Engine;
 
 /// <summary>
 /// The engine the app hosts: one long-lived object per data folder. It owns the index of names, keeps it current,
 /// answers searches and saves itself. See docs-internal/ENGINE-API.md.
+/// The index itself, reading folders into it and searching it are Rust's (core/engine, called through CoreIndex).
+/// Here is what goes on around it: what is scanned when, watching for changes, saving, what was opened before.
 /// </summary>
 public sealed partial class SearchEngine : IDisposable
 {
-    private readonly NameIndex _ix;
+    private readonly CoreIndex _ix;
+    private readonly bool _caseSensitive;
     private readonly EngineOptions _options;
     private readonly Settings _settings;
     private readonly UsageStore _usage;
@@ -21,14 +25,13 @@ public sealed partial class SearchEngine : IDisposable
     private WorkQueue? _jobs;
     private ChangeFeed? _feed;
     private volatile EngineState _state = EngineState.Stopped;
-    private volatile Scanner? _activeScanner;
+    private volatile ScanCount? _activeScan;
     private volatile bool _loadedFromDisk;
     private long _savedVersion = -1, _notifiedVersion = -1;
     private DateTime? _lastSaved;
     private int _watchLimit;
     private readonly ConcurrentDictionary<string, RootInfo> _rootInfo;
     private readonly HashSet<string> _queuedScans;
-    private readonly Dictionary<string, string> _meta = new(StringComparer.Ordinal);
 
     private Timer? _progressTimer, _changedTimer, _saveTimer, _fallbackTimer, _usageTimer;
     private int _changedScheduled, _saveScheduled;
@@ -38,8 +41,20 @@ public sealed partial class SearchEngine : IDisposable
 
     private sealed class RootInfo
     {
-        public int Unreadable, CloudFolders;
+        public long Unreadable, CloudFolders;
         public DateTime? LastScanUtc;
+    }
+
+    /// <summary>
+    /// How many entries the scan that runs has read so far, which Rust says ten times a second, and the root it
+    /// reads. Which folder inside it is not told: the scan is one call.
+    /// </summary>
+    private sealed class ScanCount(string root) : IProgress<Progress>
+    {
+        public readonly string Root = root;
+        public long Entries;
+
+        public void Report(Progress value) => Volatile.Write(ref Entries, value.Done);
     }
 
     public event Action<EngineStatus>? StatusChanged;
@@ -49,8 +64,8 @@ public sealed partial class SearchEngine : IDisposable
     {
         DataFolder = dataFolder;
         _options = options;
-        bool caseSensitive = options.CaseSensitiveNames ?? NameIndex.DefaultCaseSensitive;
-        _ix = new NameIndex(caseSensitive);
+        bool caseSensitive = _caseSensitive = options.CaseSensitiveNames ?? NameRules.DefaultCaseSensitive;
+        _ix = CoreIndex.New(caseSensitive);
         _indexPath = Path.Combine(dataFolder, "index.odx");
         _settings = Settings.Load(Path.Combine(dataFolder, "engine.json"));
         _usage = new UsageStore(Path.Combine(dataFolder, "usage.json"), caseSensitive);
@@ -70,7 +85,7 @@ public sealed partial class SearchEngine : IDisposable
 
     public string DataFolder { get; }
 
-    internal NameIndex Index => _ix;
+    internal CoreIndex Index => _ix;
     internal ChangeFeed? Feed => _feed;
 
     // ---- life ----
@@ -140,37 +155,28 @@ public sealed partial class SearchEngine : IDisposable
         Stop();
         lock (_gate) _disposed = true;
         ContentDispose();
+        // A call that still runs keeps the index open until it is back. Whoever asks after this hears that it is closed.
+        _ix.Dispose();
     }
 
     private static void DisposeTimer(ref Timer? timer) => Interlocked.Exchange(ref timer, null)?.Dispose();
 
     private void LoadJob(CancellationToken ct)
     {
-        _loadedFromDisk = IndexFile.TryLoad(_ix, _indexPath, out Dictionary<string, string> meta);
-        lock (_meta)
-        {
-            _meta.Clear();
-            foreach ((string key, string value) in meta) _meta[key] = value;
-        }
+        _loadedFromDisk = _ix.Read(_indexPath, out _);
         List<string> roots;
         lock (_gate) roots = [.. _settings.Roots];
-        _ix.Lock.EnterWriteLock();
-        try
-        {
-            // The settings say which roots there are; the saved index may be from before a change.
-            foreach (string path in _ix.RootPaths.ToList())
-                if (!roots.Contains(path, PathComparer)) _ix.Remove(_ix.RootIdOf(path));
-            foreach (string path in roots) _ix.AddRoot(path);
-            _savedVersion = _loadedFromDisk ? _ix.Version : -1;
-        }
-        finally
-        {
-            _ix.Lock.ExitWriteLock();
-        }
+        // The settings say which roots there are; the saved index may be from before a change.
+        var changes = new CoreIndex.Changes();
+        foreach (CoreIndex.Root root in _ix.Roots().Roots)
+            if (!roots.Contains(root.Path, PathComparer)) changes.Remove(root.Id);
+        foreach (string path in roots) changes.AddRoot(path);
+        _ix.Do(changes);
+        _savedVersion = _loadedFromDisk ? _ix.Now().Version : -1;
         _usage.Load();
         if (_options.Watch)
         {
-            var feed = new ChangeFeed(_ix, new Scanner(_ix, CurrentExcludes()), _options.WatcherBufferBytes, _options.BatchMilliseconds)
+            var feed = new ChangeFeed(_ix, _caseSensitive, CurrentExcludes, _options.WatcherBufferBytes, _options.BatchMilliseconds)
             {
                 Missed = root => QueueScan(root, false, false),
                 NewFolder = QueueSubtree,
@@ -192,11 +198,12 @@ public sealed partial class SearchEngine : IDisposable
         NotifyIndexChanged();
     }
 
-    private StringComparer PathComparer => _ix.CaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+    private StringComparer PathComparer => _caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
 
-    private ExcludeList CurrentExcludes()
+    /// <summary>The folders the user leaves out, as written. Rust reads the list (core/engine/src/rules.rs).</summary>
+    private string[] CurrentExcludes()
     {
-        lock (_gate) return new ExcludeList(_settings.Excludes, _ix.CaseSensitive);
+        lock (_gate) return [.. _settings.Excludes];
     }
 
     private void StartWatching(string root)
@@ -251,47 +258,44 @@ public sealed partial class SearchEngine : IDisposable
 
     private void ScanRootJob(string root, bool full, bool background, CancellationToken ct)
     {
-        int id;
-        bool listed;
-        _ix.Lock.EnterReadLock();
-        try
-        {
-            id = _ix.RootIdOf(root);
-            if (id < 0) return;
-            listed = (_ix.Flags[id] & F.Listed) != 0;
-        }
-        finally
-        {
-            _ix.Lock.ExitReadLock();
-        }
+        if (_ix.Find(root) is not { } found || (found.Flags & F.Root) == 0) return;
+        bool listed = (found.Flags & F.Listed) != 0;
         // Watch first, then scan: what changes during the scan is then not missed.
         StartWatching(root);
         bool first = !listed;
+        var count = new ScanCount(root);
         if (!background)
         {
             SetState(first ? EngineState.Scanning : EngineState.CatchingUp);
+            _activeScan = count;
             StartProgress();
         }
-        var scanner = new Scanner(_ix, CurrentExcludes());
+        CoreIndex.Scanned scanned = default;
         try
         {
-            if (!background) _activeScanner = scanner;
-            int threads = _options.ScanThreads > 0 ? _options.ScanThreads : Math.Clamp(Environment.ProcessorCount, 1, 8);
-            ScanMode mode = full ? ScanMode.Full : ScanMode.CatchUp;
-            scanner.ScanRoot(id, root, mode, background ? 1 : threads, background ? ThreadPriority.BelowNormal : ThreadPriority.Normal, ct);
+            // A root that is not there (a drive that was pulled out) keeps its entries and is marked as away.
+            bool there = DiskNow.Answers(root);
+            _ix.Do(new CoreIndex.Changes().SetFlag(found.Id, F.Offline, !there));
+            if (there)
+            {
+                // A root that was never listed has nothing to catch up with: all of it is read, in one go.
+                ScanMode mode = full || !listed || !Volumes.FolderTimesTrusted(root) ? ScanMode.Full : ScanMode.CatchUp;
+                int threads = _options.ScanThreads > 0 ? _options.ScanThreads : Math.Clamp(Environment.ProcessorCount, 1, 8);
+                scanned = Scan([(found.Id, root, mode != ScanMode.CatchUp)], mode, background ? 1 : threads, background, count, ct);
+            }
         }
         finally
         {
             if (!background)
             {
-                _activeScanner = null;
+                _activeScan = null;
                 StopProgress();
             }
         }
         if (ct.IsCancellationRequested) return;
         RootInfo info = _rootInfo.GetOrAdd(root, _ => new RootInfo());
-        info.Unreadable = scanner.Unreadable;
-        info.CloudFolders = scanner.CloudFoldersNotEntered;
+        info.Unreadable = scanned.Unreadable;
+        info.CloudFolders = scanned.CloudFolders;
         info.LastScanUtc = DateTime.UtcNow;
         // After a catch-up the names are right but sizes of files in unchanged folders may be old: reread
         // everything once, slowly, without getting in the way.
@@ -299,22 +303,32 @@ public sealed partial class SearchEngine : IDisposable
         NotifyIndexChanged();
     }
 
+    /// <summary>
+    /// Lets Rust read the folders below the seeds into the index. `slowly`: with one thread the scan runs on the
+    /// thread that asks, so for a reread that must not get in the way this thread steps back meanwhile.
+    /// </summary>
+    private CoreIndex.Scanned Scan(IReadOnlyCollection<(int Id, string Path, bool List)> seeds, ScanMode mode, int threads, bool slowly,
+        IProgress<Progress>? progress, CancellationToken ct)
+    {
+        Thread me = Thread.CurrentThread;
+        ThreadPriority before = me.Priority;
+        if (slowly) me.Priority = ThreadPriority.BelowNormal;
+        try
+        {
+            return _ix.Scan(seeds, mode, threads, CurrentExcludes(), Volumes.MountPoints(), progress, ct);
+        }
+        finally
+        {
+            if (slowly) me.Priority = before;
+        }
+    }
+
     private void QueueSubtree(string folder)
     {
         _jobs?.Add(ct =>
         {
-            int id;
-            _ix.Lock.EnterReadLock();
-            try
-            {
-                id = _ix.FindPath(folder);
-                if (id < 0 || (_ix.Flags[id] & (F.Folder | F.NoEnter | F.Listed)) != F.Folder) return;
-            }
-            finally
-            {
-                _ix.Lock.ExitReadLock();
-            }
-            new Scanner(_ix, CurrentExcludes()).Scan([(id, folder, true)], ScanMode.Full, 1, ThreadPriority.Normal, ct);
+            if (_ix.Find(folder) is not { } found || (found.Flags & (F.Folder | F.NoEnter | F.Listed)) != F.Folder) return;
+            Scan([(found.Id, folder, true)], ScanMode.Full, 1, false, null, ct);
             NotifyIndexChanged();
         }, false);
     }
@@ -325,9 +339,7 @@ public sealed partial class SearchEngine : IDisposable
         if (_cts.IsCancellationRequested) return;
         if (_state != EngineState.Ready)
         {
-            _ix.Lock.EnterWriteLock();
-            try { _ix.TrimExcess(); }
-            finally { _ix.Lock.ExitWriteLock(); }
+            _ix.Do(new CoreIndex.Changes().TrimExcess());
             SaveIndex(true);
             SetState(EngineState.Ready);
             ContentNotifyChanged();
@@ -352,29 +364,19 @@ public sealed partial class SearchEngine : IDisposable
             {
                 if (mayCompact)
                 {
-                    bool compacted = false;
-                    _ix.Lock.EnterWriteLock();
-                    try
-                    {
-                        // Holes from removed entries are squeezed out when they are worth it. Only here, on the
-                        // work thread with no scan running, because every id changes.
-                        if (_ix.Dead > Math.Max(1000, _ix.Live / 10)) compacted = _ix.Compact();
-                    }
-                    finally
-                    {
-                        _ix.Lock.ExitWriteLock();
-                    }
-                    if (compacted) NotifyIndexChanged();
+                    // Holes from removed entries are pressed out when they are worth it. Only here, on the work
+                    // thread with no scan running, because every entry gets a new number.
+                    CoreIndex.Facts facts = _ix.Now();
+                    if (facts.Count - facts.Live > Math.Max(1000, facts.Live / 10) && _ix.Do(new CoreIndex.Changes().Compact())[0] != 0)
+                        NotifyIndexChanged();
                 }
-                long version = Volatile.Read(ref _ix.Version);
+                long version = _ix.Now().Version;
                 if (version == _savedVersion) return;
-                Dictionary<string, string> meta;
-                lock (_meta) meta = new Dictionary<string, string>(_meta);
-                IndexFile.Save(_ix, _indexPath, meta);
+                _ix.Save(_indexPath, []);
                 _savedVersion = version;
                 _lastSaved = DateTime.UtcNow;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or EngineException)
             {
                 // Disk full or folder gone: the index stays in memory and the next save tries again.
             }
@@ -415,12 +417,19 @@ public sealed partial class SearchEngine : IDisposable
         var timer = new Timer(_ =>
         {
             RaiseStatus();
-            if (Volatile.Read(ref _ix.Version) != Volatile.Read(ref _notifiedVersion)) NotifyIndexChanged();
+            if (VersionNow() is long version && version != Volatile.Read(ref _notifiedVersion)) NotifyIndexChanged();
         }, null, 100, 100);
         Interlocked.Exchange(ref _progressTimer, timer)?.Dispose();
     }
 
     private void StopProgress() => DisposeTimer(ref _progressTimer);
+
+    /// <summary>The number that goes up with every change to the index. Null when the engine was just closed: a timer may still come by.</summary>
+    private long? VersionNow()
+    {
+        try { return _ix.Now().Version; }
+        catch (ObjectDisposedException) { return null; }
+    }
 
     // Many small changes become one event, a quarter of a second later.
     private void NotifyIndexChanged()
@@ -430,8 +439,7 @@ public sealed partial class SearchEngine : IDisposable
         {
             Volatile.Write(ref _changedScheduled, 0);
             DisposeTimer(ref _changedTimer);
-            long version = Volatile.Read(ref _ix.Version);
-            if (Interlocked.Exchange(ref _notifiedVersion, version) == version) return;
+            if (VersionNow() is not long version || Interlocked.Exchange(ref _notifiedVersion, version) == version) return;
             if (version != _savedVersion) ScheduleSave();
             ContentNotifyChanged();
             try { IndexChanged?.Invoke(); }
@@ -444,33 +452,33 @@ public sealed partial class SearchEngine : IDisposable
     {
         get
         {
-            Scanner? scanner = _activeScanner;
+            ScanCount? scan = _activeScan;
             ChangeFeed? feed = _feed;
             var roots = new List<RootStatus>();
             var warnings = new List<string>();
-            int files, folders;
-            int unreadable = scanner?.Unreadable ?? 0, cloud = scanner?.CloudFoldersNotEntered ?? 0;
-            _ix.Lock.EnterReadLock();
+            int files = 0, folders = 0;
+            long unreadable = 0, cloud = 0;
             try
             {
-                folders = _ix.FolderCount;
-                files = _ix.Live - folders;
-                for (int r = 0; r < _ix.Roots.Count; r++)
+                (int live, folders, CoreIndex.Root[] all) = _ix.Roots();
+                files = live - folders;
+                foreach (CoreIndex.Root root in all)
                 {
-                    string path = _ix.RootPaths[r];
-                    _rootInfo.TryGetValue(path, out RootInfo? info);
-                    bool offline = (_ix.Flags[_ix.Roots[r]] & F.Offline) != 0;
-                    roots.Add(new RootStatus(path, offline, feed?.IsWatching(path) == true, feed?.IsPeriodic(path) == true, info?.LastScanUtc));
-                    if (offline) warnings.Add($"{path} is not connected. Its files stay in the list.");
+                    _rootInfo.TryGetValue(root.Path, out RootInfo? info);
+                    bool offline = (root.Flags & F.Offline) != 0;
+                    roots.Add(new RootStatus(root.Path, offline, feed?.IsWatching(root.Path) == true, feed?.IsPeriodic(root.Path) == true, info?.LastScanUtc));
+                    if (offline) warnings.Add($"{root.Path} is not connected. Its files stay in the list.");
                 }
             }
-            finally
+            catch (ObjectDisposedException)
             {
-                _ix.Lock.ExitReadLock();
+                // Closed: nothing is in it any more.
             }
+            // What the last scan of each root met. A scan that runs says it when it is through.
             foreach (RootInfo info in _rootInfo.Values)
             {
-                if (scanner is null) { unreadable += info.Unreadable; cloud += info.CloudFolders; }
+                unreadable += info.Unreadable;
+                cloud += info.CloudFolders;
             }
             int limit = _watchLimit;
             string? fix = null;
@@ -486,10 +494,10 @@ public sealed partial class SearchEngine : IDisposable
                 State = _state,
                 Files = files,
                 Folders = folders,
-                ScannedEntries = scanner is null ? 0 : Interlocked.Read(ref scanner.Entries),
-                CurrentFolder = scanner?.CurrentFolder,
-                UnreadableFolders = unreadable,
-                CloudFoldersNotEntered = cloud,
+                ScannedEntries = scan is null ? 0 : Volatile.Read(ref scan.Entries),
+                CurrentFolder = scan?.Root,
+                UnreadableFolders = (int)Math.Min(unreadable, int.MaxValue),
+                CloudFoldersNotEntered = (int)Math.Min(cloud, int.MaxValue),
                 LoadedFromDisk = _loadedFromDisk,
                 LastSavedUtc = _lastSaved,
                 Roots = roots,
@@ -515,7 +523,7 @@ public sealed partial class SearchEngine : IDisposable
         var env = new SearchEnvironment
         {
             Threads = _options.SearchThreads > 0 ? _options.SearchThreads : Math.Clamp(Environment.ProcessorCount, 1, 8),
-            Usage = _learn ? text => _usage.Boosts(_ix, text, DateTime.UtcNow) : null,
+            Usage = _learn ? _usage : null,
             Content = ContentSearchHook(),
             Refresh = RefreshEntry,
         };
@@ -555,63 +563,17 @@ public sealed partial class SearchEngine : IDisposable
     public SearchRow? RefreshEntry(string path)
     {
         if (string.IsNullOrEmpty(path) || _disposed) return null;
-        var now = Scanner.Probe(path);
+        CoreIndex.Seen? now = DiskNow.Probe(path);
         // Nothing came back. Gone, or only out of reach? Asked here, before the index is held.
         bool gone = false, rootAway = false;
         if (now is null)
         {
-            string? rootPath;
-            bool wasFolder;
-            _ix.Lock.EnterReadLock();
-            try
-            {
-                int id = _ix.FindPath(path);
-                if (id < 0) return null;
-                rootPath = _ix.RootPathOf(_ix.RootOfEntry(id));
-                wasFolder = _ix.IsFolder(id);
-            }
-            finally
-            {
-                _ix.Lock.ExitReadLock();
-            }
-            gone = Scanner.ReallyGone(path, rootPath, wasFolder);
-            rootAway = !gone && rootPath is not null && !Scanner.Answers(rootPath);
+            if (_ix.Find(path) is not { } found) return null;
+            string? rootPath = found.RootPath.Length == 0 ? null : found.RootPath;
+            gone = DiskNow.ReallyGone(path, rootPath, found.IsFolder);
+            rootAway = !gone && rootPath is not null && !DiskNow.Answers(rootPath);
         }
-        bool changed = false;
-        SearchRow? row = null;
-        _ix.Lock.EnterWriteLock();
-        try
-        {
-            int id = _ix.FindPath(path);
-            if (id < 0) return null;
-            long before = _ix.Version;
-            bool root = (_ix.Flags[id] & F.Root) != 0;
-            int rootId = _ix.RootOfEntry(id);
-            if (now is null)
-            {
-                if (gone && !root) _ix.Remove(id);
-                else
-                {
-                    // Kept as it is, and everything below it too. The next scan of the root says more.
-                    if (rootAway) _ix.SetFlag(rootId, F.Offline, true);
-                    row = RowBuilder.Make(_ix, id);
-                }
-            }
-            else
-            {
-                var info = now.Value;
-                if (_ix.IsFolder(id) == ((info.Flags & F.Folder) != 0))
-                    _ix.SetInfo(id, info.Size, _ix.IsFolder(id) ? _ix.Mtime[id] : info.Mtime, info.Flags);
-                // It answered, so its root is there again.
-                _ix.SetFlag(rootId, F.Offline, false);
-                row = RowBuilder.Make(_ix, id);
-            }
-            changed = _ix.Version != before;
-        }
-        finally
-        {
-            _ix.Lock.ExitWriteLock();
-        }
+        (SearchRow? row, bool changed) = _ix.Refresh(path, now, gone, rootAway);
         if (changed) NotifyIndexChanged();
         return row;
     }
@@ -628,16 +590,7 @@ public sealed partial class SearchEngine : IDisposable
         string full;
         try { full = NormalizeFolder(path); }
         catch (Exception e) when (e is ArgumentException or IOException or NotSupportedException or System.Security.SecurityException) { return false; }
-        _ix.Lock.EnterReadLock();
-        try
-        {
-            int id = _ix.FindPath(full);
-            return id >= 0 && (_ix.Flags[id] & (F.Folder | F.Listed | F.NoEnter | F.Deleted)) == (F.Folder | F.Listed);
-        }
-        finally
-        {
-            _ix.Lock.ExitReadLock();
-        }
+        return _ix.Find(full) is { } found && (found.Flags & (F.Folder | F.Listed | F.NoEnter | F.Deleted)) == (F.Folder | F.Listed);
     }
 
     // ---- learning from what is opened ----
@@ -658,23 +611,11 @@ public sealed partial class SearchEngine : IDisposable
     public IReadOnlyList<SearchRow> RecentlyOpened(int count)
     {
         var rows = new List<SearchRow>();
-        if (count <= 0) return rows;
+        if (count <= 0 || _disposed) return rows;
         List<string> paths = _usage.Recent(count * 2 + 8);
-        _ix.Lock.EnterReadLock();
-        try
-        {
-            foreach (string path in paths)
-            {
-                int id = _ix.FindPath(path);
-                if (id < 0) continue;
-                rows.Add(RowBuilder.Make(_ix, id));
-                if (rows.Count == count) break;
-            }
-        }
-        finally
-        {
-            _ix.Lock.ExitReadLock();
-        }
+        if (paths.Count == 0) return rows;
+        // Only what is still in the index.
+        rows.AddRange(_ix.Paths(paths).Where(row => !row.IsGone).Take(count));
         return rows;
     }
 
@@ -724,17 +665,8 @@ public sealed partial class SearchEngine : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_settings.Roots.Contains(path, PathComparer)) return false;
         }
-        _ix.Lock.EnterReadLock();
-        try
-        {
-            // Already below another root and being indexed there: nothing to add.
-            int inside = _ix.FindPath(path);
-            if (inside >= 0 && (_ix.Flags[inside] & (F.Folder | F.NoEnter | F.Root)) == F.Folder) return false;
-        }
-        finally
-        {
-            _ix.Lock.ExitReadLock();
-        }
+        // Already below another root and being indexed there: nothing to add.
+        if (_ix.Find(path) is { } inside && (inside.Flags & (F.Folder | F.NoEnter | F.Root)) == F.Folder) return false;
         lock (_gate)
         {
             if (_settings.Roots.Contains(path, PathComparer)) return false;
@@ -743,18 +675,10 @@ public sealed partial class SearchEngine : IDisposable
         }
         _jobs?.Add(_ =>
         {
-            _ix.Lock.EnterWriteLock();
-            try
-            {
-                // It may be there as an unopened folder of another root (excluded, another disk): the root replaces it.
-                int inside = _ix.FindPath(path);
-                if (inside >= 0 && (_ix.Flags[inside] & F.Root) == 0) _ix.Remove(inside);
-                _ix.AddRoot(path);
-            }
-            finally
-            {
-                _ix.Lock.ExitWriteLock();
-            }
+            // It may be there as an unopened folder of another root (excluded, another disk): the root replaces it.
+            var changes = new CoreIndex.Changes();
+            if (_ix.Find(path) is { } there && (there.Flags & F.Root) == 0) changes.Remove(there.Id);
+            _ix.Do(changes.AddRoot(path));
             QueueScan(path, false, false);
         });
         return true;
@@ -774,16 +698,7 @@ public sealed partial class SearchEngine : IDisposable
         _rootInfo.TryRemove(path, out _);
         void Remove(CancellationToken _)
         {
-            _ix.Lock.EnterWriteLock();
-            try
-            {
-                int id = _ix.RootIdOf(path);
-                if (id >= 0) _ix.Remove(id);
-            }
-            finally
-            {
-                _ix.Lock.ExitWriteLock();
-            }
+            if (_ix.Find(path) is { } found && (found.Flags & F.Root) != 0) _ix.Do(new CoreIndex.Changes().Remove(found.Id));
             NotifyIndexChanged();
         }
         WorkQueue? jobs = _jobs;
@@ -870,7 +785,7 @@ public sealed partial class SearchEngine : IDisposable
                         if (Volatile.Read(ref _foreground) == 0 && !_ct.IsCancellationRequested) _drained();
                     }
                     catch (OperationCanceledException) { }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or EngineException)
                     {
                         // A job that fails is dropped; the next scan or save makes up for it.
                     }

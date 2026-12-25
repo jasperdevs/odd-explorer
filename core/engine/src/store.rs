@@ -373,12 +373,12 @@ mod tests {
     fn a_spoiled_file_is_not_used() {
         let bytes = Image::of(&sample(), b"", 42).sums();
         assert!(read(&bytes).is_ok());
-        assert!(read(&bytes[..bytes.len() - 1]).is_err() && read(&bytes[..100]).is_err() && read(&[]).is_err());
-        // Any single byte that is different is noticed, wherever it is.
-        for at in (0..bytes.len()).step_by(7) {
+        // Any single byte that is different is noticed, wherever it is, and a file that ends anywhere before its end.
+        for at in 0..bytes.len() {
             let mut spoiled = bytes.clone();
             spoiled[at] ^= 0x10;
             assert!(read(&spoiled).is_err(), "the byte at {at} was changed and nobody noticed");
+            assert!(read(&bytes[..at]).is_err(), "cut after {at} bytes and nobody noticed");
         }
     }
 

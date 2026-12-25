@@ -263,41 +263,29 @@ internal static partial class Program
 
     private static string Pick(Random r, params string[] options) => options[r.Next(options.Length)];
 
-    /// <summary>A tree like a real disk: about one folder per twelve files, a few very full folders, depth up to twelve.</summary>
-    internal static NameIndex MakeIndex(int count, int seed = 12345)
+    /// <summary>
+    /// An index of made-up names like a real disk: about one folder per twelve files, a few very full folders,
+    /// depth up to twelve. It is Rust's, and C# hands every entry over, in pieces as a scan gives them, so that a
+    /// question never gets bigger than a few megabytes.
+    /// </summary>
+    internal static CoreIndex MakeIndex(int count, int seed = 12345)
     {
-        var r = new Random(seed);
-        var ix = new NameIndex(NameIndex.DefaultCaseSensitive, count + count / 10);
-        string rootPath = OperatingSystem.IsWindows() ? @"X:\made-up" : "/made-up";
-        int root = ix.AddRoot(rootPath);
-        var folders = new List<(int Id, int Depth)> { (root, 0) };
-        var used = new HashSet<(int, string)>();
-        long day = TimeSpan.TicksPerDay, now = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc).Ticks;
-        int made = 0, folderTarget = Math.Max(8, count / 13);
-        while (made < count)
+        (string root, List<Entry> entries) = MakeEntries(count, seed);
+        return Fill(root, entries, NameRules.DefaultCaseSensitive);
+    }
+
+    private static CoreIndex Fill(string root, List<Entry> entries, bool caseSensitive)
+    {
+        CoreIndex ix = CoreIndex.New(caseSensitive);
+        var changes = new CoreIndex.Changes().AddRoot(root);
+        foreach (Entry entry in entries)
         {
-            bool folder = folders.Count < folderTarget && r.Next(13) == 0;
-            // Mostly recent folders (deep trees), sometimes any (wide ones).
-            (int parent, int depth) = r.Next(4) == 0 ? folders[r.Next(folders.Count)] : folders[Math.Max(0, folders.Count - 1 - r.Next(Math.Min(folders.Count, 400)))];
-            long mtime = now - (long)(Math.Pow(r.NextDouble(), 3) * 3000) * day;
-            if (folder)
-            {
-                if (depth >= 12) continue;
-                string name = r.Next(3) == 0 ? s_words[r.Next(s_words.Length)] + (r.Next(4) == 0 ? "-" + r.Next(100) : "") : s_folders[r.Next(s_folders.Length)];
-                if (!used.Add((parent, name))) continue;
-                int id = ix.Add(parent, name, 0, mtime, (ushort)(F.Folder | F.Listed));
-                folders.Add((id, depth + 1));
-            }
-            else
-            {
-                string name = MakeName(r);
-                if (!used.Add((parent, name))) continue;
-                long size = (long)(Math.Pow(r.NextDouble(), 6) * 2_000_000_000) + r.Next(4096);
-                ix.Add(parent, name, size, mtime, 0);
-            }
-            made++;
+            changes.Add(entry.Parent, entry.Name, entry.Size, entry.Mtime, entry.Flags);
+            if (changes.Count < 50_000) continue;
+            ix.Do(changes);
+            changes = new CoreIndex.Changes();
         }
-        ix.TrimExcess();
+        ix.Do(changes.TrimExcess());
         return ix;
     }
 
@@ -391,18 +379,16 @@ internal static partial class Program
 
     private static void Names(int count)
     {
-        long before = GC.GetTotalMemory(true);
         long start = Stopwatch.GetTimestamp();
-        NameIndex ix = MakeIndex(count);
+        using CoreIndex ix = MakeIndex(count);
         double buildSeconds = Stopwatch.GetElapsedTime(start).TotalSeconds;
-        long after = GC.GetTotalMemory(true);
+        CoreIndex.Facts facts = ix.Now();
         int threads = Math.Clamp(Environment.ProcessorCount, 1, 8);
-        Row("entries (files and folders)", ix.Live, "", "N0");
-        Row("folders", ix.FolderCount, "", "N0");
+        Row("entries (files and folders)", facts.Live, "", "N0");
+        Row("folders", facts.Folders, "", "N0");
         Row("filling the index (made-up names, one thread)", buildSeconds, "s");
-        Row("index memory per entry (its arrays)", (double)ix.MemoryBytes / ix.Live, "bytes", "0.0");
-        Row("index memory per entry (managed heap growth)", (double)(after - before) / ix.Live, "bytes", "0.0");
-        Row("index memory", ix.MemoryBytes / 1048576.0, "MB", "0.0");
+        Row("index memory per entry (its arrays)", (double)facts.MemoryBytes / facts.Live, "bytes", "0.0");
+        Row("index memory", facts.MemoryBytes / 1048576.0, "MB", "0.0");
         Row("search threads", threads, "", "0");
 
         var env = new SearchEnvironment { Threads = threads };
@@ -438,19 +424,18 @@ internal static partial class Program
         {
             string file = Path.Combine(folder, "index.odx");
             start = Stopwatch.GetTimestamp();
-            IndexFile.Save(ix, file, new Dictionary<string, string>());
+            ix.Save(file, []);
             Row("saving", Stopwatch.GetElapsedTime(start).TotalMilliseconds, "ms", "0");
             long bytes = new FileInfo(file).Length;
             Row("saved file", bytes / 1048576.0, "MB", "0.0");
-            Row("saved file per entry", (double)bytes / ix.Live, "bytes", "0.0");
+            Row("saved file per entry", (double)bytes / facts.Live, "bytes", "0.0");
             var loads = new List<double>();
             for (int i = 0; i < 7; i++)
             {
-                var fresh = new NameIndex(ix.CaseSensitive);
                 start = Stopwatch.GetTimestamp();
-                bool ok = IndexFile.TryLoad(fresh, file, out _);
+                using CoreIndex? fresh = CoreIndex.Load(file, out _, out string why);
                 loads.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-                if (!ok || fresh.Live != ix.Live) throw new InvalidOperationException("The saved index did not load.");
+                if (fresh?.Now().Live != facts.Live) throw new InvalidOperationException("The saved index did not load: " + why);
             }
             Row("loading (first time, file just written so in the system's cache)", loads[0], "ms", "0");
             loads.Sort();
@@ -494,7 +479,8 @@ internal static partial class Program
                 Row("folders", status.Folders, "", "N0");
                 Row("first index (no saved index, includes saving)", seconds, "s");
                 Row("first index speed", (status.Files + status.Folders) / seconds, "entries/s", "N0");
-                Row("index memory per entry", (double)engine.Index.MemoryBytes / Math.Max(1, engine.Index.Live), "bytes", "0.0");
+                CoreIndex.Facts facts = engine.Index.Now();
+                Row("index memory per entry", (double)facts.MemoryBytes / Math.Max(1, facts.Live), "bytes", "0.0");
                 me.Refresh();
                 Row("process memory (working set, whole benchmark process)", me.WorkingSet64 / 1048576.0, "MB", "0");
                 Row("saved file", new FileInfo(Path.Combine(data, "index.odx")).Length / 1048576.0, "MB", "0.0");
@@ -594,10 +580,9 @@ internal static partial class Program
             GC.KeepAlive(bytes);
         }
         // Twice, in turns, so that a machine that gets busier or quieter in between does not decide the comparison.
-        foreach ((int threads, bool oneHandle) in new[] { (1, false), (1, true), (8, false), (8, true), (4, true), (1, false), (1, true), (8, false), (8, true) })
+        foreach (int threads in new[] { 1, 8, 4, 1, 8 })
         {
             string data = Path.Combine(Path.GetTempPath(), "oddexplorer-benchdata-" + Guid.NewGuid().ToString("N"));
-            Scanner.OneHandleListing = oneHandle;
             try
             {
                 using SearchEngine engine = SearchEngine.Open(data, new EngineOptions { BackgroundRefresh = false, Watch = false, ScanThreads = threads });
@@ -607,12 +592,10 @@ internal static partial class Program
                 engine.WhenIdleAsync().GetAwaiter().GetResult();
                 double seconds = Stopwatch.GetElapsedTime(start).TotalSeconds;
                 EngineStatus status = engine.Status;
-                string way = !OperatingSystem.IsWindows() ? "" : oneHandle ? ", each folder opened once" : ", each folder opened twice (.NET listing)";
-                Row($"first index, {threads} thread{(threads == 1 ? "" : "s")}, not watching{way}", (status.Files + status.Folders) / seconds, "entries/s", "N0");
+                Row($"first index, {threads} thread{(threads == 1 ? "" : "s")}, not watching", (status.Files + status.Folders) / seconds, "entries/s", "N0");
             }
             finally
             {
-                Scanner.OneHandleListing = true;
                 Remove(data);
             }
         }

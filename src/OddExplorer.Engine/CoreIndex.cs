@@ -7,7 +7,7 @@ namespace OddExplorer.Engine;
 
 /// <summary>
 /// An index that lives in Rust (core/engine/src/index.rs). Here is only its number, and every function of
-/// core/engine/src/kept.rs has its caller here. Nothing in C# points into Rust's memory: what C# wants to see comes
+/// core/engine/src/kept.rs and asked.rs has its caller here, and nowhere else. Nothing in C# points into Rust's memory: what C# wants to see comes
 /// back as a copy.
 /// </summary>
 internal sealed class CoreIndex : IDisposable
@@ -22,6 +22,11 @@ internal sealed class CoreIndex : IDisposable
     public void Dispose() => _kept.Dispose();
 
     private static ReadOnlySpan<byte> Units(string text) => MemoryMarshal.AsBytes(text.AsSpan());
+
+    /// <summary>Names as they are searched (core/engine/src/fold.rs): the same bytes as Folding.FoldToBytes gives.</summary>
+    public static byte[][] Fold(IReadOnlyCollection<string> names) =>
+        Border.Run("fold", new Question().List(names, static (ask, name) => ask.Bytes(Units(name))),
+            static (ref Answer answer) => answer.List(static (ref Answer one) => one.Bytes().ToArray()));
 
     private static void Text(Question ask, string text) => ask.Bytes(Units(text));
 
@@ -210,6 +215,169 @@ internal sealed class CoreIndex : IDisposable
             NameMatches = needles.Length > 0 ? RowBuilder.Highlights(name, needles) : [],
         };
     });
+
+    // ---- what the app asks besides searching (core/engine/src/asked.rs) ----
+
+    private static string Units(ref Answer answer) => new(MemoryMarshal.Cast<byte, char>(answer.Bytes()));
+
+    private static void MaybePath(Question ask, string? path) => Named(ask.Yes(path is not null), path ?? "");
+
+    /// <summary>A path as Rust wants it for a change on the disk: all of it, the folder it lies in, its last part.</summary>
+    private static void Place(Question ask, string path) =>
+        Named(Named(Named(ask, path), Path.GetDirectoryName(path) ?? ""), Path.GetFileName(path));
+
+    /// <summary>What the disk says about one path right now, see DiskNow.Probe.</summary>
+    public readonly record struct Seen(long Size, long Mtime, ushort Flags, bool Enter);
+
+    private static void Write(Question ask, Seen? now) =>
+        ask.Yes(now.HasValue).Number(now?.Size ?? 0).Number(now?.Mtime ?? 0).Count(now?.Flags ?? 0).Yes(now?.Enter ?? false);
+
+    public readonly record struct Root(int Id, string Path, ushort Flags);
+
+    /// <summary>How many entries and folders there are, and the roots.</summary>
+    public (int Live, int Folders, Root[] Roots) Roots() => Border.Run("index_roots", new Question().Kept(_kept), static (ref Answer answer) =>
+        ((int)answer.Number(), (int)answer.Number(), answer.List(static (ref Answer one) => new Root((int)one.Number(), Units(ref one), (ushort)one.Count()))));
+
+    /// <summary>An entry found by its path. The row only when asked for, the sums only for a folder and when asked for.</summary>
+    public sealed record Found1(int Id, ushort Flags, string RootPath, SearchRow? Row, long BytesBelow, long FilesBelow)
+    {
+        public bool IsFolder => (Flags & F.Folder) != 0;
+    }
+
+    public const int FlagsOnly = 0, WithRow = 1, WithSums = 2;
+
+    /// <summary>The entry with exactly this path, or null.</summary>
+    public Found1? Find(string path, int more = FlagsOnly) =>
+        Border.Run("index_find", Named(new Question().Kept(_kept), path).Count(more), static (ref Answer answer) =>
+        {
+            if (!answer.Yes()) return null;
+            int id = (int)answer.Number();
+            ushort flags = (ushort)answer.Count();
+            string root = Units(ref answer);
+            SearchRow[] rows = Read(ref answer, []);
+            return new Found1(id, flags, root, rows.Length > 0 ? rows[0] : null, answer.Number(), answer.Number());
+        });
+
+    /// <summary>Rows for paths. A path that is no entry gives the row that says "gone".</summary>
+    public SearchRow[] Paths(IReadOnlyCollection<string> paths) =>
+        Border.Run("index_paths", new Question().Kept(_kept).List(paths, Text), static (ref Answer answer) => Read(ref answer, []));
+
+    /// <summary>
+    /// One entry was looked at on the disk: the index takes what came back. `gone`: nothing came back and the disk
+    /// says clearly that it is gone. `rootAway`: nothing came back and its root does not answer either. Gives the
+    /// row as it is afterwards (null when it is no entry, or no longer), and whether anything changed.
+    /// </summary>
+    public (SearchRow? Row, bool Changed) Refresh(string path, Seen? now, bool gone, bool rootAway)
+    {
+        Question ask = Named(new Question().Kept(_kept), path);
+        Write(ask, now);
+        return Border.Run("index_refresh", ask.Yes(gone).Yes(rootAway), static (ref Answer answer) =>
+        {
+            SearchRow[] rows = Read(ref answer, []);
+            return (rows.Length > 0 ? rows[0] : null, answer.Yes());
+        });
+    }
+
+    public const int Concerns = 1, IsEntry = 2, SpelledDifferently = 4;
+
+    /// <summary>
+    /// Before the disk is asked about paths that the system reported: for each, whether the index cares (the bits
+    /// above), and the path of the root it lies below ("" for none).
+    /// </summary>
+    public (int What, string Root)[] Look(IReadOnlyCollection<string> paths) =>
+        Border.Run("index_look", new Question().Kept(_kept).List(paths, Place), static (ref Answer answer) =>
+            answer.List(static (ref Answer one) => (one.Count(), Units(ref one))));
+
+    /// <summary>One path that changed, with what the disk said about it afterwards. OldPath: it was renamed from there.</summary>
+    public sealed class Step
+    {
+        public required string Path;
+        public Seen? Now;
+        public bool Gone;
+        /// <summary>How the disk spells the name, when that was in doubt.</summary>
+        public string? Spelled;
+        public string? OldPath;
+        public Seen? OldNow;
+        public bool OldGone;
+    }
+
+    /// <summary>
+    /// Makes the index agree with the disk about these paths, in one go. Gives whether anything changed, and the
+    /// new folders that have to be read.
+    /// </summary>
+    public (bool Changed, string[] NewFolders) Apply(IReadOnlyCollection<Step> steps, IReadOnlyCollection<string> excluded, IReadOnlyCollection<string> mounts)
+    {
+        Question ask = new Question().Kept(_kept).List(steps, static (ask, step) =>
+        {
+            Place(ask, step.Path);
+            Write(ask, step.Now);
+            MaybePath(ask.Yes(step.Gone), step.Spelled);
+            ask.Yes(step.OldPath is not null);
+            if (step.OldPath is null) return;
+            Place(ask, step.OldPath);
+            Write(ask, step.OldNow);
+            ask.Yes(step.OldGone);
+        }).List(excluded, Text).List(mounts, Text);
+        return Border.Run("index_apply", ask, static (ref Answer answer) => (answer.Yes(), answer.List(static (ref Answer one) => Units(ref one))));
+    }
+
+    /// <summary>The biggest files, everywhere or below a folder, in no order. Null when that folder is not in the index.</summary>
+    public SearchRow[]? BiggestFiles(int count, string? folder, CancellationToken cancel)
+    {
+        Question ask = new Question().Kept(_kept).Number(count);
+        MaybePath(ask, folder);
+        return Border.Run("index_biggest_files", ask, static (ref Answer answer) => answer.Yes() ? Read(ref answer, []) : null, null, null, cancel);
+    }
+
+    /// <summary>The folders with the most below them, everywhere or below a folder, in no order. Null when that folder is not in the index.</summary>
+    public FolderSize[]? BiggestFolders(int count, string? folder, CancellationToken cancel)
+    {
+        Question ask = new Question().Kept(_kept).Number(count);
+        MaybePath(ask, folder);
+        return Border.Run("index_biggest_folders", ask, static (ref Answer answer) => !answer.Yes() ? null : answer.List(static (ref Answer one) =>
+            new FolderSize(Units(ref one), Units(ref one), one.Number(), Files(one.Number()), true)), null, null, cancel);
+    }
+
+    private static int Files(long many) => (int)Math.Min(many, int.MaxValue);
+
+    /// <summary>What is directly in a folder, each with all that is below it. Null when the folder is not in the index.</summary>
+    public FolderSize[]? Inside(string folder, CancellationToken cancel) =>
+        Border.Run("index_inside", Named(new Question().Kept(_kept), folder), static (ref Answer answer) => !answer.Yes() ? null : answer.List(static (ref Answer one) =>
+            new FolderSize(Units(ref one), Units(ref one), one.Number(), Files(one.Number()), one.Yes())), null, null, cancel);
+
+    /// <summary>
+    /// Files below the folders that have the same size as another one there: the first step of finding files with
+    /// the same content. No links and nothing that is only in a cloud.
+    /// </summary>
+    public (long Size, string[] Paths)[] SameSize(IReadOnlyCollection<string> folders, long smallest, CancellationToken cancel) =>
+        Border.Run("index_same_size", new Question().Kept(_kept).List(folders, Text).Number(smallest), static (ref Answer answer) =>
+            answer.List(static (ref Answer one) => (one.Number(), one.List(static (ref Answer path) => Units(ref path)))), null, null, cancel);
+
+    /// <summary>Every extension a name in the index has, as it is searched.</summary>
+    public string[] Extensions() =>
+        Border.Run("index_extensions", new Question().Kept(_kept), static (ref Answer answer) => answer.List(static (ref Answer one) => one.Text()));
+
+    /// <summary>
+    /// The files below the folders that have one of these extensions and whose data may be read. Null when the
+    /// entries got new numbers meanwhile: ask again.
+    /// </summary>
+    public List<(string Path, long Size, long Mtime)>? Readable(IReadOnlyCollection<string> folders, IReadOnlyCollection<string> extensions, CancellationToken cancel) =>
+        Border.Run("index_readable", new Question().Kept(_kept).List(folders, Text).List(extensions, static (ask, extension) => ask.Text(extension)),
+            static (ref Answer answer) => !answer.Yes() ? null : answer.List(static (ref Answer one) => (Units(ref one), one.Number(), one.Number())).ToList(),
+            null, null, cancel);
+
+    /// <summary>Fills this index from a file. False, and why, when the file can't be used: the disk is read again then.</summary>
+    public bool Read(string path, out string why)
+    {
+        string reason = Border.Run("index_read", new Question().Kept(_kept).Path(path), static (ref Answer answer) =>
+        {
+            if (!answer.Yes()) return answer.Text();
+            answer.Bytes();
+            return "";
+        });
+        why = reason;
+        return reason.Length == 0;
+    }
 
     /// <summary>Writes the index into a file, with what the app wants back when it loads it. Gives the bytes written.</summary>
     public long Save(string path, ReadOnlySpan<byte> meta) =>

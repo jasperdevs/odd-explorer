@@ -8,7 +8,6 @@ namespace OddExplorer.Engine.Tests;
 /// away) gives an error for everything in it. Its entries stay in the index. Only what the disk clearly says is
 /// gone leaves, and only while the root answers.
 /// </summary>
-[Collection(ReadingFoldersTests.OneWay)]
 public class AwayTests
 {
     private static TempFolder Tree()
@@ -42,38 +41,38 @@ public class AwayTests
     {
         using TempFolder tree = Tree();
         string file = tree.Sub("top.txt"), folder = tree.Sub("docs"), never = tree.Sub("docs", "never was.txt");
-        Assert.False(Scanner.ReallyGone(file, tree.Path));
-        Assert.False(Scanner.ReallyGone(folder, tree.Path, wasFolder: true));
-        Assert.True(Scanner.ReallyGone(never, tree.Path));
-        Assert.True(Scanner.ReallyGone(tree.Sub("no folder", "x.txt"), tree.Path));
+        Assert.False(DiskNow.ReallyGone(file, tree.Path));
+        Assert.False(DiskNow.ReallyGone(folder, tree.Path, wasFolder: true));
+        Assert.True(DiskNow.ReallyGone(never, tree.Path));
+        Assert.True(DiskNow.ReallyGone(tree.Sub("no folder", "x.txt"), tree.Path));
         // A file where a folder was: the folder is gone. A folder where a file was is for the scan of its folder to say.
-        Assert.True(Scanner.ReallyGone(file, tree.Path, wasFolder: true));
-        Assert.False(Scanner.ReallyGone(folder, tree.Path));
+        Assert.True(DiskNow.ReallyGone(file, tree.Path, wasFolder: true));
+        Assert.False(DiskNow.ReallyGone(folder, tree.Path));
         // Without a root nothing is known.
-        Assert.False(Scanner.ReallyGone(never, null));
-        Assert.False(Scanner.ReallyGone(never, ""));
-        Assert.False(Scanner.ReallyGone("", tree.Path));
+        Assert.False(DiskNow.ReallyGone(never, null));
+        Assert.False(DiskNow.ReallyGone(never, ""));
+        Assert.False(DiskNow.ReallyGone("", tree.Path));
 
         WhileAway(tree, () =>
         {
-            Assert.False(Scanner.ReallyGone(file, tree.Path));
-            Assert.False(Scanner.ReallyGone(folder, tree.Path, wasFolder: true));
-            Assert.False(Scanner.ReallyGone(never, tree.Path));
+            Assert.False(DiskNow.ReallyGone(file, tree.Path));
+            Assert.False(DiskNow.ReallyGone(folder, tree.Path, wasFolder: true));
+            Assert.False(DiskNow.ReallyGone(never, tree.Path));
         });
-        Assert.False(Scanner.ReallyGone(file, tree.Path));
+        Assert.False(DiskNow.ReallyGone(file, tree.Path));
 
         // An error that is no "not found": a name that the system does not even take as a name.
         if (OperatingSystem.IsWindows())
         {
-            Assert.False(Scanner.ReallyGone(tree.Sub("what?.txt"), tree.Path));
-            Assert.False(Scanner.ReallyGone(tree.Sub("a\0b.txt"), tree.Path));
+            Assert.False(DiskNow.ReallyGone(tree.Sub("what?.txt"), tree.Path));
+            Assert.False(DiskNow.ReallyGone(tree.Sub("a\0b.txt"), tree.Path));
             // A drive that is not there, also as the root: nothing on it is "gone".
             string? free = Enumerable.Range('D', 23).Select(letter => (char)letter + @":\").FirstOrDefault(drive => !Directory.Exists(drive));
-            if (free is not null) Assert.False(Scanner.ReallyGone(free + @"folder\file.txt", free));
+            if (free is not null) Assert.False(DiskNow.ReallyGone(free + @"folder\file.txt", free));
         }
         else
         {
-            Assert.False(Scanner.ReallyGone(tree.Sub("a\0b.txt"), tree.Path));
+            Assert.False(DiskNow.ReallyGone(tree.Sub("a\0b.txt"), tree.Path));
         }
     }
 
@@ -136,7 +135,7 @@ public class AwayTests
         File.SetUnixFileMode(docs, UnixFileMode.None);
         try
         {
-            Assert.False(Scanner.ReallyGone(tree.Sub("docs", "report.txt"), tree.Path));
+            Assert.False(DiskNow.ReallyGone(tree.Sub("docs", "report.txt"), tree.Path));
             SearchRow? row = engine.RefreshEntry(tree.Sub("docs", "report.txt"));
             Assert.NotNull(row);
             Assert.Equal(3, row.Size);
@@ -205,46 +204,34 @@ public class AwayTests
         Assert.False(engine.Status.Roots.Single().Offline);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void A_folder_that_cannot_be_listed_because_its_root_went_away_stays(bool rust)
+    [Fact]
+    public void A_folder_that_cannot_be_listed_because_its_root_went_away_stays()
     {
         // The root is looked at before a scan begins. This is the scan that is already below it when the root goes:
         // every folder it comes to "is not there".
         using TempFolder tree = Tree();
-        bool allowed = Core.Allowed;
-        Core.Allowed = rust;
-        try
+        using CoreIndex index = CoreIndex.New(NameRules.DefaultCaseSensitive);
+        index.ScanRoot(tree.Path);
+        int live = index.Live();
+        Assert.Equal(10, live);
+        string docs = tree.Sub("docs"), old = tree.Sub("docs", "old");
+        WhileAway(tree, () =>
         {
-            var index = new NameIndex(NameIndex.DefaultCaseSensitive);
-            var scanner = new Scanner(index, new ExcludeList([], index.CaseSensitive));
-            scanner.ScanRoot(index.AddRoot(tree.Path), tree.Path, ScanMode.Full, 2, ThreadPriority.Normal, default);
-            int live = index.Live;
-            Assert.Equal(10, live);
-            string docs = tree.Sub("docs"), old = tree.Sub("docs", "old");
-            WhileAway(tree, () =>
-            {
-                foreach (ScanMode mode in new[] { ScanMode.Full, ScanMode.Shallow, ScanMode.CatchUp })
-                    scanner.Scan([(index.FindPath(docs), docs, true), (index.FindPath(old), old, mode != ScanMode.CatchUp)], mode, 2, ThreadPriority.Normal, default);
-                Assert.Equal(live, index.Live);
-                Assert.True(index.FindPath(tree.Sub("docs", "old", "deep", "er", "file.bin")) >= 0);
-            });
-            // Back, and one folder really went: that one leaves, with what was in it.
-            Directory.Delete(old, true);
-            scanner.Scan([(index.FindPath(old), old, true)], ScanMode.Full, 2, ThreadPriority.Normal, default);
-            Assert.Equal(live - 5, index.Live);
-            Assert.True(index.FindPath(old) < 0 && index.FindPath(tree.Sub("docs", "report.txt")) >= 0);
-            // A file where a folder was: the folder leaves too.
-            Directory.Delete(tree.Sub("empty"));
-            File.WriteAllText(tree.Sub("empty"), "a file now");
-            scanner.Scan([(index.FindPath(tree.Sub("empty")), tree.Sub("empty"), true)], ScanMode.Full, 1, ThreadPriority.Normal, default);
-            Assert.True(index.FindPath(tree.Sub("empty")) < 0);
-        }
-        finally
-        {
-            Core.Allowed = allowed;
-        }
+            foreach (ScanMode mode in new[] { ScanMode.Full, ScanMode.Shallow, ScanMode.CatchUp })
+                index.Scan([docs, old], mode, 2, [true, mode != ScanMode.CatchUp]);
+            Assert.Equal(live, index.Live());
+            Assert.True(index.FindPath(tree.Sub("docs", "old", "deep", "er", "file.bin")) >= 0);
+        });
+        // Back, and one folder really went: that one leaves, with what was in it.
+        Directory.Delete(old, true);
+        index.Scan([old], ScanMode.Full, 2);
+        Assert.Equal(live - 5, index.Live());
+        Assert.True(index.FindPath(old) < 0 && index.FindPath(tree.Sub("docs", "report.txt")) >= 0);
+        // A file where a folder was: the folder leaves too.
+        Directory.Delete(tree.Sub("empty"));
+        File.WriteAllText(tree.Sub("empty"), "a file now");
+        index.Scan([tree.Sub("empty")], ScanMode.Full, 1);
+        Assert.True(index.FindPath(tree.Sub("empty")) < 0);
     }
 
     [Fact]

@@ -344,10 +344,8 @@ public class EngineTests
     }
 
     [Fact]
-    public async Task Both_ways_of_listing_a_folder_on_windows_see_the_same()
+    public async Task Long_paths_long_names_and_full_folders_are_read_whole()
     {
-        // The engine's own listing on Windows (one open per folder) against the ordinary .NET one, which it also
-        // falls back to. Elsewhere there is only one way and this compares it with itself.
         using var tree = new TempFolder("tree");
         tree.File("a/one.txt", "12345");
         tree.File("a/b/two with a long name " + new string('x', 150) + ".bin", "1");
@@ -356,64 +354,18 @@ public class EngineTests
         tree.File(".hidden/x");
         tree.Dir("empty");
         for (int i = 0; i < 700; i++) tree.File($"many/file {i:000}.dat", new string('q', i % 7)); // more than one buffer full
-        var seen = new List<List<string>>();
-        try
-        {
-            foreach (bool oneHandle in new[] { true, false })
-            {
-                Scanner.OneHandleListing = oneHandle;
-                using var data = new TempFolder("data");
-                using SearchEngine engine = await Started(data, null, tree.Path);
-                seen.Add(engine.Search(new SearchQuery { InFolder = tree.Path }, new SearchOptions { Count = int.MaxValue, Sort = SortBy.Path }).Rows
-                    .Select(row => $"{Path.GetRelativePath(tree.Path, row.Path)} | {row.Size} | {row.ModifiedUtc.Ticks} | {row.Flags}").ToList());
-                Assert.Equal(DiskPaths(tree.Path), AllPaths(engine, tree.Path));
-                Assert.Equal(0, engine.Status.UnreadableFolders);
-            }
-        }
-        finally
-        {
-            Scanner.OneHandleListing = true;
-        }
-        Assert.Equal(seen[1], seen[0]);
-        Assert.True(seen[0].Count > 700);
-    }
-
-    [Fact]
-    public void Every_single_flipped_byte_is_noticed()
-    {
-        var ix = new FakeIndex();
-        for (int i = 0; i < 40; i++) ix.Add($"d{i % 3}/f{i}.txt", i);
         using var data = new TempFolder("data");
-        string file = data.Sub("index.odx");
-        IndexFile.Save(ix.Index, file, new Dictionary<string, string> { ["k"] = "v" });
-        byte[] good = File.ReadAllBytes(file);
-        var probe = new NameIndex(ix.Index.CaseSensitive);
-        Assert.True(IndexFile.TryLoad(probe, file, out var meta));
-        Assert.Equal("v", meta["k"]);
-        Assert.Equal(ix.Index.Live, probe.Live);
-        // Every byte, in memory: thousands of files written and read back take minutes where a virus scanner looks
-        // at each one (ten minutes were not enough on the Windows machine of Actions).
-        Assert.True(IndexFile.TryLoad(new NameIndex(ix.Index.CaseSensitive), new MemoryStream(good), out _));
-        for (int at = 0; at < good.Length; at++)
+        using SearchEngine engine = await Started(data, null, tree.Path);
+        var rows = engine.Search(new SearchQuery { InFolder = tree.Path }, new SearchOptions { Count = int.MaxValue, Sort = SortBy.Path }).Rows;
+        Assert.True(rows.Count > 700);
+        Assert.Equal(DiskPaths(tree.Path), AllPaths(engine, tree.Path));
+        Assert.Equal(0, engine.Status.UnreadableFolders);
+        // Sizes and times as the files have them.
+        foreach (SearchRow row in rows.Where(row => !row.IsFolder))
         {
-            byte[] bad = (byte[])good.Clone();
-            bad[at] ^= 0x10;
-            Assert.False(IndexFile.TryLoad(new NameIndex(ix.Index.CaseSensitive), new MemoryStream(bad), out _), "flip at byte " + at);
+            var file = new FileInfo(OperatingSystem.IsWindows() ? @"\\?\" + row.Path : row.Path);
+            Assert.True(file.Length == row.Size && file.LastWriteTimeUtc == row.ModifiedUtc, row.Path);
         }
-        for (int length = 0; length < good.Length; length++)
-            Assert.False(IndexFile.TryLoad(new NameIndex(ix.Index.CaseSensitive), new MemoryStream(good, 0, length), out _), "cut at byte " + length);
-        // A few through the real file as well.
-        for (int at = 3; at < good.Length; at += Math.Max(1, good.Length / 12))
-        {
-            byte[] bad = (byte[])good.Clone();
-            bad[at] ^= 0x10;
-            File.WriteAllBytes(file, bad);
-            Assert.False(IndexFile.TryLoad(new NameIndex(ix.Index.CaseSensitive), file, out _), "flip in the file at byte " + at);
-        }
-        File.WriteAllBytes(file, good[..(good.Length / 2)]);
-        Assert.False(IndexFile.TryLoad(new NameIndex(ix.Index.CaseSensitive), file, out _), "half a file");
-        File.WriteAllBytes(file, good);
-        Assert.True(IndexFile.TryLoad(new NameIndex(ix.Index.CaseSensitive), file, out _));
     }
 
     [Fact]
@@ -467,13 +419,11 @@ public class EngineTests
         await Task.Delay(1100, TestContext.Current.CancellationToken);
         tree.File("d3/s/added.txt");
 
-        // The scanner says how many entries it read from disk: one folder's worth, not the tree's.
-        var index = new NameIndex(NameIndex.DefaultCaseSensitive);
-        Assert.True(IndexFile.TryLoad(index, data.Sub("index.odx"), out _));
+        // The scan says how many entries it read from disk: one folder's worth, not the tree's.
+        using CoreIndex? index = CoreIndex.Load(data.Sub("index.odx"), out _, out string why);
+        Assert.True(index is not null, why);
         if (!Volumes.FolderTimesTrusted(tree.Path)) Assert.Skip("The temp folder's file system does not keep folder times we rely on.");
-        var scanner = new Scanner(index, new ExcludeList(EngineDefaults.Excludes, index.CaseSensitive));
-        scanner.ScanRoot(index.RootIdOf(tree.Path), tree.Path, ScanMode.CatchUp, 2, ThreadPriority.Normal, default);
-        Assert.Equal(6, scanner.Entries); // the 5 old files and the new one in d3/s
+        Assert.Equal(6, index.Scan([tree.Path], ScanMode.CatchUp, 2, [false])); // the 5 old files and the new one in d3/s
         Assert.True(index.FindPath(tree.Sub("d3", "s", "added.txt")) >= 0);
     }
 
@@ -485,15 +435,16 @@ public class EngineTests
         for (int i = 0; i < 30; i++) tree.File($"d{i % 6}/file{i}.txt");
         using (SearchEngine first = await Started(data, null, tree.Path)) { }
         // Pretend the first scan never got to two of the folders: take what is in them out and mark them unread.
-        var index = new NameIndex(NameIndex.DefaultCaseSensitive);
-        Assert.True(IndexFile.TryLoad(index, data.Sub("index.odx"), out var meta));
-        foreach (string name in new[] { "d1", "d4" })
+        using (CoreIndex? index = CoreIndex.Load(data.Sub("index.odx"), out byte[] meta, out string why))
         {
-            int id = index.FindPath(tree.Sub(name));
-            index.RemoveChildren(id);
-            index.SetFlag(id, F.Listed, false);
+            Assert.True(index is not null, why);
+            foreach (string name in new[] { "d1", "d4" })
+            {
+                int id = index.FindPath(tree.Sub(name));
+                index.Do(new CoreIndex.Changes().RemoveChildren(id).SetFlag(id, F.Listed, false));
+            }
+            index.Save(data.Sub("index.odx"), meta);
         }
-        IndexFile.Save(index, data.Sub("index.odx"), meta);
         using SearchEngine second = await Started(data);
         Assert.Equal(DiskPaths(tree.Path), AllPaths(second, tree.Path));
     }
@@ -645,7 +596,8 @@ public class EngineTests
         using (SearchEngine second = await Started(data))
         {
             Assert.Equal(DiskPaths(tree.Path), AllPaths(second, tree.Path));
-            Assert.Equal(0, second.Index.Dead);
+            CoreIndex.Facts facts = second.Index.Now();
+            Assert.Equal(facts.Live, facts.Count); // no holes left
         }
         Assert.True(new FileInfo(data.Sub("index.odx")).Length < big / 5);
         using SearchEngine third = await Started(data);

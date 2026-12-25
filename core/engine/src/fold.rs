@@ -42,7 +42,7 @@ pub fn capital(unit: u16) -> u16 {
 /// macOS takes "é" as one letter and as "e" with an accent after it for the same name, and different programs hand
 /// out the one or the other for the same file. Windows and Linux keep them apart. So only for macOS: whether two
 /// names are the same once both are written the composed way (NFC), capitals not counting. It says what
-/// `NameIndex.SameInAnyForm` says in C#, also where that gives up.
+/// `NameRules.SameInAnyForm` says in C# (DiskNow.cs), also where that gives up.
 #[cfg(any(target_os = "macos", test))]
 pub fn same_in_any_form(one: &[u16], other: &[u16]) -> bool {
     use unicode_normalization::UnicodeNormalization;

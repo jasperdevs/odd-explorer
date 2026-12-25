@@ -34,11 +34,13 @@ internal sealed class UsageStore
     private long _version = 1;
     private bool _dirty;
 
-    // Paths turned into entry ids, for one state of the index and of this store.
-    private long _resolvedIndexVersion = -1, _resolvedVersion = -1;
-    private int _resolvedEpoch = -1;
-    private Dictionary<string, int> _ids = new();
-    private UsageBoosts? _base;
+    // The list as the index in Rust was last given it: which index, which state of this store, on which day (the
+    // points fade with time), under which number, and where each path stands in it. A number is never used twice
+    // in one program, so a list of another store can never be taken for this one.
+    private static long s_lists;
+    private CoreIndex? _givenTo;
+    private long _givenVersion = -1, _givenDay = -1, _given;
+    private Dictionary<string, int> _places = new();
 
     public UsageStore(string file, bool caseSensitive)
     {
@@ -117,63 +119,51 @@ internal sealed class UsageStore
             return _opened.OrderByDescending(p => p.Value.LastTicks).Take(Math.Max(0, count)).Select(p => p.Key).ToList();
     }
 
-    /// <summary>Bonus points per entry for this typed text. Called with the index's read lock held.</summary>
-    public UsageBoosts? Boosts(NameIndex ix, string foldedQuery, DateTime utcNow)
+    /// <summary>
+    /// For one search. The index in Rust gets the whole list of what was opened (each path with its points, or
+    /// without when it was only picked for some typed text) whenever that changed, under a number. This gives that
+    /// number, and which paths of the list were picked for this typed text, with their extra points. -1 when
+    /// nothing was ever opened.
+    /// </summary>
+    public (long Usage, List<(int At, int Points)>? Chosen) For(CoreIndex ix, string foldedQuery, DateTime utcNow)
     {
         lock (_gate)
         {
-            if (_opened.Count == 0 && _picks.Count == 0) return null;
-            long now = utcNow.Ticks;
-            if (_base is null || _resolvedIndexVersion != ix.Version || _resolvedVersion != _version || _resolvedEpoch != ix.Epoch)
+            if (_opened.Count == 0 && _picks.Count == 0) return (-1, null);
+            long now = utcNow.Ticks, day = now / TimeSpan.TicksPerDay;
+            if (!ReferenceEquals(_givenTo, ix) || _givenVersion != _version || _givenDay != day)
             {
-                var ids = new Dictionary<string, int>(_pathComparer);
-                var boost = new Dictionary<int, int>();
-                ulong[] bits = ix.NewBits();
+                var paths = new List<(string Path, int? Points)>(_opened.Count);
+                var places = new Dictionary<string, int>(_pathComparer);
                 foreach ((string path, Opened opened) in _opened)
                 {
-                    int id = ix.FindPath(path);
-                    if (id < 0) continue;
-                    ids[path] = id;
+                    places[path] = paths.Count;
                     // One open is worth 600 points, each doubling of use another 600.
-                    boost[id] = (int)Math.Min(2500, 600 * Math.Log2(1 + Decayed(opened, now)));
-                    bits[id >> 6] |= 1UL << id;
+                    paths.Add((path, (int)Math.Min(2500, 600 * Math.Log2(1 + Decayed(opened, now)))));
                 }
                 foreach (List<Pick> list in _picks.Values)
                     foreach (Pick pick in list)
-                        if (!ids.ContainsKey(pick.Path) && ix.FindPath(pick.Path) is >= 0 and int id) ids[pick.Path] = id;
-                _ids = ids;
-                _base = new UsageBoosts { Bits = bits, Boost = boost };
-                _resolvedIndexVersion = ix.Version;
-                _resolvedVersion = _version;
-                _resolvedEpoch = ix.Epoch;
+                        if (places.TryAdd(pick.Path, paths.Count)) paths.Add((pick.Path, null));
+                ix.Usage(_given = Interlocked.Increment(ref s_lists), paths);
+                _places = places;
+                _givenTo = ix;
+                _givenVersion = _version;
+                _givenDay = day;
             }
-            if (foldedQuery.Length == 0 || _picks.Count == 0) return _base;
+            if (foldedQuery.Length == 0 || _picks.Count == 0) return (_given, null);
 
             // What was picked for exactly this text counts most; for a text that starts the same (the user
-            // typed one letter more or less) half.
-            Dictionary<int, int>? extra = null;
+            // typed one letter more or less) half. Rust takes the most for each entry and adds it to its points.
+            List<(int At, int Points)>? chosen = null;
             foreach ((string key, List<Pick> list) in _picks)
             {
                 int worth = key == foldedQuery ? 5000
                     : key.StartsWith(foldedQuery, StringComparison.Ordinal) || foldedQuery.StartsWith(key, StringComparison.Ordinal) ? 2500 : 0;
                 if (worth == 0) continue;
                 foreach (Pick pick in list)
-                {
-                    if (!_ids.TryGetValue(pick.Path, out int id)) continue;
-                    extra ??= new Dictionary<int, int>();
-                    int points = worth + Math.Min(pick.Count, 5) * 200;
-                    if (!extra.TryGetValue(id, out int had) || had < points) extra[id] = points;
-                }
+                    if (_places.TryGetValue(pick.Path, out int place)) (chosen ??= []).Add((place, worth + Math.Min(pick.Count, 5) * 200));
             }
-            if (extra is null) return _base;
-            var merged = new Dictionary<int, int>(_base.Boost);
-            ulong[] mergedBits = (ulong[])_base.Bits.Clone();
-            foreach ((int id, int points) in extra)
-            {
-                merged[id] = merged.GetValueOrDefault(id) + points;
-                mergedBits[id >> 6] |= 1UL << id;
-            }
-            return new UsageBoosts { Bits = mergedBits, Boost = merged };
+            return (_given, chosen);
         }
     }
 

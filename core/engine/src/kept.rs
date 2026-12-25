@@ -1,6 +1,7 @@
 //! The index as C# has it: a number for an index that stays here, and the functions that take that number.
-//! The C# side of each is in src/OddExplorer.Engine/Core.cs.
+//! The C# side of each is in src/OddExplorer.Engine/CoreIndex.cs. More of them are in asked.rs.
 
+use crate::asked::Totals;
 use crate::fill::{self, Counts, Mode, Seed, read, write};
 use crate::index::{CLOUD, FOLDER, HIDDEN, Index, LINK, SYSTEM};
 use crate::rules::{Rules, Units};
@@ -13,15 +14,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 /// An index and what belongs to it but is no entry.
-struct Held {
-    index: RwLock<Index>,
+pub struct Held {
+    pub index: RwLock<Index>,
     usage: Mutex<Usage>,
     cache: search::Cache,
+    pub totals: Mutex<Option<Arc<Totals>>>,
 }
 
 impl Held {
     fn of(index: Index) -> Self {
-        Self { index: RwLock::new(index), usage: Mutex::default(), cache: search::Cache::default() }
+        Self {
+            index: RwLock::new(index),
+            usage: Mutex::default(),
+            cache: search::Cache::default(),
+            totals: Mutex::default(),
+        }
     }
 }
 
@@ -75,7 +82,7 @@ impl Usage {
     }
 }
 
-static INDEXES: Shelf<Held> = Shelf::new();
+pub static INDEXES: Shelf<Held> = Shelf::new();
 
 fn wrong(what: &str) -> Trouble {
     Trouble::new(Kind::Damaged, what.to_owned())
@@ -93,7 +100,7 @@ fn folder(ask: &mut Ask, index: &Index) -> Result<i32> {
     if index.is_valid(id) && index.is_folder(id) { Ok(id) } else { Err(wrong("this entry is no folder")) }
 }
 
-fn flags(ask: &mut Ask) -> Result<u16> {
+pub fn flags(ask: &mut Ask) -> Result<u16> {
     u16::try_from(ask.count()?).map_err(|_| wrong("these are no flags"))
 }
 
@@ -415,7 +422,7 @@ pub fn index_show(ask: &mut Ask, call: &Call) -> Result<Answer> {
 
 /// Each row: whether it is there, then the folder it lies in, its name, bytes, time, what it is, whether its root
 /// is away, and its extension.
-fn rows(index: &Index, answer: Answer, ids: Vec<i32>) -> Answer {
+pub fn rows(index: &Index, answer: Answer, ids: Vec<i32>) -> Answer {
     let (mut folder, mut name) = (Vec::new(), Vec::new());
     let mut before = None;
     answer.list(ids.into_iter(), |to, id| {

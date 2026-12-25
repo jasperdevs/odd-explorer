@@ -2,33 +2,38 @@ namespace OddExplorer.Engine;
 
 /// <summary>
 /// The answer to one search: how many, and rows on demand for whatever part of the list is on screen. Rows are
-/// built from the index when asked for, so a million results cost nothing until someone scrolls there.
+/// made from the index when asked for, so a million results cost nothing until someone scrolls there.
 /// </summary>
 public sealed class SearchResults
 {
-    private readonly NameIndex _ix;
-    private readonly int _epoch;
-    private readonly ulong[] _keys;       // entry id in the low half; sorted up to _sorted
-    private int _sorted;
-    private readonly IComparer<ulong>? _comparer;
+    /// <summary>So many of the best are kept by number from the start. That is more than anybody reads, and it keeps a key press short.</summary>
+    internal const int Kept = 1000;
+
+    private readonly CoreIndex _ix;
+    private readonly long _epoch;
     private readonly byte[][] _needles;
     private readonly Func<string, SearchRow?>? _refresh;
     private readonly object _gate = new();
+    private int[] _ids;                    // entries in the order of the list: the best, or all of them
+    private Func<CoreIndex.Found>? _whole; // searches once more and gives the whole order; null when nothing is beyond the best
+    private Task<int[]?>? _making;         // that search, running beside or done
 
-    internal SearchResults(NameIndex ix, int epoch, ulong[] keys, int sorted, IComparer<ulong>? comparer, byte[][] needles,
-        ParsedQuery query, Func<string, SearchRow?>? refresh)
+    internal SearchResults(CoreIndex ix, CoreIndex.Found found, ParsedQuery query, Func<CoreIndex.Found>? whole, Func<string, SearchRow?>? refresh)
     {
         _ix = ix;
-        _epoch = epoch;
-        _keys = keys;
-        _sorted = sorted;
-        _comparer = comparer;
-        _needles = needles;
+        _epoch = found.Epoch;
+        _ids = found.Best;
+        _whole = found.Best.Length < found.Total ? whole : null;
+        _needles = CoreIndex.Needles(query);
         _refresh = refresh;
         Query = query;
+        Total = found.Total;
+        ExactCount = found.Exact;
+        UsedTypos = found.UsedTypos;
+        Rows = found.Rows;
     }
 
-    public int Total => _keys.Length;
+    public int Total { get; }
     public int ExactCount { get; internal set; }
     public bool UsedTypos { get; internal set; }
     public ResultNotice Notice { get; internal set; }
@@ -39,15 +44,64 @@ public sealed class SearchResults
     public IReadOnlyList<SearchRow> GetRows(int first, int count)
     {
         if (first < 0) { count += first; first = 0; }
-        if (count <= 0 || first >= _keys.Length) return [];
-        _ix.Lock.EnterReadLock();
+        if (first >= Total) return [];
+        count = Math.Min(count, Total - first);
+        if (count <= 0) return [];
+        var rows = new SearchRow[count];
+        Array.Fill(rows, SearchRow.GoneRow);
         try
         {
-            return RowsLocked(first, count);
+            int[] ids = Order(first + count);
+            int have = Math.Clamp(ids.Length - first, 0, count);
+            if (have > 0) _ix.Show(_epoch, ids.AsSpan(first, have), _needles).CopyTo(rows, 0);
         }
-        finally
+        catch (ObjectDisposedException)
         {
-            _ix.Lock.ExitReadLock();
+            // The engine was closed while this list was still shown: nothing of it is there any more.
+        }
+        return rows;
+    }
+
+    /// <summary>
+    /// The entries in the order of the list, as far as `upTo` rows need them. Past the best of a long list the
+    /// search runs once more and gives the whole order: a number for each result, 4 bytes. That takes as long as
+    /// a search, so it is begun beside, already when somebody comes to the middle of the best, and nobody who
+    /// scrolls waits for it. Only who jumps straight to the far end waits, once. After that every part of the
+    /// list is there at once.
+    /// </summary>
+    private int[] Order(int upTo)
+    {
+        Task<int[]?>? making;
+        lock (_gate)
+        {
+            if (_whole is null || upTo <= _ids.Length / 2) return _ids;
+            Func<CoreIndex.Found> whole = _whole;
+            making = _making ??= Task.Run(() =>
+            {
+                try
+                {
+                    CoreIndex.Found all = whole();
+                    // The entries got new numbers meanwhile: nothing of the list means anything now, and the
+                    // app searches again when it hears that the index changed.
+                    return all.Epoch == _epoch ? all.Best : [];
+                }
+                catch (Exception e) when (e is ObjectDisposedException or Odd.Core.EngineException)
+                {
+                    return null; // closed meanwhile, or no memory for it: the best stay what there is
+                }
+            });
+            if (upTo <= _ids.Length && !making.IsCompleted) return _ids;
+        }
+        int[]? order = making.GetAwaiter().GetResult();
+        lock (_gate)
+        {
+            if (_whole is not null)
+            {
+                _whole = null;
+                _making = null;
+                if (order is not null) _ids = order;
+            }
+            return _ids;
         }
     }
 
@@ -71,73 +125,10 @@ public sealed class SearchResults
         }
         return fresh;
     }
-
-    // The index's read lock is held.
-    internal IReadOnlyList<SearchRow> RowsLocked(int first, int count)
-    {
-        if (first < 0) { count += first; first = 0; }
-        count = Math.Min(count, _keys.Length - first);
-        if (count <= 0) return [];
-        var rows = new SearchRow[count];
-        if (_ix.Epoch != _epoch)
-        {
-            // The index was renumbered since: these ids mean nothing now. The app searches again on IndexChanged.
-            Array.Fill(rows, SearchRow.GoneRow);
-            return rows;
-        }
-        Span<int> ids = count <= 256 ? stackalloc int[count] : new int[count];
-        lock (_gate)
-        {
-            if (first + count > _sorted && _sorted < _keys.Length)
-            {
-                // Someone scrolled past the best of a huge result: now the rest gets its order.
-                if (_comparer is null) Array.Sort(_keys, _sorted, _keys.Length - _sorted);
-                else Array.Sort(_keys, _sorted, _keys.Length - _sorted, _comparer);
-                _sorted = _keys.Length;
-            }
-            for (int i = 0; i < count; i++) ids[i] = (int)(uint)_keys[first + i];
-        }
-        string? lastFolder = null;
-        int lastParent = -2;
-        for (int i = 0; i < count; i++)
-        {
-            int id = ids[i];
-            if (!_ix.IsValid(id)) { rows[i] = SearchRow.GoneRow; continue; }
-            int parent = _ix.Parent[id];
-            if (parent != lastParent || lastFolder is null)
-            {
-                lastFolder = _ix.GetFolderPath(id);
-                lastParent = parent >= 0 ? parent : -2;
-            }
-            rows[i] = RowBuilder.Make(_ix, id, lastFolder, _needles);
-        }
-        return rows;
-    }
 }
 
 internal static class RowBuilder
 {
-    public static SearchRow Make(NameIndex ix, int id, string? folder = null, byte[][]? needles = null)
-    {
-        ushort flags = ix.Flags[id];
-        bool isFolder = (flags & F.Folder) != 0;
-        string name = ix.GetName(id);
-        int ext = ix.ExtId[id];
-        EntryFlags shown = (EntryFlags)(flags & (F.Folder | F.Hidden | F.System | F.Link | F.Cloud));
-        if ((ix.Flags[ix.RootOfEntry(id)] & F.Offline) != 0) shown |= EntryFlags.Offline;
-        long ticks = ix.Mtime[id];
-        return new SearchRow
-        {
-            Name = name,
-            Folder = folder ?? ix.GetFolderPath(id),
-            Size = isFolder ? 0 : ix.Size[id],
-            ModifiedUtc = ticks > 0 && ticks <= DateTime.MaxValue.Ticks ? new DateTime(ticks, DateTimeKind.Utc) : default,
-            Kind = isFolder ? (ix.Ext.Name(ext) == "app" ? FileKind.App : FileKind.Folder) : ix.Ext.KindOf(ext),
-            Flags = shown,
-            NameMatches = needles is { Length: > 0 } ? Highlights(name, needles) : [],
-        };
-    }
-
     /// <summary>Where the query's words are in a name, as ranges of the name's own characters.</summary>
     internal static MatchRange[] Highlights(string name, byte[][] needles)
     {
@@ -154,7 +145,7 @@ internal static class RowBuilder
             // Prefer the place ranking counted: a word start over the middle of a word.
             for (int tries = 0, probe = at; tries < 4 && probe >= 0; tries++)
             {
-                if (Searcher.Pass.IsWordStart(folded, default, probe)) { at = probe; break; }
+                if (IsWordStart(folded, probe)) { at = probe; break; }
                 int next = folded[(probe + 1)..].IndexOf(needle);
                 probe = next < 0 ? -1 : probe + 1 + next;
             }
@@ -176,5 +167,16 @@ internal static class RowBuilder
             else merged.Add(range);
         }
         return merged.ToArray();
+    }
+
+    // The same rule as `is_word_start` in core/engine/src/search.rs, but for the capital inside a word: after a
+    // space, a sign, or where letters and digits meet.
+    private static bool IsWordStart(ReadOnlySpan<byte> name, int at)
+    {
+        if (at == 0) return true;
+        byte before = name[at - 1], here = name[at];
+        bool beforeDigit = (uint)(before - '0') <= 9, hereDigit = (uint)(here - '0') <= 9;
+        if (before < 0x80 && !beforeDigit && (uint)(before - 'a') > 25) return true; // space - _ . ( and so on
+        return beforeDigit != hereDigit;
     }
 }

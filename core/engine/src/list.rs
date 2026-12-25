@@ -5,7 +5,7 @@
 
 use std::io;
 
-// What an entry is. The same bits as `F` in NameIndex.cs.
+// What an entry is. The same bits as `F` in src/OddExplorer.Engine/DiskNow.cs.
 pub const FOLDER: u16 = 1;
 pub const HIDDEN: u16 = 2;
 pub const SYSTEM: u16 = 4;

@@ -24,8 +24,10 @@ internal sealed class ChangeFeed : IDisposable
 
     private const int TooMany = 200_000;
 
-    private readonly NameIndex _ix;
-    private readonly Scanner _rules;
+    private readonly CoreIndex _ix;
+    private readonly bool _caseSensitive;
+    private readonly Func<IReadOnlyCollection<string>> _excluded;
+    private HashSet<string>? _mounts;
     private readonly int _bufferBytes, _batchMilliseconds;
     private readonly ConcurrentQueue<Change> _queue = new();
     private readonly Dictionary<string, Watch> _watches;
@@ -45,13 +47,15 @@ internal sealed class ChangeFeed : IDisposable
     /// <summary>A root cannot be watched for now: it has to be looked at every few minutes instead.</summary>
     public Action? NeedsPeriodic;
 
-    public ChangeFeed(NameIndex ix, Scanner rules, int bufferBytes, int batchMilliseconds)
+    /// <param name="excluded">The folders the user leaves out, as they are right now.</param>
+    public ChangeFeed(CoreIndex ix, bool caseSensitive, Func<IReadOnlyCollection<string>> excluded, int bufferBytes, int batchMilliseconds)
     {
         _ix = ix;
-        _rules = rules;
+        _caseSensitive = caseSensitive;
+        _excluded = excluded;
         _bufferBytes = Math.Max(4096, bufferBytes);
         _batchMilliseconds = Math.Max(1, batchMilliseconds);
-        _watches = new Dictionary<string, Watch>(ix.CaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+        _watches = new Dictionary<string, Watch>(caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
         _timer = new Timer(_ => Apply(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -213,7 +217,7 @@ internal sealed class ChangeFeed : IDisposable
             {
                 ApplyBatch();
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or Odd.Core.EngineException)
             {
                 // A batch that fails must not stop the feed; a later scan repairs what it missed.
             }
@@ -223,17 +227,6 @@ internal sealed class ChangeFeed : IDisposable
             try { _timer.Change(_batchMilliseconds, Timeout.Infinite); }
             catch (ObjectDisposedException) { }
         }
-    }
-
-    private struct Step
-    {
-        public string Path;
-        public string? OldPath;
-        public (long Size, long Mtime, ushort Flags, bool Enter)? Now;
-        public (long Size, long Mtime, ushort Flags, bool Enter)? OldNow;
-        public bool NameInDoubt;   // the index has this entry, maybe spelled differently than the disk now
-        public string? TrueName;   // how the disk spells it
-        public bool Gone, OldGone; // nothing came back for the path, and the disk says clearly that it is gone
     }
 
     private void ApplyBatch()
@@ -247,116 +240,90 @@ internal sealed class ChangeFeed : IDisposable
             foreach (string root in roots) Missed?.Invoke(root);
             return;
         }
-        var steps = new List<Step>();
-        // Path -> its place in steps (-1: not our concern).
-        var done = new Dictionary<string, int>(_ix.CaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
         var batch = new List<Change>();
         while (batch.Count < 20_000 && _queue.TryDequeue(out Change change)) batch.Add(change);
         if (batch.Count == 0) return;
 
         // 1. Drop what is about places the index does not hold (excluded folders, folders not scanned yet), so
-        //    a busy cache folder costs no disk access.
-        _ix.Lock.EnterReadLock();
-        try
+        //    a busy cache folder costs no disk access. The index is asked once, about every path of the batch.
+        var known = new Dictionary<string, (int What, string Root)>(StringComparer.Ordinal);
+        foreach (Change change in batch)
         {
-            foreach (Change change in batch)
-            {
-                if (change.OldPath is null)
-                {
-                    if (done.TryGetValue(change.Path, out int at))
-                    {
-                        // The same path again, but about its name or written with other capitals: look at the name.
-                        if (at >= 0 && !_ix.CaseSensitive && (change.Named || !string.Equals(steps[at].Path, change.Path, StringComparison.Ordinal)))
-                            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(steps)[at].NameInDoubt = true;
-                        continue;
-                    }
-                    if (!Concerns(change.Path))
-                    {
-                        done[change.Path] = -1;
-                        continue;
-                    }
-                    done[change.Path] = steps.Count;
-                    steps.Add(new Step { Path = change.Path, NameInDoubt = NameInDoubt(change) });
-                }
-                else
-                {
-                    // After a rename the same paths may need another look.
-                    done.Clear();
-                    if (Concerns(change.Path) || Concerns(change.OldPath)) steps.Add(new Step { Path = change.Path, OldPath = change.OldPath });
-                }
-            }
+            known.TryAdd(change.Path, default);
+            if (change.OldPath is not null) known.TryAdd(change.OldPath, default);
         }
-        finally
+        string[] asked = [.. known.Keys];
+        (int What, string Root)[] answers = _ix.Look(asked);
+        for (int i = 0; i < asked.Length; i++) known[asked[i]] = answers[i];
+        bool Concerns(string path) => (known[path].What & CoreIndex.Concerns) != 0;
+
+        var steps = new List<CoreIndex.Step>();
+        var inDoubt = new HashSet<CoreIndex.Step>();
+        // Path -> its place in steps (-1: not our concern).
+        var done = new Dictionary<string, int>(_caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+        foreach (Change change in batch)
         {
-            _ix.Lock.ExitReadLock();
+            if (change.OldPath is null)
+            {
+                if (done.TryGetValue(change.Path, out int at))
+                {
+                    // The same path again, but about its name or written with other capitals: look at the name.
+                    if (at >= 0 && !_caseSensitive && (change.Named || !string.Equals(steps[at].Path, change.Path, StringComparison.Ordinal)))
+                        inDoubt.Add(steps[at]);
+                    continue;
+                }
+                if (!Concerns(change.Path))
+                {
+                    done[change.Path] = -1;
+                    continue;
+                }
+                done[change.Path] = steps.Count;
+                steps.Add(new CoreIndex.Step { Path = change.Path });
+                if (NameInDoubt(change, known[change.Path].What)) inDoubt.Add(steps[^1]);
+            }
+            else
+            {
+                // After a rename the same paths may need another look.
+                done.Clear();
+                if (Concerns(change.Path) || Concerns(change.OldPath)) steps.Add(new CoreIndex.Step { Path = change.Path, OldPath = change.OldPath });
+            }
         }
         if (steps.Count == 0) return;
 
-        // 2. Ask the disk, without holding any lock.
-        Span<Step> span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(steps);
+        // 2. Ask the disk, with the index free.
         Spellings? spellings = null;
         Dictionary<string, bool>? answering = null;
-        for (int i = 0; i < span.Length; i++)
+        foreach (CoreIndex.Step step in steps)
         {
-            span[i].Now = Scanner.Probe(span[i].Path, out bool notThere);
-            if (notThere) span[i].Gone = RootAnswers(span[i].Path, ref answering);
-            if (span[i].OldPath is not null)
+            step.Now = DiskNow.Probe(step.Path, out bool notThere);
+            if (notThere) step.Gone = RootAnswers(known[step.Path].Root, ref answering);
+            if (step.OldPath is not null)
             {
-                span[i].OldNow = Scanner.Probe(span[i].OldPath!, out notThere);
-                if (notThere) span[i].OldGone = RootAnswers(span[i].OldPath!, ref answering);
+                step.OldNow = DiskNow.Probe(step.OldPath, out notThere);
+                if (notThere) step.OldGone = RootAnswers(known[step.OldPath].Root, ref answering);
                 // A rename of capitals only: which of the two spellings is the new one is for the disk to say.
-                if (!_ix.CaseSensitive && span[i].Now is not null && string.Equals(span[i].OldPath, span[i].Path, StringComparison.OrdinalIgnoreCase))
-                    span[i].TrueName = (spellings ??= new Spellings()).Of(span[i].Path);
+                if (!_caseSensitive && step.Now is not null && string.Equals(step.OldPath, step.Path, StringComparison.OrdinalIgnoreCase))
+                    step.Spelled = (spellings ??= new Spellings()).Of(step.Path);
             }
-            else if (span[i].NameInDoubt && span[i].Now is not null) span[i].TrueName = (spellings ??= new Spellings()).Of(span[i].Path);
+            else if (step.Now is not null && inDoubt.Contains(step)) step.Spelled = (spellings ??= new Spellings()).Of(step.Path);
         }
 
-        // 3. Make the index agree, in one short write lock.
-        List<string>? newFolders = null;
-        long before;
-        _ix.Lock.EnterWriteLock();
-        try
-        {
-            before = _ix.Version;
-            for (int i = 0; i < span.Length; i++)
-            {
-                ref Step step = ref span[i];
-                if (step.OldPath is not null && TryRename(ref step)) continue;
-                if (step.OldPath is not null) Reconcile(step.OldPath, step.OldNow, step.OldGone, null, ref newFolders);
-                Reconcile(step.Path, step.Now, step.Gone, step.TrueName, ref newFolders);
-            }
-            before = _ix.Version - before;
-        }
-        finally
-        {
-            _ix.Lock.ExitWriteLock();
-        }
-        if (newFolders is not null)
-            foreach (string folder in newFolders) NewFolder?.Invoke(folder);
-        if (before != 0) Changed?.Invoke();
+        // 3. Make the index agree, in one go with nobody in between (index_apply in core/engine/src/asked.rs).
+        (bool changed, string[] newFolders) = _ix.Apply(steps, _excluded(), _mounts ??= Volumes.MountPoints());
+        foreach (string folder in newFolders) NewFolder?.Invoke(folder);
+        if (changed) Changed?.Invoke();
     }
 
     /// <summary>
     /// The system said that nothing has this path. That only counts as "gone" while the root it lies in is there:
-    /// a root that is away says the same of every file on it (see Scanner.ReallyGone). A folder that is deleted
-    /// reports thousands of paths at once, so each root is asked once for a batch. No lock is held when this is called.
+    /// a root that is away says the same of every file on it (see DiskNow.ReallyGone). A folder that is deleted
+    /// reports thousands of paths at once, so each root is asked once for a batch.
     /// </summary>
-    private bool RootAnswers(string path, ref Dictionary<string, bool>? answering)
+    private static bool RootAnswers(string rootPath, ref Dictionary<string, bool>? answering)
     {
-        string? rootPath;
-        _ix.Lock.EnterReadLock();
-        try
-        {
-            int root = _ix.FindRootOf(path, out _);
-            rootPath = root < 0 ? null : _ix.RootPathOf(root);
-        }
-        finally
-        {
-            _ix.Lock.ExitReadLock();
-        }
-        if (rootPath is null) return false;
+        if (rootPath.Length == 0) return false;
         answering ??= new Dictionary<string, bool>(StringComparer.Ordinal);
-        if (!answering.TryGetValue(rootPath, out bool answers)) answering[rootPath] = answers = Scanner.Answers(rootPath);
+        if (!answering.TryGetValue(rootPath, out bool answers)) answering[rootPath] = answers = DiskNow.Answers(rootPath);
         return answers;
     }
 
@@ -365,12 +332,10 @@ internal sealed class ChangeFeed : IDisposable
     // reports such a rename as one, with both names. macOS often reports two separate events, which arrive here
     // as "made" for a file the index already has. So: an entry that exists, and an event about its name or with a
     // different spelling, means asking the disk how the name is written.
-    private bool NameInDoubt(Change change)
+    private bool NameInDoubt(Change change, int what)
     {
-        if (_ix.CaseSensitive) return false;
-        int id = _ix.FindPath(change.Path);
-        if (id < 0 || (_ix.Flags[id] & F.Root) != 0) return false;
-        return change.Named || !string.Equals(_ix.GetName(id), Path.GetFileName(change.Path), StringComparison.Ordinal);
+        if (_caseSensitive || (what & CoreIndex.IsEntry) == 0) return false;
+        return change.Named || (what & CoreIndex.SpelledDifferently) != 0;
     }
 
     /// <summary>
@@ -396,7 +361,7 @@ internal sealed class ChangeFeed : IDisposable
             if (!_folders.TryGetValue(parent, out Folder? folder))
             {
                 _folders[parent] = new Folder();
-                return Scanner.TrueName(path);
+                return DiskNow.TrueName(path);
             }
             if (folder.Exact is null)
             {
@@ -404,7 +369,7 @@ internal sealed class ChangeFeed : IDisposable
                 folder.Loose = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 try
                 {
-                    foreach (string found in Scanner.Names(parent))
+                    foreach (string found in DiskNow.Names(parent))
                     {
                         folder.Exact.Add(found);
                         folder.Loose.TryAdd(found, found);
@@ -417,94 +382,11 @@ internal sealed class ChangeFeed : IDisposable
             }
             if (folder.Exact.Contains(name)) return name;
             if (folder.Loose!.TryGetValue(name, out string? spelled)) return spelled;
-            if (NameIndex.NormalizationBlind)
+            if (NameRules.NormalizationBlind)
                 foreach (string found in folder.Exact)
-                    if (NameIndex.SameInAnyForm(found, name)) return found;
+                    if (NameRules.SameInAnyForm(found, name)) return found;
             return null;
         }
-    }
-
-    // Is this path in the index, or directly in a folder the index goes into?
-    private bool Concerns(string path)
-    {
-        if (_ix.FindPath(path) >= 0) return true;
-        string? parent = Path.GetDirectoryName(path);
-        if (string.IsNullOrEmpty(parent)) return false;
-        int id = _ix.FindPath(parent);
-        return id >= 0 && (_ix.Flags[id] & (F.NoEnter | F.Folder)) == F.Folder;
-    }
-
-    // A rename keeps what the index knows below a folder. Only done when the disk agrees that it happened.
-    private bool TryRename(ref Step step)
-    {
-        if (step.Now is null) return false;
-        // On a file system that ignores case, a rename that only changes case leaves the old path "there".
-        bool caseOnly = !_ix.CaseSensitive && string.Equals(step.OldPath, step.Path, StringComparison.OrdinalIgnoreCase);
-        if (step.OldNow is not null && !caseOnly) return false;
-        NameIndex ix = _ix;
-        int id = ix.FindPath(step.OldPath!);
-        if (id < 0 || (ix.Flags[id] & F.Root) != 0) return false;
-        var now = step.Now.Value;
-        if (ix.IsFolder(id) != ((now.Flags & F.Folder) != 0)) return false;
-        string? parentPath = Path.GetDirectoryName(step.Path);
-        if (string.IsNullOrEmpty(parentPath)) return false;
-        int parent = ix.FindPath(parentPath);
-        if (parent < 0 || (ix.Flags[parent] & (F.NoEnter | F.Folder)) != F.Folder) return false;
-        string name = step.TrueName ?? Path.GetFileName(step.Path);
-        if (name.Length == 0) return false;
-        int target = ix.Find(parent, name);
-        if (target >= 0 && target != id) ix.Remove(target); // it was written over
-        bool folder = ix.IsFolder(id);
-        bool enter = !folder || (now.Enter && _rules.MayEnter(name, step.Path));
-        if (ix.Parent[id] != parent) ix.Move(id, parent);
-        if (!string.Equals(ix.GetName(id), name, StringComparison.Ordinal)) id = ix.Rename(id, name);
-        ix.SetInfo(id, now.Size, folder ? ix.Mtime[id] : now.Mtime, now.Flags);
-        if (folder && !enter && (ix.Flags[id] & F.NoEnter) == 0)
-        {
-            ix.RemoveChildren(id);
-            ix.SetFlag(id, F.NoEnter, true);
-            ix.SetFlag(id, F.Listed, false);
-        }
-        return true;
-    }
-
-    private void Reconcile(string path, (long Size, long Mtime, ushort Flags, bool Enter)? now, bool gone, string? trueName, ref List<string>? newFolders)
-    {
-        NameIndex ix = _ix;
-        int id = ix.FindPath(path);
-        if (now is null)
-        {
-            // Only what the disk clearly says is gone. When its root is away, everything on it gives an error.
-            if (gone && id >= 0 && (ix.Flags[id] & F.Root) == 0) ix.Remove(id);
-            return;
-        }
-        var info = now.Value;
-        bool folder = (info.Flags & F.Folder) != 0;
-        if (id >= 0 && (ix.Flags[id] & F.Root) != 0) return;
-        if (id >= 0 && ix.IsFolder(id) != folder)
-        {
-            ix.Remove(id);
-            id = -1;
-        }
-        if (id >= 0)
-        {
-            // Same entry, other spelling on disk (capitals; on macOS also the form of accented letters).
-            if (trueName is not null && !string.Equals(ix.GetName(id), trueName, StringComparison.Ordinal) && ix.Find(ix.Parent[id], trueName) == id)
-                id = ix.Rename(id, trueName);
-            // A folder's stored time is the one its last listing was made against; a change event is no listing.
-            ix.SetInfo(id, info.Size, folder ? ix.Mtime[id] : info.Mtime, info.Flags);
-            return;
-        }
-        string? parentPath = Path.GetDirectoryName(path);
-        if (string.IsNullOrEmpty(parentPath)) return;
-        int parent = ix.FindPath(parentPath);
-        if (parent < 0 || (ix.Flags[parent] & (F.NoEnter | F.Folder)) != F.Folder) return;
-        string name = Path.GetFileName(path);
-        if (name.Length == 0 || ix.RootIdOf(path) >= 0) return;
-        bool enter = folder && info.Enter && _rules.MayEnter(name, path);
-        // Time 0 for a new folder: whatever happens, the next catch-up lists it.
-        ix.Add(parent, name, info.Size, folder ? 0 : info.Mtime, (ushort)(info.Flags | (folder && !enter ? F.NoEnter : 0)));
-        if (enter) (newFolders ??= []).Add(path);
     }
 
     public void Dispose()

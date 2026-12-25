@@ -64,47 +64,6 @@ public static class EngineDefaults
     ];
 }
 
-/// <summary>The user's list of folders that are not opened while scanning.</summary>
-internal sealed class ExcludeList
-{
-    private readonly HashSet<string> _names;
-    private readonly HashSet<string>.AlternateLookup<ReadOnlySpan<char>> _nameLookup;
-    private readonly List<string> _patterns = [];
-    private readonly HashSet<string> _paths;
-    private readonly bool _ignoreCase;
-
-    /// <summary>The list as the user wrote it. Rust reads it the same way (rules.rs).</summary>
-    public IReadOnlyList<string> Patterns { get; }
-
-    public ExcludeList(IEnumerable<string> patterns, bool caseSensitive)
-    {
-        Patterns = [.. patterns.Select(pattern => pattern ?? "")];
-        _ignoreCase = !caseSensitive;
-        StringComparer comparer = caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
-        _names = new HashSet<string>(comparer);
-        _paths = new HashSet<string>(comparer);
-        _nameLookup = _names.GetAlternateLookup<ReadOnlySpan<char>>();
-        foreach (string raw in Patterns)
-        {
-            string pattern = (raw ?? "").Trim();
-            if (pattern.Length == 0) continue;
-            if (pattern.IndexOfAny(['/', '\\']) >= 0) _paths.Add(Trim(pattern));
-            else if (pattern.IndexOfAny(['*', '?']) >= 0) _patterns.Add(pattern);
-            else _names.Add(pattern);
-        }
-    }
-
-    private static string Trim(string path) => path.Length > 1 ? path.TrimEnd('/', '\\') is { Length: > 0 } t ? t : path : path;
-
-    public bool IsExcluded(ReadOnlySpan<char> name, string fullPath)
-    {
-        if (_nameLookup.Contains(name)) return true;
-        foreach (string pattern in _patterns)
-            if (FileSystemName.MatchesSimpleExpression(pattern, name, _ignoreCase)) return true;
-        return _paths.Count > 0 && _paths.Contains(Trim(fullPath));
-    }
-}
-
 public static class CloudFiles
 {
     // Windows: FILE_ATTRIBUTE_OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS.

@@ -8,6 +8,7 @@ namespace OddExplorer.Engine.Tests;
 /// away) gives an error for everything in it. Its entries stay in the index. Only what the disk clearly says is
 /// gone leaves, and only while the root answers.
 /// </summary>
+[Collection(ReadingFoldersTests.OneWay)]
 public class AwayTests
 {
     private static TempFolder Tree()

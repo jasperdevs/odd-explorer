@@ -130,7 +130,8 @@ public sealed class ProgramTests : IDisposable
         if (program.ExitCode == 0)
             return; // it was done already
         Assert.Equal(130, program.ExitCode);
-        Assert.Empty(_room.Names("To"));
+        // Where a drive copies in no time it can be there, but then all of it.
+        Assert.All(_room.Names("To"), name => Assert.Equal(("big.bin", 400L << 20), (name, new FileInfo(_room["To/" + name]).Length)));
     }
 
     [DllImport("libc")]

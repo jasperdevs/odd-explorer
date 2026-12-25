@@ -74,6 +74,11 @@ internal static class Core
         return state;
     }
 
+    /// <summary>Names as they are searched (see fold.rs): the same bytes as Folding.FoldToBytes gives.</summary>
+    public static byte[][] Fold(IReadOnlyCollection<string> names) =>
+        Border.Run("fold", new Question().List(names, static (ask, name) => ask.Bytes(Units(name))),
+            static (ref Answer answer) => answer.List(static (ref Answer one) => one.Bytes().ToArray()));
+
     /// <summary>One folder of a walk. The listing is only good until this is back.</summary>
     public delegate void Visit(string path, int state, long time, Scanner.Listing listing);
 

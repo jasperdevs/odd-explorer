@@ -231,13 +231,20 @@ thread and the count, and to search again when someone really scrolls past them;
 | a new file is in the results after | 267 to 902 ms (events are collected for 200 ms, on purpose) | |
 | new process, saved index: first results after | 73 to 319 ms | |
 | new process: caught up with the disk after / processor time | 0.27 to 1.5 s / 0.6 to 1.9 s | |
+| the reread of every folder after that, one slow thread | 1.1 to 13.7 s more, 1.1 to 4.2 s of processor time | |
 
 Reading folders moved to Rust on December 25, 2026. Measured in turns on the same tree (the middle of 5, other
 programs using 79 % of the processors): the first index with 8 threads took 0.54 s with C# and 0.42 s with Rust,
 reading into the index alone 0.40 s and 0.30 s. With one thread, and with one question for each folder, both take
 the same time. The whole table, the try that lost, and the comparison with odd-suite's walk are in
 [SPEED.md](SPEED.md#the-move-to-rust-part-by-part).
-| the reread of every folder after that, one slow thread | 1.1 to 13.7 s more, 1.1 to 4.2 s of processor time | |
+
+The index is finished in Rust too (December 25, 2026) and waits for the search before the app uses it. It gives entry
+for entry what the one in C# gives (`IndexTests`). It is smaller: 72.4 bytes for each entry in memory instead of
+78.0, 70.3 instead of 76.9 in the file, because a name that is the same after folding is kept once. In speed nothing
+certain came out on a computer that was fully busy: scans the same, filling alone 0.51 s for a million entries, and
+almost three times slower than C# where C# hands every entry over one by one, which the app will not do. The tables
+are in the same place.
 
 **Text inside files**: 5000 made-up documents, 27.6 MB of text, one run
 

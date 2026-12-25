@@ -23,9 +23,7 @@ pub fn walk<E: Send>(
     threads: usize,
     visit: impl Fn(&[u16], State, &Listing) -> Result<(), E> + Sync,
 ) -> Result<(), E> {
-    let roots: Vec<_> = roots.into_iter().map(|path| Waiting { path, changed: None }).collect();
-    let pile =
-        Pile { state: Mutex::new(Left { open: roots.len(), folders: roots, error: None }), more: Condvar::new() };
+    let pile = Pile::new(roots.into_iter().map(|path| Waiting { path, changed: None }).collect());
     let work = || {
         let mut lister = Lister::default();
         let mut inside = Vec::new();
@@ -34,7 +32,7 @@ pub fn walk<E: Send>(
             let state = lister.list(&folder.path, folder.changed);
             let Listing { names, items, .. } = &mut lister.listing;
             for item in items {
-                if item.flags & (FOLDER | NO_ENTER) != FOLDER {
+                if item.flags & FOLDER == 0 {
                     continue;
                 }
                 let mut path = Units::with_capacity(folder.path.len() + 1 + 64);
@@ -45,7 +43,9 @@ pub fn walk<E: Send>(
                 let name_at = path.len();
                 path.extend(item.units(names));
                 if rules.is_root(&path) {
-                    item.flags |= LEFT_OUT;
+                    item.flags |= LEFT_OUT; // also a link: a root of its own is listed there, not twice
+                } else if item.flags & NO_ENTER != 0 {
+                    // A link, or only in a cloud.
                 } else if rules.keeps_out(&path[name_at..], &path) {
                     item.flags |= NO_ENTER;
                 } else {
@@ -70,28 +70,34 @@ pub fn walk<E: Send>(
             odd_border::join(other);
         }
     });
-    let state = pile.state.into_inner().unwrap_or_else(PoisonError::into_inner);
-    state.error.map_or(Ok(()), Err)
+    pile.end()
 }
 
-/// The folders that still have to be read.
-struct Pile<E> {
-    state: Mutex<Left<E>>,
+/// The folders that still have to be read, for all threads of one walk.
+pub(crate) struct Pile<T, E> {
+    state: Mutex<Left<T, E>>,
     more: Condvar,
 }
 
-struct Left<E> {
-    folders: Vec<Waiting>,
+struct Left<T, E> {
+    folders: Vec<T>,
     /// How many are on the pile or being read. At 0 everything is done.
     open: usize,
     error: Option<E>,
 }
 
-impl<E> Pile<E> {
-    fn lock(&self) -> MutexGuard<'_, Left<E>> {
+impl<T, E> Pile<T, E> {
+    pub(crate) fn new(first: Vec<T>) -> Self {
+        Self { state: Mutex::new(Left { open: first.len(), folders: first, error: None }), more: Condvar::new() }
+    }
+    /// When all threads are through: the error that ended it early, if one did.
+    pub(crate) fn end(self) -> Result<(), E> {
+        self.state.into_inner().unwrap_or_else(PoisonError::into_inner).error.map_or(Ok(()), Err)
+    }
+    fn lock(&self) -> MutexGuard<'_, Left<T, E>> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
-    fn next(&self) -> Option<Waiting> {
+    pub(crate) fn next(&self) -> Option<T> {
         let mut state = self.lock();
         loop {
             if state.open == 0 {
@@ -104,7 +110,7 @@ impl<E> Pile<E> {
             state = self.more.wait(state).unwrap_or_else(PoisonError::into_inner);
         }
     }
-    fn add(&self, folders: &mut Vec<Waiting>) {
+    pub(crate) fn add(&self, folders: &mut Vec<T>) {
         if folders.is_empty() {
             return;
         }
@@ -119,7 +125,7 @@ impl<E> Pile<E> {
         drop(state);
         if many == 1 { self.more.notify_one() } else { self.more.notify_all() }
     }
-    fn stop(&self, error: Option<E>) {
+    pub(crate) fn stop(&self, error: Option<E>) {
         let mut state = self.lock();
         state.open = 0;
         state.folders.clear();
@@ -128,10 +134,10 @@ impl<E> Pile<E> {
     }
 }
 
-/// Counts a folder as done, also when `visit` panics. Otherwise the other threads would wait forever.
-struct Done<'a, E>(&'a Pile<E>);
+/// Counts a folder as done, also when its thread panics. Otherwise the other threads would wait forever.
+pub(crate) struct Done<'a, T, E>(pub(crate) &'a Pile<T, E>);
 
-impl<E> Drop for Done<'_, E> {
+impl<T, E> Drop for Done<'_, T, E> {
     fn drop(&mut self) {
         if std::thread::panicking() {
             return self.0.stop(None);

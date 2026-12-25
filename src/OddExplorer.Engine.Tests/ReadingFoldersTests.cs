@@ -7,8 +7,16 @@ namespace OddExplorer.Engine.Tests;
 /// has to be the same afterwards, entry for entry: names, sizes, times, what each entry is, and which folders
 /// nobody enters. The C# way stays in the code for as long as a program can start without the Rust library.
 /// </summary>
+[Collection(OneWay)]
 public class ReadingFoldersTests
 {
+    /// <summary>
+    /// Core.Allowed is one switch for the whole program. Tests that turn it, or that need Rust to be on, are in this
+    /// one collection, so that they run one after the other: beside each other, one would turn it back under the
+    /// other, "Rust" would be compared with "Rust", and the switch could stay off for the rest of the run.
+    /// </summary>
+    internal const string OneWay = "Rust or C#: one at a time";
+
     /// <summary>Everything in the index after a scan, one line for each entry, in the order of the paths.</summary>
     internal static List<string> Scan(TempFolder tree, bool rust, int threads, string[] excluded, string[] otherRoots,
         NameIndex? index = null, ScanMode mode = ScanMode.Full)

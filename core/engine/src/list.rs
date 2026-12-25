@@ -98,6 +98,24 @@ impl Lister {
             }
         }
     }
+
+    /// Only the folder's own time: when a name in it last came, went or changed. 0 when it can't be told.
+    pub fn time(&self, path: &[u16]) -> i64 {
+        system::time(path)
+    }
+}
+
+/// True only when the disk says clearly that this folder is gone (nothing has its name any more, or a file
+/// has), and the root it lies in is there and answers. A stick that is pulled out, a computer on the network
+/// that is off or a root that was moved away give an error for everything in them. That is no reason to forget
+/// their files: a later catching up would not bring them back, because the times of their folders did not change.
+pub fn really_gone(folder: &[u16], root: &[u16]) -> bool {
+    let gone = match std::fs::symlink_metadata(system::as_written(folder)) {
+        // A link where the folder was is left to the listing of the folder above, which sees what it is now.
+        Ok(now) => !(now.is_dir() || now.file_type().is_symlink()),
+        Err(error) => system::not_found(&error),
+    };
+    gone && system::is_folder(root)
 }
 
 /// The year 1970 in ticks.
@@ -149,6 +167,19 @@ mod system {
 
     pub fn is_folder(path: &[u16]) -> bool {
         std::fs::metadata(as_written(path)).is_ok_and(|data| data.is_dir())
+    }
+
+    /// "There is no such file" and "there is no such path", and nothing else: Rust also calls a computer on the
+    /// network that does not answer "not found".
+    pub fn not_found(error: &io::Error) -> bool {
+        matches!(error.raw_os_error(), Some(2 | 3))
+    }
+
+    pub fn time(path: &[u16]) -> i64 {
+        // 0x80: only to ask about it. The flag is what opens a folder.
+        let folder =
+            OpenOptions::new().access_mode(0x80).share_mode(7).custom_flags(0x0200_0000).open(as_written(path));
+        folder.and_then(|folder| folder::written(&folder)).map_or(0, ticks)
     }
 
     pub fn read(lister: &mut Lister, path: &[u16], _changed: Option<i64>) -> io::Result<()> {
@@ -213,6 +244,14 @@ mod system {
 
     pub fn is_folder(path: &[u16]) -> bool {
         fs::metadata(as_written(path)).is_ok_and(|data| data.is_dir())
+    }
+
+    pub fn not_found(error: &io::Error) -> bool {
+        matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
+    }
+
+    pub fn time(path: &[u16]) -> i64 {
+        fs::symlink_metadata(as_written(path)).map_or(0, |data| ticks(&data))
     }
 
     pub fn read(lister: &mut Lister, path: &[u16], changed: Option<i64>) -> io::Result<()> {

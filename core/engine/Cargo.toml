@@ -15,9 +15,16 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 odd-border = { path = "../border" }
 
-# Only to measure our own walk beside the shared one: examples/walks.rs.
+# macOS takes a letter with its accent in one part and in two parts for the same name, so there the index has to as
+# well: fold::same_in_any_form. Windows and Linux keep such names apart and do not carry the tables.
+[target.'cfg(target_os = "macos")'.dependencies]
+unicode-normalization = { version = "=0.1.26", default-features = false }
+
+# odd-walk only to measure our own walk beside the shared one: examples/walks.rs.
+# unicode-normalization so that the tests of the comparison for macOS run on every system.
 [dev-dependencies]
 odd-walk = { path = "../walk" }
+unicode-normalization = { version = "=0.1.26", default-features = false }
 
 [lints]
 workspace = true

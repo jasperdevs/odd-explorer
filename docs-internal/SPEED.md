@@ -180,6 +180,91 @@ piece of memory for every name. Ours asks the folder's handle directly (`core/bo
 Not measured: Linux and macOS (the Rust code for them builds and passes the linter here, and has never run), a
 quiet computer, more than 200,000 files, a slow disk or a network folder.
 
+### 2. The index in memory and on disk: Rust is ready and smaller, the app still uses C#
+
+The index exists in Rust now (`core/engine/src/index.rs`, `fill.rs`, `store.rs`) and gives entry for entry what the
+one in C# gives (`IndexTests`: the same 21,000 made-up changes three times over, the same scans of the same awkward
+files, saving and loading). **The app does not use it yet.** The search in C# reads the index directly, and an index
+on the other side of the border would have to be copied for every search. So the switch waits until searching and
+ranking have moved, and no old code is deleted in this part.
+
+Measured on December 25, 2026, on the same computer, 5 times each, in turns: the middle, with the lowest and highest
+in brackets. **The computer was fully busy the whole time**: other programs used 97 % of all processors in the first
+table and 92 to 96 % in the third, no repetition began in a quiet moment, and everything ran hidden at below-normal
+priority. The times are therefore several times what a quiet computer gives, and they jump. Only a difference that
+shows in every run means something. The sizes are exact.
+
+1,000,001 made-up entries, 51,012 of them folders, the same for both (`speed index 1000000 5`). C# hands every
+entry and every question to Rust across the border, which is not how the app will do it:
+
+| | C# | Rust, asked by C# | |
+|---|---|---|---|
+| Memory for each entry | 78.0 bytes | 72.4 bytes | Rust is 7 % smaller |
+| The saved file for each entry | 76.9 bytes | 70.3 bytes | Rust is 9 % smaller |
+| Filling: every entry handed over one by one | 1.186 s (0.797 to 1.249) | 3.234 s (2.241 to 4.379) | **Rust loses**: almost 3 times as long |
+| Is this name in this folder? | 837 ns (384 to 14,181) | 994 ns (855 to 6,549) | Rust a little behind, with the way across in it |
+| Saving | 160 ms (134 to 492) | 178 ms (130 to 618) | the same |
+| Loading the file, sums checked | 109 ms (70 to 156) | 191 ms (63 to 310) | nothing this computer can show |
+| Removing every tenth file | 61 ms | 79 ms | one run each |
+| Pressing out the removed ones | 1,112 ms | 1,060 ms | one run each |
+
+With 100,001 entries, in a run where other programs used 54 %: filling 0.055 s and 0.053 s, finding a name 405 ns
+and 596 ns, saving 13 ms and 10 ms, loading 4 ms and 6 ms, 77.5 and 70.5 bytes for each entry.
+
+The Rust index alone, without C# and the way to it, on the same million entries (`core/engine/examples/index.rs`).
+This is a run of its own, right after the one above, so it is **not** in turns with C#:
+
+| | Rust alone |
+|---|---|
+| Filling | 0.508 s (0.490 to 0.562) |
+| Is this name in this folder? | 1,225 ns (891 to 1,534) |
+| Saving: copying the index, the only part during which it is held | 27 ms (21 to 126) |
+| Saving: the sums | 9 ms (7 to 120) |
+| Saving: writing the file and waiting for the disk | 72 ms (67 to 370) |
+| Loading the file, sums checked | 81 ms (59 to 433) |
+| Removing every tenth file | 19 ms |
+| Pressing out the removed ones | 561 ms |
+
+Scans on the 200,000 empty files in 12,001 folders (`speed index-tree`). On the left is what the app does today:
+Rust reads the folders, C# keeps the index. On the right Rust reads and puts what it reads straight into its own
+index. Two runs of 5 rounds each:
+
+| | Rust reads, C# keeps the index | Rust reads and keeps the index |
+|---|---|---|
+| Everything into an empty index, 8 threads | 0.580 s (0.327 to 0.755), 0.328 s (0.270 to 1.342) | 0.623 s (0.260 to 0.760), 0.412 s (0.328 to 0.643) |
+| The same, 1 thread | 8.225 s (2.564 to 10.738), 1.434 s (1.314 to 2.154) | 2.403 s (2.153 to 5.284), 1.493 s (1.306 to 1.864) |
+| Catching up when nothing changed, 8 threads | 0.395 s (0.187 to 0.788), 0.278 s (0.151 to 0.688) | 0.206 s (0.144 to 0.344), 0.225 s (0.127 to 0.300) |
+| The same, 1 thread | 1.206 s (0.673 to 1.913), 0.647 s (0.534 to 6.264) | 1.325 s (0.963 to 1.988), 0.605 s (0.499 to 0.749) |
+| Reading everything again and comparing, 8 threads | 0.384 s (0.238 to 0.773), 0.326 s (0.260 to 0.627) | 0.386 s (0.250 to 0.696), 0.369 s (0.253 to 0.885) |
+| The same, 1 thread | 2.737 s (2.252 to 13.739), 1.614 s (1.231 to 5.008) | 4.237 s (2.678 to 4.739), 1.594 s (1.276 to 1.843) |
+
+What it says, plainly:
+
+- **The Rust index is smaller, and that is certain**: 5.6 bytes less for each entry in memory, 6.6 bytes less in the
+  file. How: a name that is the same after folding (small letters, no accents, which most file names are) is kept
+  once and not twice. Everything else is laid out as in C#.
+- **Handing entries over one by one is where Rust loses**, by almost three times with a million entries. Every entry
+  is written into a message, crosses, and is read again. That is why a scan in Rust puts what it reads into the index
+  itself, and nothing of it crosses. The watcher hands over a few changes at a time, where 2 to 3 millionths of a
+  second for each do not count.
+- **Scans: no difference that this computer can show.** Catching up with 8 threads was faster in Rust in both runs
+  (0.21 s and 0.23 s against 0.40 s and 0.28 s). A first index with 8 threads was a little slower in Rust in both
+  (0.62 s and 0.41 s against 0.58 s and 0.33 s). The ranges lie over each other in every row. With one thread the
+  left side has a helper that the right side has not: there Rust reads on its thread while C# keeps the index on
+  another, and on the right one thread does both.
+- Filling alone took Rust 0.51 s for a million entries, and C# 0.8 to 1.25 s in its own run. They did not run in
+  turns, so this is a hint and no result. The same holds for pressing out the removed ones (0.56 s and 1.1 s).
+- Finding a name, saving and loading: nothing certain. These are the rows to measure again on a quiet computer.
+
+Kept: the index in Rust, as the one to switch to, because it is smaller and nowhere slower in a way that showed
+twice. Not yet used, see above. Comparing the two entry by entry found a fault that the index in C# had as well, now
+mended in both: an entry that was added just when the table of names grew was in that table twice, and was still
+found after it was removed.
+
+Not measured: a quiet computer, Linux and macOS (the code builds and passes the linter for both, and the comparison
+for the Mac's way with accents has its test, but none of it has run there), more than a million entries, an index
+file that is not in the system's cache, and memory mapping of the file, which is not built.
+
 ## Against the goals
 
 | Goal | Measured | |
@@ -228,6 +313,20 @@ pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 600 -Log $env:TEMP\spee
 pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 1700 -Log $env:TEMP\speed.txt -Run "$bench speed walk $tree"
 pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 500 -Folder core -Run "cargo run --release --locked -p odd-engine --example walks -- $tree"
 pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 300 -Log $env:TEMP\speed.txt -Run "$bench clean $tree"
+```
+
+The index, C# beside Rust. `speed index` needs no files on the disk, only the list of made-up entries that it
+writes for the measuring in Rust alone. `speed index-tree` needs the tree of `speed make`:
+
+```
+$entries = "$env:TEMP\oddexplorer-entries"
+New-Item -ItemType Directory -Force $entries | Out-Null
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 1500 -Log $env:TEMP\speed.txt -Run "$bench speed index 1000000 5 $entries\entries.bin"
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 1200 -Folder core -Run "cargo run --release --locked -p odd-engine --example index -- $entries\entries.bin 5"
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 600 -Log $env:TEMP\speed.txt -Run "$bench speed make 200000 $tree"
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 1500 -Log $env:TEMP\speed.txt -Run "$bench speed index-tree $tree 5"
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 300 -Log $env:TEMP\speed.txt -Run "$bench clean $tree"
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 300 -Log $env:TEMP\speed.txt -Run "$bench clean $entries"
 ```
 
 Anywhere else, the same without the hidden script: `dotnet run -c Release --project src/OddExplorer.Bench -- speed names 1000000`.
@@ -296,7 +395,8 @@ than the tree has, and then its time must not be used.
 - Nothing is measured on Linux or macOS yet. The workflow does it.
 - No other program is measured yet.
 - The move of the engine to Rust starts from these numbers. Every part that moves gets its rows here: C# and
-  Rust in turns, and which one was kept. Reading folders has moved. The index in memory and on disk, and searching
-  and ranking, are still C#.
+  Rust in turns, and which one was kept. Reading folders has moved. The index in memory and on disk is finished in
+  Rust and measured, but not used by the app until searching and ranking have moved too. Those are still C#.
+- The rows of part 2 are from a computer that was fully busy. They have to be taken again when it is quiet.
 - The C# way of reading folders is still in the code, for programs that start without the Rust library beside
   them. It goes when the apps bring the library too.

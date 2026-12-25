@@ -470,7 +470,13 @@ internal sealed class NameIndex
 
     private void SlotInsert(int id)
     {
-        if ((long)(_slotFill + 1) * 4 > (long)_slots.Length * 3) RebuildSlots(SlotCapacityFor(Math.Max(Live, 16) + Live / 4));
+        if ((long)(_slotFill + 1) * 4 > (long)_slots.Length * 3)
+        {
+            // The new table is made from all entries, and this one is among them already. Put in a second time,
+            // it stayed findable after it was removed.
+            RebuildSlots(SlotCapacityFor(Math.Max(Live, 16) + Live / 4));
+            return;
+        }
         InsertNoGrow(id);
     }
 

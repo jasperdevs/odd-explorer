@@ -109,6 +109,7 @@ public sealed class FindCommandTests : IDisposable
         _room.File("b10.txt", "1234567");
         _room.File("b9.txt", "1");
         _room.File("Zoo/in.txt", "12345");
+        await _room.Do("settings", "folders-first", "on"); // a Mac starts without
         Assert.Equal([_room["Zoo"], _room["b9.txt"], _room["b10.txt"]], (await _room.Do("list", _room.Files)).Lines);
         Assert.Equal([_room["Zoo"], _room["b10.txt"], _room["b9.txt"]], (await _room.Do("list", _room.Files, "--sort", "size")).Lines);
         await _room.Do("index", "build");

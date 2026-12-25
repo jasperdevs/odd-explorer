@@ -17,8 +17,16 @@ lost, are in `docs-internal/SPEED.md` and `docs-internal/ENGINE-NOTES.md`.
 | Part | Rust | Called from |
 |---|---|---|
 | Reading folders | `engine/src/list.rs` (one folder), `scan.rs` (a whole tree, several threads), `rules.rs` (which folders stay closed) | `src/OddExplorer.Engine/Core.cs`, used by `Scanner.cs` |
+| Folding names (capitals, accents, the letters that search treats alike) | `engine/src/fold.rs`, tables in `fold_table.rs` (made by `OddExplorer.Bench fold-table` from what .NET says, never by hand) | `Core.Fold`, so far only by tests |
+| The index in memory | `engine/src/index.rs` (the entries), `fill.rs` (a scan puts what it reads straight into it), `kept.rs` (how C# holds one and asks it) | `src/OddExplorer.Engine/CoreIndex.cs`, so far only by tests and the measuring program |
+| The index on disk | `engine/src/store.rs` | the same |
 
-The index in memory and on disk, and searching and ranking, are still C#.
+The index in Rust is finished and gives entry for entry what the one in C# gives (`IndexTests`), but **the app still
+uses the one in C#**: the search reads the index directly, and an index on the other side of the border would make
+every search copy it. The switch comes when searching and ranking have moved too. Then the old code goes.
+
+One library is used, and only in the build for macOS: `unicode-normalization`, because a Mac takes a letter with its
+accent in one part and in two parts for the same name. Everything else is the standard library.
 
 ## The one thing that differs from odd-suite
 
@@ -47,7 +55,9 @@ cargo test --workspace --locked
 dotnet test ../src/OddExplorer.Engine.Tests
 ```
 
-`ReadingFoldersTests` there reads the same awkward files both ways and compares every entry. GitHub runs all of it on
+`ReadingFoldersTests` there reads the same awkward files both ways and compares every entry. `FoldTests` folds the
+same names both ways, `IndexTests` makes the same changes and the same scans in both indexes and compares every
+entry, also after saving and loading. GitHub runs all of it on
 Windows, Mac and Linux, each on x64 and Arm64 (`.github/workflows/core.yml`).
 
 ## Measure it
@@ -56,5 +66,9 @@ Windows, Mac and Linux, each on x64 and Arm64 (`.github/workflows/core.yml`).
 dotnet run -c Release --project ../src/OddExplorer.Bench -- speed make 200000 <temp>/oddexplorer-speedtree
 dotnet run -c Release --project ../src/OddExplorer.Bench -- speed walk <temp>/oddexplorer-speedtree
 cargo run --release -p odd-engine --example walks -- <temp>/oddexplorer-speedtree
-dotnet run -c Release --project ../src/OddExplorer.Bench -- clean
+dotnet run -c Release --project ../src/OddExplorer.Bench -- speed index-tree <temp>/oddexplorer-speedtree
+dotnet run -c Release --project ../src/OddExplorer.Bench -- speed index 1000000 5 <temp>/oddexplorer-entries/entries.bin
+cargo run --release -p odd-engine --example index -- <temp>/oddexplorer-entries/entries.bin
+dotnet run -c Release --project ../src/OddExplorer.Bench -- clean <temp>/oddexplorer-speedtree
+dotnet run -c Release --project ../src/OddExplorer.Bench -- clean <temp>/oddexplorer-entries
 ```

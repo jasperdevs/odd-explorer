@@ -149,15 +149,15 @@ public sealed class SettingCommandTests : IDisposable
     [Fact]
     public async Task Export_import_and_reset()
     {
-        string file = _room["mine.json"];
-        await _room.Do("settings", "folders-first", "off");
+        string file = _room["mine.json"], usual = (await _room.Do("settings", "folders-first")).Out.Trim(), other = usual == "on" ? "off" : "on"; // a Mac starts with off
+        await _room.Do("settings", "folders-first", other);
         Assert.Equal([file], (await _room.Do("settings", "--export", file)).Lines);
         Assert.Equal(3, (await _room.Run("settings", "--export", file)).Code);
         Assert.Equal(3, (await _room.Run("settings", "--reset")).Code);
         await _room.Do("settings", "--reset", "--yes");
-        Assert.Equal("on", (await _room.Do("settings", "folders-first")).Out.Trim());
+        Assert.Equal(usual, (await _room.Do("settings", "folders-first")).Out.Trim());
         await _room.Do("settings", "--import", file, "--yes");
-        Assert.Equal("off", (await _room.Do("settings", "folders-first")).Out.Trim());
+        Assert.Equal(other, (await _room.Do("settings", "folders-first")).Out.Trim());
         Assert.Equal(1, (await _room.Run("settings", "--import", _room.File("x.json", "no settings"), "--yes")).Code);
         File.WriteAllText(_room.Home.Views, "{}");
         await _room.Do("settings", "--forget-views", "--yes");

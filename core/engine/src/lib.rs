@@ -2,10 +2,17 @@
 //! The C# side of every function here is in src/OddExplorer.Engine/Core.cs.
 #![forbid(unsafe_code)]
 
+pub mod fill;
+pub mod fold;
+mod fold_table;
+pub mod index;
+mod kept;
 pub mod list;
 pub mod rules;
 pub mod scan;
+pub mod store;
 
+use kept::{index_change, index_close, index_facts, index_load, index_new, index_rows, index_save, index_scan};
 use list::{LEFT_OUT, Lister, Listing, State};
 use odd_border::{Answer, Ask, Call, Kind, Result, Trouble, engine};
 use rules::{Rules, Units};
@@ -14,7 +21,7 @@ use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-engine! { walk, list }
+engine! { walk, list, fold, index_new, index_close, index_facts, index_change, index_rows, index_scan, index_save, index_load }
 
 /// A name or a path, as UTF-16 with the low byte first. Not as `path`, because that would first make a string of
 /// the system's kind out of it, for every single file.
@@ -24,6 +31,19 @@ fn units(ask: &mut Ask) -> Result<Units> {
 
 fn bytes_of(units: &[u16]) -> Vec<u8> {
     units.iter().flat_map(|unit| unit.to_le_bytes()).collect()
+}
+
+/// Names as they are searched: a list of names in UTF-16, and for each its folded bytes. For questions, and for
+/// the test that compares the folding with the one in C#.
+fn fold(ask: &mut Ask, call: &Call) -> Result<Answer> {
+    let names = ask.list(|ask| Ok(ask.bytes()?.to_vec()))?;
+    call.check()?;
+    let mut folded = Vec::new();
+    Ok(Answer::new().list(names.iter(), |to, name| {
+        folded.clear();
+        fold::fold_bytes(name, &mut folded);
+        to.bytes(&folded)
+    }))
 }
 
 /// Everything below these folders. Gives each folder as a part: its path, its time, whether it could be read, and
@@ -189,5 +209,7 @@ impl Drop for Sender<'_, '_, '_> {
     }
 }
 
+#[cfg(test)]
+mod fill_tests;
 #[cfg(test)]
 mod tests;

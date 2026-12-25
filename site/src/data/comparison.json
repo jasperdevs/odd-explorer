@@ -1,0 +1,29 @@
+{
+  "apps": ["OddExplorer", "File Explorer", "Files", "Directory Opus", "Total Commander", "OneCommander", "File Pilot", "Finder", "ForkLift", "Path Finder", "GNOME Files", "Dolphin"],
+  "home": [0, 1, 2, 3, 4, 7, 11],
+  "windows": [0, 1, 2, 3, 4, 5, 6],
+  "others": [0, 7, 8, 9, 10, 11],
+  "rows": [
+    ["c.systems", [null, "Windows, Mac, Linux"], [null, "Windows"], [null, "Windows"], [null, "Windows"], [null, "Windows"], [null, "Windows"], [null, "Windows"], [null, "Mac"], [null, "Mac"], [null, "Mac"], [null, "Linux"], [null, "Linux, Windows (test)"]],
+    ["c.price", [null, "c.free"], [null, "c.withWindows"], [null, "c.store"], [null, "c.trial"], [null, "c.tc"], [null, "c.home"], [null, "c.beta"], [null, "c.withMac"], [null, "c.fl"], [null, "c.pf"], [null, "c.free"], [null, "c.free"]],
+    ["c.open", ["yes", "GPL-3.0"], ["no"], ["yes", "MIT, MPL-2.0"], ["no"], ["no"], ["no"], ["no"], ["no"], ["no"], ["no"], ["yes", "GPL-3.0"], ["yes", "GPL-2.0"]],
+    ["c.tabs", ["yes"], ["yes"], ["yes"], ["yes"], ["yes"], ["yes"], ["yes"], ["yes"], ["yes"], ["yes"], ["yes"], ["yes"]],
+    ["c.panes", ["yes"], [null, "c.unknown"], ["yes"], ["yes"], ["yes"], ["yes"], ["yes"], [null, "c.unknown"], ["yes"], ["yes"], [null, "c.unknown"], ["yes"]],
+    ["c.rename", ["yes"], ["partly", "c.powertoys"], ["yes"], ["yes"], ["yes"], ["yes"], ["yes"], ["yes"], ["yes"], ["yes"], ["yes"], ["yes"]],
+    ["c.folderSizes", ["yes"], [null, "c.unknown"], ["yes"], ["yes"], [null, "c.unknown"], ["yes"], [null, "c.unknown"], ["yes", "c.listView"], [null, "c.unknown"], ["yes"], [null, "c.unknown"], ["yes"]],
+    ["c.duplicates", ["yes"], [null, "c.unknown"], [null, "c.unknown"], ["yes"], ["yes"], [null, "c.unknown"], [null, "c.unknown"], [null, "c.unknown"], [null, "c.unknown"], [null, "c.unknown"], [null, "c.unknown"], [null, "c.unknown"]]
+  ],
+  "about": [
+    {"id": "explorer", "app": 1, "sources": [["File Explorer in Windows", "https://support.microsoft.com/en-us/windows/file-explorer-in-windows-ef370130-1cca-9dc5-e0df-2f7416fe1cb1"], ["Keyboard shortcuts in Windows", "https://support.microsoft.com/en-us/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec"], ["PowerRename", "https://learn.microsoft.com/en-us/windows/powertoys/powerrename"]]},
+    {"id": "files", "app": 2, "sources": [["files.community", "https://files.community/"], ["Download", "https://files.community/download"], ["Source code", "https://github.com/files-community/Files"], ["Renaming, in its code", "https://github.com/files-community/Files/blob/main/src/Files.App/Actions/FileSystem/RenameAction.cs"]]},
+    {"id": "opus", "app": 3, "sources": [["gpsoft.com.au", "https://www.gpsoft.com.au/"]]},
+    {"id": "total", "app": 4, "sources": [["ghisler.com", "https://www.ghisler.com/"], ["All features", "https://www.ghisler.com/featurel.htm"], ["Price", "https://www.ghisler.com/order.htm"]]},
+    {"id": "one", "app": 5, "sources": [["onecommander.com", "https://www.onecommander.com/"]]},
+    {"id": "pilot", "app": 6, "sources": [["filepilot.tech", "https://filepilot.tech/"], ["Price", "https://filepilot.tech/pricing"]]},
+    {"id": "finder", "app": 7, "sources": [["Mac keyboard shortcuts", "https://support.apple.com/en-us/102650"], ["Rename files on Mac", "https://support.apple.com/guide/mac-help/rename-files-folders-and-disks-on-mac-mchlp1144/mac"], ["Folder sizes, MacRumors", "https://www.macrumors.com/how-to/reveal-finder-folder-sizes-macos/"]]},
+    {"id": "forklift", "app": 8, "sources": [["binarynights.com", "https://binarynights.com/"], ["Manual", "https://binarynights.com/manual"], ["Price", "https://binarynights.com/store"]]},
+    {"id": "path", "app": 9, "sources": [["cocoatech.io", "https://cocoatech.io/"], ["Price", "https://cocoatech.io/pricing"]]},
+    {"id": "gnome", "app": 10, "sources": [["Browse files", "https://help.gnome.org/users/gnome-help/stable/files-browse.html.en"], ["Rename multiple files", "https://help.gnome.org/users/gnome-help/stable/files-rename-multiple.html.en"], ["GNOME Files", "https://apps.gnome.org/Nautilus/"]]},
+    {"id": "dolphin", "app": 11, "sources": [["apps.kde.org", "https://apps.kde.org/dolphin/"], ["Quick tips", "https://docs.kde.org/trunk_kf6/en/dolphin/dolphin/quick-tips.html"], ["The Dolphin view", "https://docs.kde.org/trunk_kf6/en/dolphin/dolphin/dolphin-view.html"], ["Its settings", "https://docs.kde.org/trunk_kf6/en/dolphin/dolphin/configuring-dolphin.html"]]}
+  ]
+}

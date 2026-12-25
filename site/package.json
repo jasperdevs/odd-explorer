@@ -1,0 +1,32 @@
+{
+  "name": "oddexplorer-site",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "node scripts/check-locale.mjs && tsc -b && vite build && node scripts/write-pages.mjs && node scripts/check-links.mjs",
+    "check": "node scripts/check-links.mjs",
+    "lint:unused": "knip",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@fontsource-variable/onest": "^5.3.2",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "react-router": "^8.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.6.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "knip": "6.29.0",
+    "marked": "^18.4.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.1"
+  }
+}

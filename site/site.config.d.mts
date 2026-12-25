@@ -1,0 +1,11 @@
+export const origin: string;
+export const base: string;
+export const site: string;
+export const repo: string;
+export const oddSnap: string;
+export const released: boolean;
+export const newest: string;
+export const files: string[];
+export type Measured = { value: number | null; how: string };
+export const numbers: Record<"size" | "start" | "memory", Measured>;
+export const pictures: Record<string, string | null | undefined>;

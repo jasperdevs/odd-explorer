@@ -1,0 +1,14 @@
+{
+  "name": "OddExplorer",
+  "short_name": "OddExplorer",
+  "description": "A free file explorer for Windows, Mac, and Linux",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#FFFFFF",
+  "background_color": "#FFFFFF",
+  "icons": [
+    { "src": "assets/site/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/site/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -1,10 +1,17 @@
-20261225-123154
-click 1096 125
-key Ctrl+Alt+K
-wait 1500
-type letter
-wait 700
-key Down
-wait 500
+20261225-123214
+key Ctrl+L
+type C:\Users\runneradmin\Files\Try
+key Enter
+key Ctrl+F
+type photo
+wait 600
+key Ctrl+A
+type zzzqq
+wait 600
 key Esc
-wait 300
+key Ctrl+H
+wait 500
+key Ctrl+T
+key Alt+F4
+start
+wait 2000

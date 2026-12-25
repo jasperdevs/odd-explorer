@@ -1,26 +1,27 @@
-20261225-124247
-key Ctrl+W
-wait 300
-click 1274 160
-wait 300
-click 1200 603
-wait 800
-click 719 507
-wait 3000
-wait 20000
-key Esc
-wait 600
+20261225-124341
+click 700 650
 key Ctrl+F
 type letter
-wait 900
+wait 700
 key Esc
 key Esc
-wait 400
-key Tab
-wait 200
-key Tab
-wait 200
-key Tab
-wait 200
-key Tab
 wait 300
+click 1172 160
+wait 500
+key Esc
+key Alt+Up
+wait 400
+type try
+key Ctrl+C
+drag 430 296 430 264
+wait 1200
+key Ctrl+Z
+wait 700
+type try
+key Ctrl+C
+key Ctrl+L
+type /home/runner/Files/Try/Other
+key Enter
+wait 400
+key Ctrl+V
+wait 900

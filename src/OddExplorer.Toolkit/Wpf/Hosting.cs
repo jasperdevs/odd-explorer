@@ -434,20 +434,11 @@ internal sealed class WindowHost : AvaloniaWindow
         _scale = Scale;
         ApplyLook();
         SizeWasSet();
-        void Say(string what) => Console.Error.WriteLine($"FOCUS {DateTime.Now:HH:mm:ss.fff} {Handle:x} \"{Title}\" {what}; active {IsActive}, focused {FocusManager?.GetFocusedElement()?.GetType().Name ?? "nothing"}");
-        Say("made");
-        Opened += (_, _) => Say("opened");
-        Activated += (_, _) => Say("activated, before");
-        Deactivated += (_, _) => Say("deactivated");
-        Surface.View.GotFocus += (_, _) => Say("the view got it");
-        Surface.View.LostFocus += (_, _) => Say("the view lost it");
-        AddHandler(KeyDownEvent, (_, e) => Say($"key {e.Key} at {e.Source?.GetType().Name}"), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
         Activated += (_, _) =>
         {
             Surface.View.Focus();
             _window.WasActivated(true);
             _frame?.Update();
-            Say("activated, after");
         };
         Deactivated += (_, _) =>
         {

@@ -1,11 +1,5 @@
-20261225-190032
-click 594 181
-wait 3000
-click 497 181
-wait 2500
-click 594 181
-wait 2500
+20261225-190114
+click 719 481
+wait 6000
 click 700 280
 wait 1000
-click 1026 693
-wait 2500

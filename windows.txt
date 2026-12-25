@@ -1,14 +1,7 @@
-20261225-151300
-click 909 261
-wait 1200
-key F9
-wait 700
-key F9
-wait 300
-key Alt+P
-wait 200
-click 430 100
-key Home
-key Down
+20261225-151351
+double 700 15
 wait 900
-key Alt+P
+drag 977 400 1115 400
+wait 700
+drag 1115 400 1190 400
+wait 700

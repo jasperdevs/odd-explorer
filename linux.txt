@@ -1,3 +1,16 @@
-20261225-124152
-shell date; ps -eo pid,ppid,lstart,args | grep -iE 'chrom|firefox' | grep -v grep | cut -c1-150 | head -20
-wait 300
+20261225-124210
+shell kill 15111
+click 527 197
+wait 1200
+click 647 197
+wait 1000
+wait 8000
+key Esc
+wait 500
+key Super+Shift+F
+wait 900
+key Ctrl+T
+wait 500
+right 640 185
+wait 400
+key Esc

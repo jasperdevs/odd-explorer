@@ -1,16 +1,20 @@
-20261225-145818
-shell cd Job; cmp note5.txt Pack/Job/note5.txt && echo SAME1; cmp Pack/hello.txt Pack/Job/hello.txt && echo SAME2; cp ../Photos/'Photo 0001.jpg' a1.jpg; cp a1.jpg sub/a2.jpg; head -c 3000000 /dev/urandom > b1.bin; cp b1.bin sub/b2.bin; seq 1 1500 > c1.txt; cp c1.txt sub/c2.txt; ls -l
+20261225-145916
 key Escape
+wait 200
+click 1230 197
 key Escape
+wait 200
 key Escape
-wait 500
+wait 300
 click 1276 160
 wait 400
 click 1057 602
-wait 1000
-click 718 515
-wait 4000
-click 1047 197
 wait 500
-click 527 197
-wait 600
+click 718 515
+wait 2500
+click 374 275
+click 374 318
+wait 500
+click 1028 741
+wait 1200
+shell ls Job/b* Job/sub

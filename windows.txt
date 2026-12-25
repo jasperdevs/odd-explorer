@@ -1,5 +1,7 @@
-20261225-120128
-click 855 357
+20261225-120159
+key Win+Shift+F
+type report
 key Esc
-move 700 500
+key Esc
 click 900 666
+wait 1500

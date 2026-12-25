@@ -221,6 +221,58 @@ public class WatchTests
     }
 
     [Fact]
+    public async Task A_file_made_right_before_its_folder_is_renamed_is_found()
+    {
+        using var data = new TempFolder("data");
+        using TempFolder tree = Tree();
+        using SearchEngine engine = await EngineTests.Started(data, Live(), tree.Path);
+        engine.Feed!.Stop(tree.Path); // only the events made up below arrive
+
+        // Both events are looked at when the folder has its new name already: nothing is at the first one's path.
+        string made = tree.File("docs/old/made.txt"), deep = tree.File("docs/old/deep/er/made too.txt");
+        Directory.Move(tree.Sub("docs", "old"), tree.Sub("docs", "new"));
+        engine.Feed.SimulateEvent(made, null, true);
+        engine.Feed.SimulateEvent(deep, null, true);
+        engine.Feed.SimulateEvent(tree.Sub("docs", "new"), tree.Sub("docs", "old"), true);
+        await SameAsDisk(engine, tree);
+        Assert.Equal(tree.Sub("docs", "new"), engine.Search("made.txt").Rows.Single().Folder);
+    }
+
+    [Fact]
+    public async Task A_folder_that_was_read_before_it_was_watched_is_looked_at_again()
+    {
+        using var data = new TempFolder("data");
+        using TempFolder tree = Tree();
+        using SearchEngine engine = await EngineTests.Started(data, Live(), tree.Path);
+        engine.Feed!.Stop(tree.Path); // only the events made up below arrive
+
+        // Linux: a scan was in the folders before .NET watched them, and nobody reports the files made in between.
+        tree.File("docs/old/unreported.txt");
+        tree.File("docs/old/deep/er/unreported too.txt");
+        engine.Feed.SimulateEvent(tree.Sub("docs", "old"), null, true);
+        await SameAsDisk(engine, tree);
+    }
+
+    [Fact]
+    public async Task What_changes_while_folders_are_read_is_looked_at_once_more_afterwards()
+    {
+        using var data = new TempFolder("data");
+        using TempFolder tree = Tree();
+        using SearchEngine engine = await EngineTests.Started(data, Live(), tree.Path);
+        engine.Feed!.Stop(tree.Path); // only the events made up below arrive
+
+        engine.Feed.ReadingBegins();
+        string made = tree.File("docs/made.txt");
+        engine.Feed.SimulateEvent(made, null, true);
+        await Wait.Until(() => engine.Search("made.txt").Total == 1, "a change counts at once, also during a scan");
+        // The names of a folder that was read before the file was made: the file leaves the index again.
+        engine.Index.Do(new CoreIndex.Changes().Remove(engine.Index.FindPath(made)));
+        Assert.Equal(0, engine.Search("made.txt").Total);
+        engine.Feed.ReadingEnded();
+        await SameAsDisk(engine, tree);
+    }
+
+    [Fact]
     public async Task A_reported_overflow_starts_a_catch_up()
     {
         using var data = new TempFolder("data");

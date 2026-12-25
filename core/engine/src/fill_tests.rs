@@ -1,7 +1,7 @@
 //! The scan into the index on made-up folders in the temp folder, without C#.
 
 use crate::fill::{self, Counts, Mode, Seed};
-use crate::index::{FOLDER, Index, LISTED, NO_ENTER, OFFLINE};
+use crate::index::{FOLDER, Index, JUST_CHANGED, LISTED, NO_ENTER, OFFLINE};
 use crate::rules::{Rules, Units};
 use std::collections::BTreeMap;
 use std::fs;
@@ -45,6 +45,7 @@ fn scan(index: &RwLock<Index>, root: &Path, mode: Mode, threads: usize, rules: &
 }
 
 /// Every living entry by its path below the root, with size and flags. Folders also say whether they were listed.
+/// Which of them had just changed is left out: that is a matter of how fast the test is.
 fn all(index: &RwLock<Index>, root: &Path) -> BTreeMap<String, (i64, u16)> {
     let index = index.read().unwrap();
     let mut found = BTreeMap::new();
@@ -57,7 +58,10 @@ fn all(index: &RwLock<Index>, root: &Path) -> BTreeMap<String, (i64, u16)> {
         let path = String::from_utf16_lossy(&path);
         let below = path.strip_prefix(root.to_str().unwrap()).expect("everything lies below the root");
         let below = below.trim_start_matches(std::path::MAIN_SEPARATOR).replace(std::path::MAIN_SEPARATOR, "/");
-        assert!(found.insert(below, (index.size(id), index.flags(id))).is_none(), "{path} is there twice");
+        assert!(
+            found.insert(below, (index.size(id), index.flags(id) & !JUST_CHANGED)).is_none(),
+            "{path} is there twice"
+        );
     }
     found
 }
@@ -99,8 +103,6 @@ fn a_second_scan_finds_what_came_went_and_changed() {
         scan(&index, &tree.0, Mode::Full, 4, &Rules::default());
         let before = all(&index, &tree.0);
 
-        // A step in the clock of the disk, so that every changed folder has a new time for sure.
-        std::thread::sleep(std::time::Duration::from_millis(30));
         let kept = tree.0.join("a0/b0/c0");
         fs::remove_file(kept.join("File 3.txt")).unwrap();
         fs::write(kept.join("File 4.txt"), b"now much longer than before").unwrap();
@@ -192,8 +194,14 @@ fn a_root_that_is_gone_stays_and_a_folder_that_is_gone_leaves() {
     scan(&index, &tree.0, Mode::Full, 2, &Rules::default());
     let live = index.read().unwrap().live();
     let inner = index.read().unwrap().find_path(&units(&tree.0.join("a0"))).expect("it was read");
-    let seeds = vec![Seed { id: inner, path: units(&tree.0.join("not there")), list: true }];
-    fill::scan(&index, seeds, Mode::Full, 1, &Rules::default(), &Counts::default(), |_| Ok::<_, ()>(())).unwrap();
+    // Nothing where the index does not have the folder: it was moved since, and is not gone.
+    let seeds = |path: &str| vec![Seed { id: inner, path: units(&tree.0.join(path)), list: true }];
+    let look =
+        |seeds| fill::scan(&index, seeds, Mode::Full, 1, &Rules::default(), &Counts::default(), |_| Ok::<_, ()>(()));
+    look(seeds("not there")).unwrap();
+    assert_eq!(index.read().unwrap().live(), live);
+    fs::remove_dir_all(tree.0.join("a0")).unwrap();
+    look(seeds("a0")).unwrap();
     assert!(!index.read().unwrap().is_valid(inner) && index.read().unwrap().live() < live);
 
     let live = index.read().unwrap().live();

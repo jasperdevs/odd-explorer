@@ -3,7 +3,9 @@
 //! once. Only the short moment in which a folder's entries go into the index is one after the other.
 
 use crate::fold;
-use crate::index::{self, CLOUD, DELETED, FOLDER, FROM_DISK, Index, LISTED, NO_ENTER, Name, OFFLINE, ROOT};
+use crate::index::{
+    self, CLOUD, DELETED, FOLDER, FROM_DISK, Index, JUST_CHANGED, LISTED, NO_ENTER, Name, OFFLINE, ROOT,
+};
 use crate::list::{self, LEFT_OUT, Lister, Listing, State};
 use crate::rules::{Rules, Units};
 use crate::scan::{Done, Pile};
@@ -177,7 +179,7 @@ impl Index {
         &mut self,
         folder: i32,
         found: &Found,
-        folder_changed: i64,
+        (folder_changed, just_changed): (i64, bool),
         mode: Mode,
         children: Option<&Children>,
         mut go_on: impl FnMut(usize, i32, bool),
@@ -213,8 +215,9 @@ impl Index {
                 self.flags[id as usize] |= SEEN;
                 seen.push(id);
             }
-            // A folder's time is set when it is listed itself: until then the old one says "not looked at yet".
-            self.set_info(id, item.size, if is_folder { self.changed(id) } else { item.changed }, item.flags);
+            // A folder's time is set when it is listed itself: until then the old one says "not looked at yet". One
+            // that nobody enters is never listed.
+            self.set_info(id, item.size, if enter { self.changed(id) } else { item.changed }, item.flags);
             if !is_folder {
                 continue;
             }
@@ -252,13 +255,19 @@ impl Index {
             }
         }
         self.set_flag(folder, LISTED, true);
+        self.set_flag(folder, JUST_CHANGED, just_changed);
         self.set_info(folder, 0, folder_changed, self.flags(folder) & FROM_DISK);
     }
 
     /// A folder that was in the index is not on the disk any more. A root stays, marked: its disk may only be
-    /// unplugged, and then its entries are wanted again when it comes back.
-    pub fn gone(&mut self, folder: i32) {
+    /// unplugged, and then its entries are wanted again when it comes back. `path` is where nothing was found: a
+    /// folder that was moved or renamed since the scan came to know its path is not gone. Whoever moved it in the
+    /// index has it looked at again (`index_apply`).
+    pub fn gone(&mut self, folder: i32, path: &[u16]) {
         if !self.is_valid(folder) {
+            return;
+        }
+        if self.flags(folder) & ROOT == 0 && self.find_path(path) != Some(folder) {
             return;
         }
         if self.flags(folder) & ROOT != 0 { self.set_flag(folder, OFFLINE, true) } else { self.remove(folder) }
@@ -355,6 +364,8 @@ impl Scan<'_> {
     /// Reads a folder and puts what it holds into the index.
     fn list(&self, worker: &mut Worker, folder: &Waiting, changed: Option<i64>) {
         let Worker { lister, found, paths, inside } = worker;
+        // Asked before the listing: what changes later than this has a later time, or this one says "just changed".
+        let asked = list::now();
         match lister.list(&folder.path, changed) {
             State::Read => {}
             State::Gone => return self.gone(folder),
@@ -395,9 +406,10 @@ impl Scan<'_> {
             self.counts.cloud_folders.fetch_add(cloud_folders, Ordering::Relaxed);
         }
         found.take(&lister.listing);
+        let times = (changed, list::just_changed(changed, asked));
         let items = &lister.listing.items;
         let mut next = paths.drain(..).peekable();
-        write(self.index).apply(folder.id, found, changed, self.mode, self.children, |at, id, list| {
+        write(self.index).apply(folder.id, found, times, self.mode, self.children, |at, id, list| {
             // Both come in the order of the listing.
             while next.next_if(|(path_at, _)| *path_at < at).is_some() {}
             if let Some((_, path)) = next.next_if(|(path_at, _)| *path_at == at) {
@@ -427,7 +439,7 @@ impl Scan<'_> {
             Some(root) if !list::really_gone(&folder.path, &root) => {
                 self.counts.unreadable.fetch_add(1, Ordering::Relaxed);
             }
-            _ => write(self.index).gone(folder.id),
+            _ => write(self.index).gone(folder.id, &folder.path),
         }
     }
 
@@ -440,7 +452,9 @@ impl Scan<'_> {
             if !index.is_valid(folder.id) {
                 return;
             }
-            let same = now != 0 && index.flags(folder.id) & LISTED != 0 && index.changed(folder.id) == now;
+            let same = now != 0
+                && index.flags(folder.id) & (LISTED | JUST_CHANGED) == LISTED
+                && index.changed(folder.id) == now;
             if same {
                 for &child in self.children.map_or(&[][..], |children| children.of(folder.id)) {
                     let flags = index.flags(child);

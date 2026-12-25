@@ -23,6 +23,8 @@ internal static class F
     public const ushort NoEnter = 256;
     /// <summary>The folder's content has been read at least once. A scan that was cut short leaves folders without it.</summary>
     public const ushort Listed = 512;
+    /// <summary>The folder had changed only a moment before it was read, so its time does not say whether it changed since.</summary>
+    public const ushort JustChanged = 1024;
 }
 
 /// <summary>How this system takes two names for one.</summary>

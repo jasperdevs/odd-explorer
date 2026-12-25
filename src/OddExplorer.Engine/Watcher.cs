@@ -34,12 +34,19 @@ internal sealed class ChangeFeed : IDisposable
     private readonly Timer _timer;
     private readonly object _applyGate = new();
     private int _scheduled;
+    // What was reported while folders were being read, to be looked at once more afterwards (see ReadingBegins).
+    private readonly HashSet<Change> _again = [];
+    private bool _tooManyAgain;
+    private int _reading;
+    private long _readings;
     private volatile bool _disposed;
 
     /// <summary>Events were lost for this root: scan it again.</summary>
     public Action<string>? Missed;
     /// <summary>A new folder appeared: read what is in it.</summary>
     public Action<string>? NewFolder;
+    /// <summary>These folders are known, but something may have changed in them unreported: catch up with them.</summary>
+    public Action<IReadOnlyCollection<string>>? CatchUpWith;
     /// <summary>Something in this folder changed, and only a look at all of its names tells what: read it again.</summary>
     public Action<string>? LookAgainIn;
     /// <summary>The index changed.</summary>
@@ -206,6 +213,60 @@ internal sealed class ChangeFeed : IDisposable
     /// <summary>For tests: an event as a system would report it, without anything watching.</summary>
     internal void SimulateEvent(string path, string? oldPath, bool named) => Enqueue(new Change(path, oldPath, named));
 
+    /// <summary>
+    /// Folders are being read into the index from now on. Between the moment in which a folder is read and the one
+    /// in which its names go into the index, a change that is reported can be looked at and put in, and then the
+    /// older names take it out again. So what is reported meanwhile counts at once, and once more afterwards.
+    /// </summary>
+    public void ReadingBegins()
+    {
+        lock (_again)
+        {
+            _reading++;
+            _readings++;
+        }
+    }
+
+    public void ReadingEnded()
+    {
+        lock (_again)
+        {
+            if (--_reading == 0) LookOnceMore();
+        }
+    }
+
+    // Under the lock of _again, when nothing is being read any more.
+    private void LookOnceMore()
+    {
+        bool all = _tooManyAgain;
+        Change[] changes = all ? [] : [.. _again];
+        _again.Clear();
+        _tooManyAgain = false;
+        foreach (Change change in changes) Enqueue(change);
+        if (all) MissedEverywhere();
+    }
+
+    private void Remember(List<Change> batch)
+    {
+        foreach (Change change in batch)
+        {
+            if (_tooManyAgain) break;
+            _again.Add(new Change(change.Path, null, change.Named));
+            if (change.OldPath is not null) _again.Add(new Change(change.OldPath, null, true));
+            _tooManyAgain = _again.Count > TooMany;
+        }
+        if (_tooManyAgain) _again.Clear();
+        if (_reading == 0) LookOnceMore();
+    }
+
+    // Cheaper than to replay every single change: the folders are looked at again.
+    private void MissedEverywhere()
+    {
+        List<string> roots;
+        lock (_watches) roots = _watches.Keys.ToList();
+        foreach (string root in roots) Missed?.Invoke(root);
+    }
+
     private void Enqueue(Change change)
     {
         if (_disposed) return;
@@ -243,17 +304,31 @@ internal sealed class ChangeFeed : IDisposable
     {
         if (_queue.Count > TooMany)
         {
-            // Cheaper to look at the folders again than to replay this.
             _queue.Clear();
-            List<string> roots;
-            lock (_watches) roots = _watches.Keys.ToList();
-            foreach (string root in roots) Missed?.Invoke(root);
+            MissedEverywhere();
             return;
         }
         var batch = new List<Change>();
         while (batch.Count < 20_000 && _queue.TryDequeue(out Change change)) batch.Add(change);
         if (batch.Count == 0) return;
+        bool reading;
+        long readings;
+        lock (_again) (reading, readings) = (_reading > 0, _readings);
+        try
+        {
+            ApplyBatch(batch);
+        }
+        finally
+        {
+            lock (_again)
+            {
+                if (reading || readings != _readings) Remember(batch);
+            }
+        }
+    }
 
+    private void ApplyBatch(List<Change> batch)
+    {
         // 1. Drop what is about places the index does not hold (excluded folders, folders not scanned yet), so
         //    a busy cache folder costs no disk access. The index is asked once, about every path of the batch.
         var known = new Dictionary<string, (int What, string Root)>(StringComparer.Ordinal);
@@ -269,10 +344,12 @@ internal sealed class ChangeFeed : IDisposable
 
         var steps = new List<CoreIndex.Step>();
         var inDoubt = new HashSet<CoreIndex.Step>();
+        var named = new HashSet<string>(StringComparer.Ordinal);
         // Path -> its place in steps (-1: not our concern).
         var done = new Dictionary<string, int>(_caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
         foreach (Change change in batch)
         {
+            if (change.Named) named.Add(change.Path);
             if (change.OldPath is null)
             {
                 if (done.TryGetValue(change.Path, out int at))
@@ -322,8 +399,15 @@ internal sealed class ChangeFeed : IDisposable
         }
 
         // 3. Make the index agree, in one go with nobody in between (index_apply in core/engine/src/asked.rs).
-        (bool changed, string[] newFolders) = _ix.Apply(steps, _excluded(), _mounts ??= Volumes.MountPoints());
+        (bool changed, string[] newFolders, string[] moved) = _ix.Apply(steps, _excluded(), _mounts ??= Volumes.MountPoints());
         foreach (string folder in newFolders) NewFolder?.Invoke(folder);
+        // Linux watches every folder on its own. A scan can find and read a new folder before .NET gets to watching it,
+        // and what is made in it between the two is never reported. That it was made is, right after the watch is set.
+        var behind = new HashSet<string>(moved, StringComparer.Ordinal);
+        foreach (CoreIndex.Step step in steps)
+            if (step.Now is { } now && (now.Flags & F.Folder) != 0 && named.Contains(step.Path)) behind.Add(step.Path);
+        behind.ExceptWith(newFolders);
+        if (behind.Count > 0) CatchUpWith?.Invoke(behind);
         foreach (string folder in again ?? []) LookAgainIn?.Invoke(folder);
         if (changed) Changed?.Invoke();
     }

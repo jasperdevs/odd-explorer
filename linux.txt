@@ -1,42 +1,24 @@
-20261225-172603
-shell echo "the purple lighthouse sings" > "Kinds/k folder/story.txt"
-key Ctrl+L
-type /home/runner/Files/Kinds
-key Enter
-wait 400
-drag 906 192 700 192
-wait 400
-right 420 392
-wait 500
-click 520 692
-wait 1500
-key Ctrl+T
-key Ctrl+L
-type /home/runner/Files/Job
-key Enter
-wait 400
-key Ctrl+Shift+Tab
-wait 300
-click 420 424
-drag 420 424 1057 112
-wait 1000
-key Ctrl+Z
-wait 700
-click 1173 160
-wait 300
-click 1230 419
-wait 500
-click 1018 514
-wait 700
-key Alt+F4
-wait 700
-start
-wait 1800
-key Ctrl+Tab
-wait 500
+20261225-172706
 key Super+Shift+F
 wait 900
 type purple lighthouse
-wait 1500
+wait 500
+click 903 189
+wait 2000
+wait 1
 key Escape
-shell for f in Kinds/*.zip; do unzip -tq "$f"; done; ls Job
+key Ctrl+Shift+Tab
+wait 400
+key Escape
+drag 420 328 1047 112
+wait 1200
+shell ls -A Job; ls -A Kinds | wc -l
+key Ctrl+Z
+wait 700
+click 1275 160
+wait 600
+key Escape
+right 700 780
+wait 500
+key Escape
+shell ls -A Job; ls -A Kinds | wc -l

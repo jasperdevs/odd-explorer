@@ -1,9 +1,7 @@
-20261225-120245
-key Win+Shift+F
-key Esc
-double 625 240
-key Backspace
-double 420 240
-click 231 130
-key Alt+Left
-click 580 131
+20261225-120349
+type C:\Users\runneradmin\Fi
+key Enter
+key Ctrl+L
+type C:\Users\runneradmin\Files
+key Enter
+key Down

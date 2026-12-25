@@ -12,7 +12,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot)
 $env:PATH += ";$env:USERPROFILE\.dotnet\tools"
-$version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version.Trim()
+$version = ([xml](Get-Content Directory.Build.props -Raw)).SelectSingleNode('//Version').InnerText.Trim()
 $processor = $Rid -replace '^win-', ''
 $publish = "artifacts/build-$Rid"
 if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }

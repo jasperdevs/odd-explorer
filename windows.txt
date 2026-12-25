@@ -1,4 +1,3 @@
-20261225-141527
-shell pwd; ls; ls
-; ls * | select -first 40
+20261225-141630
+shell mkdir Huge,Job/sub,Clash | out-null; 1..50000 | % { [IO.File]::Create((join-path (pwd).path ('Huge/Item {0:d5}.txt' -f $_))).Close() }; 1..6 | % { set-content Job/note$_.txt ('note '+$_) }; set-content Job/sub/deep.txt inside; set-content Clash/note1.txt OTHER; set-content Clash/note2.txt 'note 2'; fsutil file createnew (join-path (pwd).path big.bin) 6000000000 | out-null; (gci).Name -join ','
 wait 500

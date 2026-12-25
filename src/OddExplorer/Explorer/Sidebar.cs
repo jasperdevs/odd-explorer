@@ -17,7 +17,7 @@ internal sealed partial class Sidebar : Border
     private readonly Workspace _space;
     private readonly StackPanel _lines = new() { Margin = new Thickness(8, 4, 8, 8) };
     private readonly List<Row> _all = [];
-    private readonly System.Windows.Threading.DispatcherTimer _spring = new() { Interval = TimeSpan.FromMilliseconds(900) };
+    private readonly System.Windows.Threading.DispatcherTimer _spring = new() { Interval = TimeSpan.FromMilliseconds(1200) };
     private Location _current = Location.Home;
     private Row? _springsTo;
     private Spoken? _pressedLine;
@@ -58,7 +58,7 @@ internal sealed partial class Sidebar : Border
     internal IEnumerable<string> Shown => _all.Select(line => line.Place.Kind == PageKind.Folder ? line.Place.Path : line.Place.Title);
 
     /// <summary>The favorites. Until someone changes them they are the folders that every system has.</summary>
-    public static List<string> Favorites(ExplorerSettings settings) => settings.Favorites ?? Favorites(KnownPlaces.Current.Standard());
+    public static List<string> Favorites(ExplorerSettings settings) => settings.Favorites ?? Favorites(KnownPlaces.Current.StandardSoFar);
     private static List<string> Favorites(IReadOnlyList<Place> standard) => [.. standard.Where(place => place.Kind != PlaceKind.Trash).Select(place => place.Path)];
 
     /// <summary>Drives are asked about beside the window, because one of them may sleep.</summary>

@@ -85,6 +85,8 @@ internal sealed partial class ExplorerWindow
         (Key.A, Control) => () => Active.Items.SelectAll(),
         (Key.A, ControlShift) => () => Active.Items.Invert(),
         (Key.Z, Control) => _commands.Undo,
+        // The first one takes the selection away, the second one the search.
+        (Key.Escape, None) when Active.Place.Kind == PageKind.Search && Active.Items.Chosen.Count == 0 => () => { LeaveSearch(); Active.FocusItems(); },
         (Key.Z, ControlShift) => _commands.Redo,
         (Key.N, ControlShift) => () => _commands.NewFolder(),
         (Key.R, Control) or (Key.F5, None) => () => Active.Refresh(),
@@ -145,6 +147,9 @@ internal sealed partial class ExplorerWindow
         (Key.D, Control) => () => { if (Active.Folder is { } folder) SetFavorite(folder, true); },
         (Key.H, Control) => ToggleHidden,
         (Key.P, Alt) => ToggleDetails,
+        (Key.OemQuestion or Key.Divide, None) => () => _address.StartTyping("/"), // no name begins with that
+        (Key.F10, None) => () => _menu.Open(Active, Active.Items.CellOfCurrent),
+        (Key.Q, Control) => Close,
         (>= Key.D1 and <= Key.D4, Control) => () => UseView(key - Key.D1),
         (>= Key.D1 and <= Key.D9, Alt) => () => Choose(key - Key.D1),
         (Key.PageDown, Control) => () => Choose((_tabs.IndexOf(_tab) + 1) % _tabs.Count),
@@ -216,8 +221,12 @@ internal sealed partial class ExplorerWindow
 
     private void GoTo(PlaceKind kind)
     {
-        if (KnownPlaces.Current.Standard().FirstOrDefault(place => place.Kind == kind) is { } place)
-            Active.Go(Location.Folder(place.Path));
+        var pane = Active;
+        Task.Run(() => KnownPlaces.Current.Standard().FirstOrDefault(place => place.Kind == kind)).ContinueWith(found => Dispatcher.BeginInvoke(() =>
+        {
+            if (found is { IsCompletedSuccessfully: true, Result: { } place })
+                pane.Go(Location.Folder(place.Path));
+        }), TaskScheduler.Default);
     }
 
     /// <summary>The drive that is chosen on the first page, or that this folder is on.</summary>

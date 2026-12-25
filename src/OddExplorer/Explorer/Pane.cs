@@ -105,6 +105,7 @@ internal sealed class Pane : Grid, IDisposable
         };
         space.SettingsChanged += FollowSettings;
         space.Finder.Changed += FilesChanged;
+        space.Finder.WordsRead += WordsRead;
         space.Jobs.Changed += JobsChanged;
         Places.Changed += PlacesChanged;
         Shell.Phones.Current.Changed += PhonesChanged;
@@ -234,7 +235,33 @@ internal sealed class Pane : Grid, IDisposable
                 Dropped?.Invoke(to, files, wish);
         };
         items.SpringOpened += target => Go(PlaceOf(target));
+        items.DragBegins += () => _draggedFrom = Place;
+        items.DragGivenUp += GoBackAfterDrag;
     }
+
+    private Location? _draggedFrom;
+
+    /// <summary>Folders open while something is held over them. When it is not let go there, nobody wanted to go there either.</summary>
+    internal void GoBackAfterDrag()
+    {
+        var from = _draggedFrom;
+        _draggedFrom = null;
+        if (from is null)
+            return;
+        if (from != Place)
+        {
+            if (Past(forward: false).Where(visit => visit.Place == from).Select(visit => visit.Steps).FirstOrDefault() is < 0 and var steps)
+                Step(steps);
+            else
+                Go(from);
+        }
+
+        DragGivenUp?.Invoke();
+    }
+
+    internal void DragBeganHere() => _draggedFrom = Place;
+
+    public event Action? DragGivenUp;
 
     private void Follow(ItemsView items)
     {
@@ -392,7 +419,11 @@ internal sealed class Pane : Grid, IDisposable
             return;
         _columns = new ColumnsView(Space, Prepare);
         _columns.SelectionChanged += () => SelectionChanged?.Invoke();
-        _columns.Read += SelectWaiting;
+        _columns.Read += items =>
+        {
+            SelectWaiting(items);
+            StateChanged?.Invoke(); // the number of files below
+        };
         _columns.FolderChanged += folder =>
         {
             _visits[_at].Place = Location.Folder(folder);
@@ -671,13 +702,14 @@ internal sealed class Pane : Grid, IDisposable
         int turn = ++_searches;
         var place = Place;
         var filters = place.Filters ?? new Filters();
-        var options = filters.ToOptions(place.Query, MostFound);
+        var options = filters.ToOptions(place.Query, MostFound, !isNew);
         if (_searchSorted)
             options = new SearchOptions
             {
                 Sort = _searchView.Sort switch { SortKey.Modified or SortKey.Created => SortBy.Modified, SortKey.Size => SortBy.Size, SortKey.Folder => SortBy.Path, _ => SortBy.Name },
                 Descending = _searchView.Descending,
-                Count = MostFound
+                Count = MostFound,
+                IsRepeat = !isNew
             };
         (_walked, _isWalked) = (null, false);
         if (filters.Folder is { } within && !Space.Finder.Knows(within))
@@ -792,6 +824,7 @@ internal sealed class Pane : Grid, IDisposable
         }
 
         var items = new List<Item>();
+        var names = new NaturalOrder(LocalizationService.CurrentCulture);
         using var stop = new CancellationTokenSource();
         var walking = Task.Run(() => FolderSearch.Find(folder, text, filters, MostFound, item => { lock (items) items.Add(item); }, stop.Token));
         int shown = -1;
@@ -806,7 +839,7 @@ internal sealed class Pane : Grid, IDisposable
 
             Item[] now;
             lock (items)
-                now = [.. items];
+                now = [.. items.OrderBy(item => item.Name, names)];
             if (now.Length != shown || isDone)
             {
                 _walked = shown = now.Length;
@@ -827,6 +860,16 @@ internal sealed class Pane : Grid, IDisposable
     }
 
     private bool _isWalked;
+
+    /// <summary>What is searched for is written inside of files.</summary>
+    public bool IsForWords => Place is { Kind: PageKind.Search } && InsideFiles.IsAsked(Place.Query, Place.Filters is { InsideFiles: true });
+
+    private void WordsRead()
+    {
+        if (IsForWords)
+            FilesChanged();
+        StateChanged?.Invoke();
+    }
 
     private void FilesChanged()
     {
@@ -904,6 +947,7 @@ internal sealed class Pane : Grid, IDisposable
                     if (columns)
                     {
                         _columns!.Open(Place.Path);
+                        SelectWhenThere(chosen);
                     }
                     else
                     {
@@ -1155,10 +1199,16 @@ internal sealed class Pane : Grid, IDisposable
                 Say(Words.T(Words.OnWindows ? "The Recycle Bin is empty" : "The Trash is empty"), "");
                 break;
             case PageKind.Search when _isWalked && _walked == 0 && !FolderSearch.Can(Place.Query, Place.Filters ?? new Filters()):
-                Say(Words.T("Words inside files are not searched here"), Words.T("Add this folder in Settings, under Inside files."));
+                Say(Words.T("Words inside files are not searched here"), Words.T("This folder is not in the list of your files. You can add it in Settings, under Search."));
                 break;
             case PageKind.Search when _isWalked && _walked == 0:
                 Say(Words.T("Nothing found"), Words.T("Try fewer letters or another word."), LookInside);
+                break;
+            case PageKind.Search when _found is { Total: 0 } && IsForWords && Place.Filters?.Folder is { } unread && !InsideFiles.Covers(Space.Settings.Settings, unread):
+                Say(Words.T("Words inside files are not searched here"), Words.T("OddExplorer has to read the files of this folder once."), LookInside);
+                break;
+            case PageKind.Search when _found is { Total: 0 } && IsForWords && InsideFiles.Reading(Space.Finder) is not null:
+                Say(Words.T("Not found yet"), Words.T("The files are still being read for the words in them. New results appear here by themselves."));
                 break;
             case PageKind.Search when _found is { Total: 0 }:
                 Say(Words.T("Nothing found"), Space.Finder.Engine.Status.State is EngineState.Scanning or EngineState.Loading ? Words.T("The list of your files is still being made. Try again in a moment.") : Words.T("Try fewer letters or another word."), LookInside);
@@ -1167,14 +1217,34 @@ internal sealed class Pane : Grid, IDisposable
     }
 
     /// <summary>Nobody guesses that words inside files are found too, but only in folders that were chosen for it.</summary>
-    private (string, Action)? LookInside => Place is not { Kind: PageKind.Search, Query.Length: > 0 } || (Place.Filters ?? new Filters()) is not { InsideFiles: false } filters ? null
-        : ("Look inside files", () =>
+    private (string, Action)? LookInside
+    {
+        get
         {
-            if (Space.Settings.Settings.ContentFolders.Count == 0)
-                InsideFilesRequested?.Invoke();
-            else
+            var filters = Place.Filters ?? new Filters();
+            bool isRead = filters.Folder is { } within ? InsideFiles.Covers(Space.Settings.Settings, within) : Space.Settings.Settings.ContentFolders.Count > 0;
+            return Place is not { Kind: PageKind.Search, Query.Length: > 0 } || _isWalked || filters.InsideFiles && isRead ? null : ("Look inside files", () =>
+            {
+                if (!isRead && filters.Folder is { } folder && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(folder)) is not null)
+                {
+                    if (!Asks(Words.T("Look inside the files of “{0}”?", Location.Folder(folder).Title),
+                            Words.T("OddExplorer reads them once, which can take a while, and keeps the words on {0} only. You can stop it in Settings.", Words.T(Words.Here)), Words.T("Look inside")))
+                        return;
+                    InsideFiles.Add(Space.Finder, Space.Settings, folder);
+                }
+                else if (!isRead)
+                {
+                    InsideFilesRequested?.Invoke();
+                    return;
+                }
+
                 Go(Place with { Filters = filters with { InsideFiles = true } });
-        });
+            });
+        }
+    }
+
+    /// <summary>The window asks the person.</summary>
+    public Func<string, string, string, bool> Asks { get; set; } = (_, _, _) => false;
 
     /// <summary>For tests: what stands there instead of files.</summary>
     internal Button? MessageButton => _message.Visibility == Visibility.Visible ? _message.Children.OfType<Button>().FirstOrDefault() : null;
@@ -1231,6 +1301,7 @@ internal sealed class Pane : Grid, IDisposable
     {
         Space.SettingsChanged -= FollowSettings;
         Space.Finder.Changed -= FilesChanged;
+        Space.Finder.WordsRead -= WordsRead;
         Space.Jobs.Changed -= JobsChanged;
         Places.Changed -= PlacesChanged;
         Shell.Phones.Current.Changed -= PhonesChanged;

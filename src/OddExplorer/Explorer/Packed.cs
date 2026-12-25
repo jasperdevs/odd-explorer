@@ -32,10 +32,10 @@ internal sealed class Packed(string zip, IReadOnlyList<string> inside) : IReadOn
     public static Packed? Copied(IReadOnlyList<string> paths) => s_copied is { } copied && (paths.SequenceEqual(copied.Packed) || copied.Files.Count > 0 && paths.SequenceEqual(copied.Files)) ? copied.Packed : null;
 
     /// <param name="failed">Called on the thread of the window.</param>
-    public void Copy(Action<Exception> failed)
+    public Task Copy(Action<Exception> failed)
     {
         s_copied = (this, []);
-        FileClipboard.Current.Put([.. this], cut: false);
+        var put = FileClipboard.Current.Put([.. this], cut: false);
         var window = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         Task.Run(() => Unpacked.All(this)).ContinueWith(made => window.BeginInvoke(() =>
         {
@@ -49,6 +49,7 @@ internal sealed class Packed(string zip, IReadOnlyList<string> inside) : IReadOn
             else if (made.Exception is { } problem)
                 failed(problem.GetBaseException());
         }), TaskScheduler.Default);
+        return put;
     }
 
     /// <summary>They are still what the next Paste gives.</summary>

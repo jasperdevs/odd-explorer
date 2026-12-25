@@ -65,7 +65,7 @@ internal sealed class Arrival
 /// <param name="notes">A folder of the app. It has a note about each hidden folder, so that the next start can clean up after a crash.</param>
 internal sealed class Arrivals(FileJobs jobs, string notes) : IDisposable
 {
-    private readonly object _gate = new();
+    private readonly object _gate = new(), _tidying = new();
     private readonly List<Arrival> _all = [];
     private readonly HashSet<Job> _released = [];
     private bool _isLeaving, _isClosed, _follows;
@@ -206,21 +206,23 @@ internal sealed class Arrivals(FileJobs jobs, string notes) : IDisposable
     private void TidyUp()
     {
         lock (_gate)
-        {
-            // The jobs are being cut off now, and the next start goes on with what is still in these folders.
-            if (!_isClosed)
-                TidyNow();
-        }
+            if (_isClosed || !_all.Any(arrival => arrival.Note is not null || arrival.IsFinished))
+                return; // closed: the jobs are being cut off now, and the next start goes on with what is still in these folders
+        Task.Run(() => TidyNow(isClosing: false)); // there can be many files in them
     }
 
-    private void TidyNow()
+    private void TidyNow(bool isClosing)
     {
-        lock (_gate)
+        // The window asks for the list at every step of a job, so nothing is deleted while that is locked.
+        lock (_tidying)
         {
-            foreach (var arrival in _all)
+            if (_isClosed && !isClosing)
+                return;
+            foreach (var arrival in All)
                 if (arrival.Note is not null && !IsNeeded(arrival))
                     Remove(arrival);
-            _all.RemoveAll(arrival => arrival is { IsFinished: true, Note: null, Trouble: null } && (arrival.IsCanceled || arrival.Folder.Problems.Count == 0));
+            lock (_gate)
+                _all.RemoveAll(arrival => arrival is { IsFinished: true, Note: null, Trouble: null } && (arrival.IsCanceled || arrival.Folder.Problems.Count == 0));
         }
     }
 
@@ -295,7 +297,7 @@ internal sealed class Arrivals(FileJobs jobs, string notes) : IDisposable
         // One that waits for a program that does not answer is left behind. Its hidden folder goes at the next start.
         for (int i = 0; i < 100 && running.Any(arrival => !arrival.IsFinished); i++)
             Thread.Sleep(20);
-        TidyNow();
+        TidyNow(isClosing: true);
         // The notes about what is kept are for the next start, which has to be able to read them.
         foreach (var arrival in All)
             arrival.Note?.Dispose();

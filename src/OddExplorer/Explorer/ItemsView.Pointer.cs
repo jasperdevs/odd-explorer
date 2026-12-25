@@ -339,18 +339,29 @@ internal sealed partial class ItemsView
         else
             data.SetData("OddExplorer.Packed", "");
         bool isNowhere = paths is Packed or OnPhone;
-        (Dragged, s_asks, IsLent) = (paths, asks, OnlyLends || isNowhere);
+        (Dragged, s_asks, IsLent, WasTaken) = (paths, asks, OnlyLends || isNowhere, false);
         FileTip.Interrupt();
+        DragBegins?.Invoke();
+        var end = DragDropEffects.None;
         try
         {
-            System.Windows.DragDrop.DoDragDrop(this, data, isNowhere ? DragDropEffects.Copy : DragDropEffects.Copy | DragDropEffects.Link | (OnlyLends ? 0 : DragDropEffects.Move));
+            end = System.Windows.DragDrop.DoDragDrop(this, data, isNowhere ? DragDropEffects.Copy : DragDropEffects.Copy | DragDropEffects.Link | (OnlyLends ? 0 : DragDropEffects.Move));
         }
         finally
         {
             (Dragged, s_asks, IsLent) = (null, false, false);
             _rightDrag = false;
         }
+
+        if (end == DragDropEffects.None && !WasTaken)
+            DragGivenUp?.Invoke();
     }
+
+    public event Action? DragBegins;
+    /// <summary>Escape, or let go where nobody takes it.</summary>
+    public event Action? DragGivenUp;
+    /// <summary>What is dragged now was let go in a window of ours. To the source we say "nothing", or it would delete the files itself.</summary>
+    public static bool WasTaken { get; set; }
 
     /// <summary>
     /// Other programs only take files that are on the disk. Out of a ZIP file they are written there first, unless that takes long: then they can

@@ -116,4 +116,33 @@ public class KeyboardTests
         Assert.True(items.Header.IsKeyboardFocusWithin);
         Assert.DoesNotContain(items.Cells, cell => cell.HasFrame);
     });
+
+#if !WINDOWS
+    [Fact]
+    public void AMenuThatTheMouseOpenedInsideAnotherTakesTheKeys() => With("Documents", (window, files) =>
+    {
+        string chosen = "";
+        var menu = ItemMenu.New();
+        var inside = ItemMenu.Entry("Group by");
+        foreach (string name in (string[])["Name", "Size", "Kind"])
+            inside.Items.Add(ItemMenu.Entry(name, () => chosen = name));
+        menu.Items.Add(inside);
+        menu.Items.Add(ItemMenu.Entry("Large files", () => chosen = "Large files"));
+        menu.PlacementTarget = window;
+        menu.IsOpen = true;
+        AppThread.Settle();
+        inside.RaiseEvent(new System.Windows.Input.MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseMoveEvent });
+        AppThread.Until(() => inside.IsSubmenuOpen, "It does not open.");
+        foreach (var key in (Key[])[Key.Down, Key.Down, Key.Enter])
+        {
+            var before = new System.Windows.Input.KeyEventArgs(key, true) { RoutedEvent = UIElement.PreviewKeyDownEvent };
+            menu.RaiseEvent(before);
+            if (!before.Handled)
+                menu.RaiseEvent(new System.Windows.Input.KeyEventArgs(key, true) { RoutedEvent = UIElement.KeyDownEvent });
+            AppThread.Settle();
+        }
+
+        Assert.Equal("Size", chosen);
+    });
+#endif
 }

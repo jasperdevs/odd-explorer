@@ -80,26 +80,41 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     {
         if (InZip is { } packed)
         {
-            packed.Copy(ex => host.Say(JobsPanel.Why(ZipFolder.WhyNot(ex, packed.Zip))));
-            host.ShowCut([]);
-            host.Say(packed.Count == 1 ? Words.T("{0} is copied when you paste it", Path.GetFileName(packed[0])) : Words.T("{0} are copied when you paste them", Words.Number(packed.Count)));
+            Told(packed.Copy(ex => host.Say(JobsPanel.Why(ZipFolder.WhyNot(ex, packed.Zip)))), [],
+                packed.Count == 1 ? Words.T("{0} is copied when you paste it", Path.GetFileName(packed[0])) : Words.T("{0} are copied when you paste them", Words.Number(packed.Count)));
             return;
         }
 
         if (ChosenOnPhone is { } phone)
         {
-            phone.Copy();
-            host.ShowCut([]);
-            host.Say(phone.Count == 1 ? Words.T("{0} is copied when you paste it", Path.GetFileName(phone[0])) : Words.T("{0} are copied when you paste them", Words.Number(phone.Count)));
+            Told(phone.Copy(), [],
+                phone.Count == 1 ? Words.T("{0} is copied when you paste it", Path.GetFileName(phone[0])) : Words.T("{0} are copied when you paste them", Words.Number(phone.Count)));
             return;
         }
 
         if (Chosen is not { Length: > 0 } paths || cut && !CanChange)
             return;
-        FileClipboard.Current.Put(paths, cut);
-        host.ShowCut(cut ? paths : []);
-        host.Say(paths.Length == 1 ? Words.T(cut ? "{0} is moved when you paste it" : "{0} is copied when you paste it", Path.GetFileName(paths[0])) : Words.T(cut ? "{0} are moved when you paste them" : "{0} are copied when you paste them", Words.Number(paths.Length)));
+        Told(FileClipboard.Current.Put(paths, cut), cut ? paths : [],
+            paths.Length == 1 ? Words.T(cut ? "{0} is moved when you paste it" : "{0} is copied when you paste it", Path.GetFileName(paths[0])) : Words.T(cut ? "{0} are moved when you paste them" : "{0} are copied when you paste them", Words.Number(paths.Length)));
     });
+
+    /// <summary>Nothing is said to be copied before it is. When another program holds the clipboard, the window does not wait for that.</summary>
+    private void Told(Task put, IReadOnlyCollection<string> cut, string sentence)
+    {
+        if (!put.IsCompleted)
+            Task.WaitAny([put], 50);
+        if (put.IsCompleted)
+            Tell();
+        else
+            put.ContinueWith(_ => Pane.Dispatcher.BeginInvoke(() => Try(Tell)), TaskScheduler.Default);
+
+        void Tell()
+        {
+            put.GetAwaiter().GetResult();
+            host.ShowCut(cut);
+            host.Say(sentence);
+        }
+    }
 
     /// <param name="move">On a Mac files are not cut: they are copied, and moved when Option is held while pasting.</param>
     /// <param name="into">The chosen folder, instead of the one that is open.</param>
@@ -113,6 +128,8 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
 
         if (FileClipboard.Current.Get() is not { } files)
         {
+            if (FileClipboard.Current.IsBusy)
+                throw new System.IO.IOException(Words.T("The clipboard is busy. Try again in a moment."));
             if (FileClipboard.Current.GetLoose() is not { } loose || !Bring(Pane, folder, loose, isPasted: true))
                 host.Say(Words.T("There are no copied files"));
             return;
@@ -285,7 +302,11 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
 
             string name = Path.GetFileName(job.Results[0]);
             if (inside.Length > 0)
-                host.Follow(Jobs.Move(inside, Path.Combine(folder, name), Options));
+            {
+                pane.Space.MadeForFiles.Add(job.Results[0]);
+                host.Follow(Jobs.Move(inside, job.Results[0], Options));
+            }
+
             pane.SelectWhenThere([name], rename: true, folder);
         });
     });
@@ -358,11 +379,22 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     {
         if (!isSure && !IsMeant(Jobs.NextUndo, "Undo {0}?", "Undo"))
             return;
-        if (Jobs.Undo() is { } job)
+        var step = Jobs.NextUndo;
+        var job = Jobs.Undo();
+        if (job is not null)
             Watch(job, Pane, null);
         else
             host.Say(Words.T("There is nothing to undo"));
+        if (job is not null && step is { Kind: JobKind.Move, Folder: { } made } && Pane.Space.MadeForFiles.Contains(made))
+            When(job, () =>
+            {
+                if (IsWhole(job) && IsMade(Jobs.NextUndo, made) && Jobs.Undo() is { } rest)
+                    Watch(rest, Pane, null);
+            });
     });
+
+    private static bool IsWhole(Job job) => job.TakenBack is not null && !job.Problems.Any(problem => !problem.IsNote);
+    private static bool IsMade(UndoStep? step, string folder) => step is { Kind: JobKind.New, Folder: { } above } && Finder.Same(Path.Combine(above, step.FirstName), folder);
 
     public void Undo() => Undo(false);
     public void Redo() => Redo(false);
@@ -383,21 +415,27 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     {
         if (!isSure && !IsMeant(Jobs.NextRedo, "Redo {0}?", "Redo"))
             return;
-        if (Jobs.Redo() is { } job)
+        var step = Jobs.NextRedo;
+        var job = Jobs.Redo();
+        if (job is not null)
             Watch(job, Pane, null);
         else
             host.Say(Words.T("There is nothing to do again"));
+        if (job is not null && Pane.Space.MadeForFiles.FirstOrDefault(folder => IsMade(step, folder)) is { } made)
+            When(job, () =>
+            {
+                if (IsWhole(job) && Jobs.NextRedo is { Kind: JobKind.Move, Folder: { } to } && Finder.Same(to, made) && Jobs.Redo() is { } rest)
+                    Watch(rest, Pane, null);
+            });
     });
 
     public void Properties(nint window)
     {
         string[] paths = Chosen is { Length: > 0 } chosen ? chosen : Folder is { } folder ? [folder] : IsZip ? [Pane.Place.Path] : [];
-        if (paths.Length > 0)
-            Do(() =>
-            {
-                if (!SystemWindows.ShowProperties(window, paths) && OperatingSystem.IsLinux())
-                    Pane.Dispatcher.BeginInvoke(() => host.Say(Words.T("No app here shows the properties of files. The preview has the most important ones.")));
-            });
+        if (PropertiesWindow.IsUsed)
+            PropertiesWindow.Open(System.Windows.Window.GetWindow(Pane), paths);
+        else if (paths.Length > 0)
+            Do(() => SystemWindows.ShowProperties(window, paths));
 
         // The Mac answers only to the thread of the window.
         static void Do(Action show)
@@ -412,8 +450,14 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     public void Terminal()
     {
         if ((Chosen is [var one] && Pane.Chosen[0].IsFolder ? one : Folder) is { } folder)
-            Task.Run(() => SystemWindows.OpenTerminal(folder));
+            Terminal(folder);
     }
+
+    public void Terminal(string folder) => Task.Run(() =>
+    {
+        if (!SystemWindows.OpenTerminal(folder))
+            Pane.Dispatcher.BeginInvoke(() => host.Say(Words.T(OperatingSystem.IsLinux() ? "No terminal was found. Install one with the software manager of your system." : "The terminal can't be opened in this folder")));
+    });
 
     // ZIP files
 

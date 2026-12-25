@@ -69,7 +69,8 @@ internal sealed class DetailsPane : Border
         Child = rows;
     }
 
-    public async void Show(IReadOnlyList<Item> chosen)
+    /// <param name="around">After a search for words inside files: the words around the first of them.</param>
+    public async void Show(IReadOnlyList<Item> chosen, Func<string, string?>? around = null)
     {
         _loading.Cancel();
         var ct = (_loading = new CancellationTokenSource()).Token;
@@ -100,6 +101,8 @@ internal sealed class DetailsPane : Border
         try
         {
             await Task.Delay(120, ct);
+            if (around is not null && await Task.Run(() => around(item.Path), ct) is { Length: > 0 } words)
+                Add("Found", words);
             foreach (var (name, value) in await Task.Run(() => FileFacts.Read(item.Path, ct), ct))
                 if (!ct.IsCancellationRequested)
                     Add(name == "Size" ? "Pixels" : name, value);
@@ -108,6 +111,8 @@ internal sealed class DetailsPane : Border
         {
         }
     }
+
+    internal string FactsForTests => string.Join("\n", _facts.Children.OfType<Grid>().Select(row => string.Join(": ", row.Children.OfType<TextBlock>().Select(text => text.Text))));
 
     private void Add(string name, string value)
     {

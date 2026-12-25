@@ -37,11 +37,16 @@ public class ContentTests
         Assert.Equal(ResultNotice.ContentIndexOff, off.Notice);
         Assert.Equal(0, off.Total);
 
+        int told = 0;
+        engine.ContentChanged += () => Interlocked.Increment(ref told);
+        Assert.False(engine.ContentStatus.IsReading);
         engine.ContentEnabled = true;
         Assert.True(engine.AddContentFolder(tree.Sub("docs")));
+        Assert.True(engine.ContentStatus.IsReading); // from the first moment on, or a search says that there is nothing
         Assert.False(engine.AddContentFolder(tree.Sub("docs") + Path.DirectorySeparatorChar));
         Assert.Equal([tree.Sub("docs")], engine.ContentFolders);
         await Settled(engine, 4);
+        await Wait.Until(() => !engine.ContentStatus.IsReading && Volatile.Read(ref told) > 0, "everything is read, and it was told", 40);
 
         Assert.Equal(["a.txt", "e.txt"], Found(engine, "content:quick"));
         Assert.Equal(["a.txt"], Found(engine, "content:\"brown fox\""));

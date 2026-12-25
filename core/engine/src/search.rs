@@ -192,14 +192,23 @@ impl Order<'_> {
     fn of(&self, a: &Hit, b: &Hit) -> Ordering {
         let by_key = a.0.cmp(&b.0);
         let order = match self.sort {
-            // The key is the beginning of the name: only when two begin the same are the names looked at.
-            Sort::Name => by_key.then_with(|| names(self.index, a.1 as i32, b.1 as i32)),
+            // The key is the beginning of the name: only when two begin the same are the names looked at. What fits
+            // equally well comes by name too: in the order of the disk "Beach 16" stood before "Beach 03".
+            Sort::Name | Sort::Relevance => by_key.then_with(|| names(self.index, a.1 as i32, b.1 as i32)),
             Sort::Path => paths(self.index, a.1 as i32, b.1 as i32),
             _ => by_key,
         };
         let order = order.then(a.1.cmp(&b.1));
         if self.reversed { order.reverse() } else { order }
     }
+}
+
+/// The first bytes of a name. Read as one number, they sort as the bytes do.
+fn first<const N: usize>(name: &[u8]) -> [u8; N] {
+    let mut first = [0; N];
+    let length = name.len().min(N);
+    first[..length].copy_from_slice(&name[..length]);
+    first
 }
 
 /// Names in the order of the bytes they are searched by, then of the bytes they are written with.
@@ -611,15 +620,9 @@ impl<'a> Pass<'a> {
                     score += *boost;
                 }
                 // The smaller the key, the better.
-                u64::from(i32::MAX.wrapping_sub(score) as u32)
+                u64::from(i32::MAX.wrapping_sub(score) as u32) << 32 | u64::from(u32::from_be_bytes(first(name)))
             }
-            // The first eight bytes of the name, read as one number, sort as the bytes do.
-            Sort::Name => {
-                let mut first = [0; 8];
-                let length = name.len().min(8);
-                first[..length].copy_from_slice(&name[..length]);
-                u64::from_be_bytes(first)
-            }
+            Sort::Name => u64::from_be_bytes(first(name)),
             Sort::Path => 0,
             // A folder has no size and comes before every file.
             Sort::Size => signed(if folder { -1 } else { index.size[entry] }),
@@ -1292,6 +1295,14 @@ mod tests {
         assert_eq!(ask(&index, "txt", Sort::Size, true, 1).1, ["d.txt"]);
         assert_eq!(ask(&index, "txt", Sort::Modified, true, 1).1, ["report.txt"]);
         assert_eq!(ask(&index, "", Sort::Name, false, 10), (0, vec![]));
+    }
+
+    #[test]
+    fn what_fits_equally_well_comes_by_name() {
+        let index = index(&["b/beach 16.jpg", "b/beach 03.jpg", "b/beach 11.jpg", "b/beach 07.jpg", "b/beach 02.jpg"]);
+        let names = ["beach 02.jpg", "beach 03.jpg", "beach 07.jpg", "beach 11.jpg", "beach 16.jpg"];
+        assert_eq!(ask(&index, "beach", Sort::Relevance, false, 10).1, names);
+        assert_eq!(ask(&index, "beach", Sort::Relevance, false, 2).1, names[..2]);
     }
 
     #[test]

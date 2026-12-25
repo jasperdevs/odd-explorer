@@ -36,5 +36,9 @@ internal static class Drops
     }
 
     /// <summary>The answer after they were let go. Never "moved".</summary>
-    public static DragDropEffects Answered(DropWish? wish, DragDropEffects allowed) => Shown(wish is DropWish.Move or DropWish.Ask ? DropWish.Copy : wish, allowed) & ~DragDropEffects.Move;
+    public static DragDropEffects Answered(DropWish? wish, DragDropEffects allowed)
+    {
+        ItemsView.WasTaken |= wish is not null;
+        return Shown(wish is DropWish.Move or DropWish.Ask ? DropWish.Copy : wish, allowed) & ~DragDropEffects.Move;
+    }
 }

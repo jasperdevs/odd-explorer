@@ -59,6 +59,8 @@ public sealed partial class SearchEngine : IDisposable
 
     public event Action<EngineStatus>? StatusChanged;
     public event Action? IndexChanged;
+    /// <summary>More words inside files can be found now. At most every few seconds while many files are read.</summary>
+    public event Action? ContentChanged;
 
     private SearchEngine(string dataFolder, EngineOptions options)
     {
@@ -567,7 +569,7 @@ public sealed partial class SearchEngine : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         query ??= new SearchQuery();
         options ??= new SearchOptions();
-        Volatile.Write(ref _lastSearchTick, Environment.TickCount64);
+        if (!options.IsRepeat) Volatile.Write(ref _lastSearchTick, Environment.TickCount64);
         ParsedQuery parsed = QueryParser.Parse(query);
         var env = new SearchEnvironment
         {

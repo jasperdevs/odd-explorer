@@ -9,7 +9,7 @@ Directory Opus, OneCommander, Finder and Dolphin. Written on 25 December 2026.
 
 How to read it:
 
-- Our side comes from reading the code, not from the documents. No app was started for the tables, ours neither. Ours was then used on Windows and Linux by three testers who had not seen it before, see [TRY.md](TRY.md).
+- Our side comes from reading the code, not from the documents. No app was started for the tables, ours neither. Ours was then used on Windows and Linux by four testers who had not seen it before, see [TRY.md](TRY.md).
 - Line numbers are those of the working tree on that day. Files without a folder are in `src/OddExplorer/Explorer/`. `UI/`, `App/` and `Services/` are in `src/OddExplorer/`. `Shell/` is `src/OddExplorer.Shell/`, `Files/` is `src/OddExplorer.Files/`.
 - What is said about others has a link. **Not checked** means: common knowledge or a guess, but I did not see it on a page.
 - Steps are counted by me: a click, a double click, a drag, a key or one choice in a menu is one step. Choosing the file first is not counted.
@@ -251,6 +251,9 @@ Honest, and measured where a number stands. The numbers are in [SPEED.md](SPEED.
 - **Themes and background pictures.** They change how it looks, not what it can do, and every one has to be checked for readable text.
 - **Help with F1.** Explorer opens a web search there. The keys stand in the menus and in the tips of the buttons.
 - **The line about files that did not work goes away by itself.** It covers a few files until somebody closes it. Gone by itself, a file that was not copied would be missed.
+- **Hiding everything with F11.** F11 makes the window as large as the screen. The tabs stand where a title would be, so there is no title to hide, and pictures and films have a real full screen in the preview.
+- **Its own choice of light or dark.** The window looks like the system does. Who wants a dark explorer wants the other windows dark too, and the system can do that.
+- **A last column with the preview, as in Finder.** The preview beside the list shows the same, in every view and not only in columns.
 - **The same keys on every system.** Ctrl+1 is the first tab on Windows and the first view on Linux and Mac, F3 is the search or the second folder: each as its own explorer has it.
 
 ## Not checked

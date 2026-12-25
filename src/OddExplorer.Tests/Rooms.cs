@@ -12,7 +12,8 @@ namespace OddExplorer.Tests;
 internal static class Rooms
 {
     public static readonly string[] All = ["Search", "SearchEmpty", "SearchNothing", "SearchPicture", "SearchFilter", "SearchLarge", "SearchNarrow", "Settings", "SettingsExplorer", "SettingsFolders", "SettingsInside", "SettingsAbout", "SettingsLinks", "Setup", "SetupTry", "SetupTried", "Space", "SpaceFolders", "SpaceDuplicates", "Rename", "Question",
-        "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerPreviewNothing", "ExplorerGroups", "ExplorerTree", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "ExplorerFilter", "ExplorerBoxes", "ExplorerJobs", "ExplorerFull", "ExplorerPictures", "ExplorerZip", "ExplorerTrash", "QuickPicture", "QuickText", "QuickNothing", "RenameMany", "RenameManyMore", "Exists"];
+        "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerPreviewNothing", "ExplorerGroups", "ExplorerTree", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "ExplorerFilter", "ExplorerBoxes", "ExplorerJobs", "ExplorerFull", "ExplorerPictures", "ExplorerZip", "ExplorerTrash", "QuickPicture", "QuickText", "QuickNothing", "RenameMany", "RenameManyMore", "Exists",
+        "Properties", "PropertiesFolder", "PropertiesMany", "PropertiesLink", "PropertiesOthers"];
 
     private static string MadeZip(MadeUpFiles files)
     {
@@ -75,6 +76,8 @@ internal static class Rooms
                     many.Set("from the", "at the", number: true);
                 AppThread.Until(() => many.Updated.IsCompleted, "The names were not made.");
                 return many;
+            case var _ when name.StartsWith("Properties", StringComparison.Ordinal):
+                return MadeUpPermissions.Open(name, files);
             case "Exists":
                 Entry there = Folder.Get(files.PathOf("Documents/Taxes/Invoice 2026-02 Lindner.txt"))!.Value;
                 var question = new QuestionDialog(new Files.Question(QuestionKind.Exists, there with { Size = 212_400, ModifiedTicksUtc = there.ModifiedTicksUtc + TimeSpan.TicksPerDay * 3 }, files.PathOf("Downloads/x"), there with { Size = 198_100 }, files.PathOf("Documents/Taxes/x"), false, 4), files.PathOf("Documents/Taxes"));

@@ -82,6 +82,23 @@ internal sealed record Location(PageKind Kind, string Path = "", string Query = 
     public static Location FromSaved(string saved) => saved switch { "trash:" => Trash, "home:" or "" => Home, _ when saved.StartsWith("zip:", StringComparison.Ordinal) && saved.Split('\n') is [var zip, var inside] => Zip(zip[4..], inside), _ when saved.StartsWith("phone:", StringComparison.Ordinal) && saved.Split('\n') is [var phone, var inside] => Phone(phone[6..], inside), _ => Folder(saved) };
 
     /// <summary>
+    /// "Downloads" or "Recycle Bin" typed into the address bar, as the explorer of Windows knows them: the names that stand on the first page.
+    /// Asks the disk.
+    /// </summary>
+    public static Location? Called(string typed)
+    {
+        bool Is(string name) => typed.Trim().Equals(name, StringComparison.CurrentCultureIgnoreCase);
+        if (Is(Words.T("Home")) || Is("Home"))
+            return Home;
+        if (Is(TrashName) || Is("Trash") || Is("Recycle Bin"))
+            return Trash;
+        if (KnownPlaces.Current.Standard().Where(place => place.Kind != PlaceKind.Trash && place.Path.Length > 0)
+                .FirstOrDefault(place => Is(place.Name) || Is(HomePage.NameOf(place)) || Is(place.Kind.ToString()) || Is(System.IO.Path.GetFileName(place.Path))) is { } known)
+            return Folder(known.Path);
+        return Drives.FirstOrDefault(drive => Is(drive.Name)) is { } drive ? Folder(drive.Path) : null;
+    }
+
+    /// <summary>
     /// What someone typed or pasted into the address bar: with quotation marks, "~", %NAMES%, doubled backslashes, a file address, or relative to
     /// the folder they are in. null when it is nothing like a path.
     /// </summary>

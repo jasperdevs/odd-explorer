@@ -25,7 +25,8 @@ site                           the website
   [FILES-API.md](docs-internal/FILES-API.md), [ENGINE-API.md](docs-internal/ENGINE-API.md) and
   [SHELL-API.md](docs-internal/SHELL-API.md), how they work inside in the `-NOTES.md` next to them.
 - **Whatever changes a file goes through `FileJobs`**: one queue, a journal on the disk before each step, and undo. The window
-  never copies, moves or deletes anything by itself.
+  never copies, moves or deletes anything by itself. Only permissions on Linux are changed at once, by `Permissions` of
+  OddExplorer.Shell, and cannot be undone.
 - **Nothing that touches a disk runs on the thread of the window.** A drive that sleeps or a network that is gone may not
   hold it up.
 - Windows, texts and settings are written once, in `src/OddExplorer`. What calls Windows itself is in `Name.Windows.cs`, and

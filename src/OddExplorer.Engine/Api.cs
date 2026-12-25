@@ -125,6 +125,8 @@ public sealed class SearchOptions
     public int First { get; init; }
     public int Count { get; init; } = 100;
     public bool Typos { get; init; } = true;
+    /// <summary>The same search again because something changed. Nobody is typing, so reading files does not wait for it.</summary>
+    public bool IsRepeat { get; init; }
 }
 
 public sealed class SearchRow
@@ -169,6 +171,8 @@ public sealed class ContentStatus
     public ContentState State { get; init; }
     public int Indexed { get; init; }
     public int Pending { get; init; }
+    /// <summary>A chosen folder was not looked through to the end yet, so a word that is not found can still be in it.</summary>
+    public bool IsReading { get; init; }
     public int Skipped { get; init; }
     public long DatabaseBytes { get; init; }
 }

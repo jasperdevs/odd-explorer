@@ -35,6 +35,21 @@ internal static class FolderSearch
             });
     }
 
+    /// <summary>The letters that were searched for, which are drawn bold.</summary>
+    private static List<MatchRange> PlacesOf(ParsedQuery typed, string name)
+    {
+        var places = new List<MatchRange>();
+        foreach (var term in typed.Terms.Where(term => !term.Negated && term.Kind is TermKind.Word or TermKind.Phrase))
+        {
+            int at = CultureInfo.InvariantCulture.CompareInfo.IndexOf(name, term.Text, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace, out int length);
+            if (at >= 0 && length > 0 && !places.Any(place => at < place.Start + place.Length && place.Start < at + length))
+                places.Add(new MatchRange(at, length));
+        }
+
+        places.Sort((one, other) => one.Start.CompareTo(other.Start));
+        return places;
+    }
+
     private static bool Has(string text, string part) => CultureInfo.InvariantCulture.CompareInfo.IndexOf(text, part, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
 
     public static void Find(string folder, string text, Filters filters, int most, Action<Item> found, CancellationToken ct)
@@ -64,7 +79,7 @@ internal static class FolderSearch
                             || query.ModifiedFrom is { } from && item.Modified < from.ToUniversalTime() || query.ModifiedBefore is { } before && item.Modified >= before.ToUniversalTime())
                             continue;
                         count++;
-                        found(item);
+                        found(new Item(here, entry) { Matches = PlacesOf(typed, item.Name) });
                     }
                 }, ct);
             }

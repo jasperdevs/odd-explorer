@@ -3,9 +3,10 @@ namespace OddExplorer.Shell;
 /// <summary>Windows that belong to the system or to other apps. false when there is no such thing here or it did not open.</summary>
 public static class SystemWindows
 {
+    /// <summary>Not on Linux: the window there is ours, the same on every desktop.</summary>
     public static bool ShowProperties(nint ownerWindow, IReadOnlyList<string> paths) =>
         paths.Count > 0 && Quiet.Try(() => OperatingSystem.IsWindows() ? WindowsWindows.ShowProperties(ownerWindow, paths)
-                                         : OperatingSystem.IsMacOS() ? MacWindows.ShowInfo(paths) : LinuxWindows.ShowProperties(paths), false);
+                                         : OperatingSystem.IsMacOS() && MacWindows.ShowInfo(paths), false);
 
     public static bool OpenTerminal(string folder) =>
         Directory.Exists(folder) && Quiet.Try(() => OperatingSystem.IsWindows() ? WindowsWindows.OpenTerminal(folder)

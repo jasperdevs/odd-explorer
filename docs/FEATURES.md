@@ -48,6 +48,9 @@ setting of the window is not here, and when a command here does not exist.
 | `Preview`, `Quick preview`, `Full screen` | `facts FILE` has what stands beside the picture, and `text FILE` the words. The picture itself needs a window |
 | `Next page`, `Page before`, `Play or pause`, `Sound` | not here: reading, looking, and listening need a window. `open FILE` does it with the app for it |
 | `Properties`, `Get Info` | `facts FILE` |
+| On Linux, in `Properties`: `Where`, `Size`, `Changed`, `Created`, `Leads to`, `Properties of the original` | `facts FILE`, and `sizes FOLDER` for a folder |
+| On Linux, in `Properties`: `Last opened`, `Opens with` | not needed: `ls -lu` and `xdg-mime query default` say it in every terminal |
+| On Linux, in `Properties`: the permissions of `Owner`, `Group`, `Others`, `Can be run as a program`, `Use for everything inside` | not needed: `chmod` is there in every terminal, and `ls -l` shows them |
 | `Open with`, `Choose another app` | `open FILE --with APP` |
 | `Run as administrator` | not here: Windows has to ask on the screen. A terminal that runs as administrator does the same |
 | `Open in the terminal` | not needed: you are in it |

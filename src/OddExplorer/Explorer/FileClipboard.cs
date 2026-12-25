@@ -7,7 +7,12 @@ internal abstract class FileClipboard
 {
     public static FileClipboard Current { get; set; } = new SystemClipboard();
 
-    public abstract void Put(IReadOnlyList<string> paths, bool cut);
+    /// <returns>Done when they are there. It fails with an IOException when another program keeps the clipboard to itself.</returns>
+    public abstract Task Put(IReadOnlyList<string> paths, bool cut);
+    /// <summary>For menus: whether Get would give files.</summary>
+    public virtual bool HasFiles => Get() is not null;
+    /// <summary>The last Get gave nothing because it got no answer.</summary>
+    public bool IsBusy { get; protected set; }
     public abstract (IReadOnlyList<string> Paths, bool Cut)? Get();
     public abstract void PutText(string text);
 
@@ -24,7 +29,12 @@ internal sealed class MemoryClipboard : FileClipboard
     public string? Text { get; private set; }
     public Func<LooseSource>? Loose { get; set; }
     public override LooseSource? GetLoose() => Loose?.Invoke();
-    public override void Put(IReadOnlyList<string> paths, bool cut) => (_files, Text) = ((paths, cut), null);
+    public override Task Put(IReadOnlyList<string> paths, bool cut)
+    {
+        (_files, Text) = ((paths, cut), null);
+        return Task.CompletedTask;
+    }
+
     public override (IReadOnlyList<string> Paths, bool Cut)? Get() => _files;
     public override void PutText(string text) => (_files, Text) = (null, text);
     public override void Moved() => _files = null;

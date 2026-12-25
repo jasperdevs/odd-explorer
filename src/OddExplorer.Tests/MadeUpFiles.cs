@@ -15,7 +15,7 @@ internal sealed class MadeUpFiles : IDisposable
 
     public string Home { get; } = Directory.CreateTempSubdirectory("oddexplorer-test-").FullName;
     public string Root { get; }
-    public AppSettings Settings { get; } = new() { HasSetUp = true, AutoCheckForUpdates = false };
+    public AppSettings Settings => Service.Settings;
     public SettingsService Service { get; }
     public Finder? Finder { get; private set; }
     public MemoryClipboard Clipboard { get; }
@@ -32,6 +32,7 @@ internal sealed class MadeUpFiles : IDisposable
             throw new InvalidOperationException("Made-up files belong into AppThread.Run: here they would take the computer from a test that is running.");
         Root = Path.Combine(Home, "Files");
         Service = new SettingsService(Path.Combine(Home, "settings.json"));
+        (Settings.HasSetUp, Settings.AutoCheckForUpdates) = (true, false);
         Service.Load();
         AppStoragePaths.Override = Path.Combine(Home, "data");
         Words.Home = Root;

@@ -18,7 +18,9 @@ public sealed class SettingsService : IDisposable
 {
     private readonly string _path;
     private readonly System.Threading.Timer _timer;
-    private readonly object _gate = new();
+    private readonly object _gate = new(), _writing = new();
+    private bool _isWriting;
+    private string? _failure;
     private string? _pending;
     private bool _keepUnusedFile, _disposed;
     private FileStream? _turn;
@@ -155,30 +157,39 @@ public sealed class SettingsService : IDisposable
     private string? Write(bool othersWait)
     {
         lock (_gate)
-            if (_pending is null)
+            if (_pending is null && !_isWriting)
                 return null;
         // Outside of the gate, because the window would stand still while it waits. After two seconds it writes anyway: a
         // command never takes that long, and what somebody chose in the window must not get lost.
         using var turn = othersWait || _turn is not null ? null : TurnOrNone();
         string? failure = null;
-        lock (_gate)
+        // One writes at a time, and not inside of the gate either: a disk can take many seconds, and the window saves at every step.
+        lock (_writing)
         {
-            if (_pending is null)
-                return null;
+            string? text;
+            lock (_gate)
+                (text, _pending, _isWriting) = (_pending, null, _pending is not null);
+            if (text is null)
+                return _failure; // somebody else wrote it meanwhile
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
                 if (_keepUnusedFile && File.Exists(_path))
                     File.Copy(_path, $"{_path}.unused-{DateTime.Now:yyyyMMdd-HHmmss-fff}");
                 _keepUnusedFile = false;
-                WriteWhole(_path, _pending);
-                _pending = null;
+                WriteWhole(_path, text);
             }
             catch (Exception ex)
             {
                 AppDiagnostics.LogError("settings.save", ex);
                 failure = ex.Message;
+                lock (_gate)
+                    _pending ??= text; // unless there is something newer already
             }
+
+            _failure = failure;
+            lock (_gate)
+                _isWriting = false;
         }
 
         if (failure is not null)

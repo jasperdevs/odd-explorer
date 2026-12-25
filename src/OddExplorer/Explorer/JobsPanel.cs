@@ -64,6 +64,7 @@ internal sealed class JobsPanel : Border
         _interrupted.Children.Clear();
         var interrupted = _jobs.Interrupted;
         _interruptedShown = interrupted.Count;
+        _interrupted.IsEnabled = !_isAnswering;
         foreach (var job in interrupted)
         {
             string to = job.ToFolder is { Length: > 0 } folder ? Location.Folder(folder).Title : "";
@@ -93,9 +94,29 @@ internal sealed class JobsPanel : Border
         Update();
     }
 
-    private void Answer(Action answer)
+    private bool _isAnswering;
+
+    /// <summary>Beside the window: it is written to the disk before anything happens.</summary>
+    private async void Answer(Action answer)
     {
-        try { answer(); } catch (InvalidOperationException) { } // another window or a command was first, and it is not in the list any more
+        if (_isAnswering)
+            return;
+        _isAnswering = true;
+        _interrupted.IsEnabled = false;
+        try
+        {
+            await Task.Run(answer);
+        }
+        catch (InvalidOperationException)
+        {
+            // another window or a command was first, and it is not in the list any more
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            // it stays in the list and can be answered again
+        }
+
+        _isAnswering = false;
         ShowInterrupted();
     }
 
@@ -316,7 +337,7 @@ internal sealed class JobsPanel : Border
         ProblemKind.ReadError => Words.T("It could not be read. The drive may be damaged."),
         ProblemKind.WriteError => Words.T("It could not be written. The drive may be damaged or write-protected."),
         ProblemKind.CheckFailed => Words.T("The copy was not the same as the original, so it was removed. The original is still there."),
-        ProblemKind.MayBeTorn => Words.T("This copy may not be complete. The power went away before it was on the disk. It was left as it is, so please look at it."),
+        ProblemKind.MayBeTorn => Words.T("This copy may not be complete, or may have errors. It was left as it is, so please look at it."),
         ProblemKind.DriveGone => Words.T("The drive or the network went away. The originals are still there."),
         ProblemKind.NameNotAllowed => Words.T("That drive does not take this name"),
         ProblemKind.TooLargeForDrive => Words.T("That drive takes no files over 4 GB"),
@@ -457,7 +478,7 @@ internal sealed class JobsPanel : Border
             _pause.ToolTip = pause;
             AutomationProperties.SetName(_pause, pause);
             AutomationProperties.SetName(_cancel, Words.T(isRunning ? "Cancel" : "Close"));
-            _bar.IsIndeterminate = _job.State is JobState.Counting or JobState.Waiting or JobState.Securing;
+            _bar.IsIndeterminate = _job.IsStopping || _job.State is JobState.Counting or JobState.Waiting or JobState.Securing;
             _bar.Value = _job.Bytes > 0 ? (double)_job.BytesDone / _job.Bytes : _job.Items > 0 ? (double)_job.ItemsDone / _job.Items : 0;
             _facts.Text = _job.State switch
             {

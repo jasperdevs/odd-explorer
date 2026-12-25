@@ -15,7 +15,7 @@ internal sealed class SystemClipboard : FileClipboard
     // The Finder does not say that files were cut. What was cut here is remembered here.
     private static string[] s_cut = [];
 
-    public override void Put(IReadOnlyList<string> paths, bool cut) => Try(async () =>
+    public override Task Put(IReadOnlyList<string> paths, bool cut) => Task.FromResult(Try(async () =>
     {
         s_cut = cut ? [.. paths] : [];
         if (OperatingSystem.IsMacOS())
@@ -32,7 +32,7 @@ internal sealed class SystemClipboard : FileClipboard
         data.Add(item);
         await Board.SetDataAsync(data);
         return true;
-    });
+    }));
 
     public override (IReadOnlyList<string> Paths, bool Cut)? Get()
     {

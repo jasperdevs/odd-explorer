@@ -233,4 +233,29 @@ public class UndoTests
         AppThread.Settle();
         Assert.Equal(first.Name, items.ShownName(first));
     });
+
+    [Fact]
+    public void AFolderMadeForFilesIsTakenBackInOneStep() => With("Documents/Taxes", (window, files) =>
+    {
+        string made = files.PathOf("Documents/Taxes/New folder");
+        string[] names = [.. window.Active.Items.Items.Where(item => item.Name.StartsWith("Invoice 2026", StringComparison.Ordinal)).Select(item => item.Name)];
+        window.Active.Items.Select(window.Active.Items.Items.Where(item => names.Contains(item.Name)));
+        window.Commands.NewFolder(withChosen: true);
+        AppThread.Until(() => names.All(name => File.Exists(Path.Combine(made, name))), "They are not in the new folder.");
+        Finished(files, 2);
+        window.Active.Items.EndRename(false);
+        window.Commands.Undo(isSure: true);
+        AppThread.Until(() => !Directory.Exists(made) && names.All(name => File.Exists(files.PathOf("Documents/Taxes/" + name))), "One Undo does not take it back.");
+        Finished(files, 4);
+        window.Commands.Redo(isSure: true);
+        AppThread.Until(() => names.All(name => File.Exists(Path.Combine(made, name))), "One Redo does not do it again.");
+        Finished(files, 6);
+
+        // Something else got into it since: that stays, and the folder with it.
+        File.WriteAllText(Path.Combine(made, "Mine.txt"), "mine");
+        window.Commands.Undo(isSure: true);
+        AppThread.Until(() => names.All(name => File.Exists(files.PathOf("Documents/Taxes/" + name))), "They did not come back.");
+        Finished(files, 8);
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(made, "Mine.txt")));
+    });
 }

@@ -13,6 +13,8 @@ internal sealed class Finder : IDisposable
 
     /// <summary>Files came, went or changed: a search on the screen is worth repeating.</summary>
     public event Action? Changed;
+    /// <summary>More words inside files can be found: a search for some is worth repeating.</summary>
+    public event Action? WordsRead;
     public event Action<EngineStatus>? StatusChanged;
 
     public Finder(AppSettings settings, EngineOptions? options = null)
@@ -20,6 +22,7 @@ internal sealed class Finder : IDisposable
         _settings = settings;
         Engine = SearchEngine.Open(AppStoragePaths.IndexDirectory, options ?? new EngineOptions { TextInPictures = PictureReader.Create(settings) });
         Engine.IndexChanged += () => OnScreen(() => Changed?.Invoke());
+        Engine.ContentChanged += () => OnScreen(() => WordsRead?.Invoke());
         Engine.StatusChanged += status => OnScreen(() => StatusChanged?.Invoke(status));
         Apply();
     }

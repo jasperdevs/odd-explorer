@@ -29,7 +29,7 @@ styles in `App.xaml` go the same way.
 | Ours | Theirs | Why, and what is different |
 | --- | --- | --- |
 | `src/OddExplorer/Own/AppSettings.cs` | `Models/AppSettings.cs` | Theirs is about captures. Ours keeps the names the shared code asks for |
-| `src/OddExplorer/Own/SettingsService.cs` | `Services/SettingsService.cs` | The same safe writing, without the moves from old versions and without secrets |
+| `src/OddExplorer/Own/SettingsService.cs` | `Services/SettingsService.cs` | The same safe writing, without the moves from old versions and without secrets. Writing to the disk does not hold the lock that the window needs, so `Save` never waits for a slow drive |
 | `src/OddExplorer/Own/AppStoragePaths.cs` | `Services/AppStoragePaths.cs` | Our folders, and one that is only on this computer for the list of files |
 | `src/OddExplorer/Own/AppDiagnostics.cs` | `Services/AppDiagnostics.cs` | The same log, but names of files never get into it: what the system says about a file has its name |
 | `src/OddExplorer/Own/AppLogo.cs` | `UI/AppLogo.cs` | Our logo |

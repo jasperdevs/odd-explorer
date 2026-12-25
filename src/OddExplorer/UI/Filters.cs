@@ -52,11 +52,12 @@ internal sealed record Filters
     }
 
     /// <summary>With nothing typed there is no best match, and the newest of a kind are what people look for.</summary>
-    public SearchOptions ToOptions(string text, int count) => new()
+    public SearchOptions ToOptions(string text, int count, bool isRepeat = false) => new()
     {
         Sort = Sort == SortBy.Relevance && string.IsNullOrWhiteSpace(text) ? SortBy.Modified : Sort,
         Descending = Sort is SortBy.Relevance or SortBy.Modified or SortBy.Size,
         Count = count,
+        IsRepeat = isRepeat,
     };
 
     public static string Name(FileKind? kind) => kind switch

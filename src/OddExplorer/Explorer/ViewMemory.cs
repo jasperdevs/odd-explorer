@@ -17,7 +17,7 @@ internal sealed class ViewMemory
     private static readonly JsonSerializerOptions Format = new() { Converters = { new JsonStringEnumConverter() }, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
     private readonly string _file;
     private readonly Dictionary<string, Kept> _kept;
-    private readonly object _gate = new();
+    private readonly object _gate = new(), _writing = new();
     private long _clock;
     private Task _saving = Task.CompletedTask;
     private bool _isDirty;
@@ -92,7 +92,7 @@ internal sealed class ViewMemory
             _isDirty = true;
         }
 
-        Save();
+        Task.Run(Save);
     }
 
     private async Task SaveSoon()
@@ -103,16 +103,23 @@ internal sealed class ViewMemory
 
     public void Save()
     {
-        lock (_gate)
+        lock (_writing)
         {
-            if (!_isDirty)
-                return;
-            _isDirty = false;
+            byte[] all;
+            // The window asks for the next folder meanwhile, and a disk can take long.
+            lock (_gate)
+            {
+                if (!_isDirty)
+                    return;
+                _isDirty = false;
+                all = JsonSerializer.SerializeToUtf8Bytes(_kept, Format);
+            }
+
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
                 string beside = _file + ".new";
-                File.WriteAllBytes(beside, JsonSerializer.SerializeToUtf8Bytes(_kept, Format));
+                File.WriteAllBytes(beside, all);
                 File.Move(beside, _file, overwrite: true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

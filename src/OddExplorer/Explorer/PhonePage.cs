@@ -96,12 +96,12 @@ internal sealed class OnPhone(string phone, string inside, IReadOnlyList<PhoneIt
 
     private bool IsLittle => items.All(item => !item.IsFolder && item.Size >= 0) && items.Sum(item => item.Size) <= Unpacked.MostInPassing;
 
-    public void Copy()
+    public Task Copy()
     {
         s_copied = (this, []);
-        FileClipboard.Current.Put([.. this], cut: false);
+        var put = FileClipboard.Current.Put([.. this], cut: false);
         if (!IsLittle)
-            return;
+            return put;
         var window = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         Task.Factory.StartNew(All, TaskCreationOptions.LongRunning).ContinueWith(made => window.BeginInvoke(() =>
         {
@@ -110,6 +110,7 @@ internal sealed class OnPhone(string phone, string inside, IReadOnlyList<PhoneIt
             s_copied = (this, made.Result);
             FileClipboard.Current.Put(made.Result, cut: false);
         }), TaskScheduler.Default);
+        return put;
     }
 
     /// <summary>As real files for another program. Folders do not come with them.</summary>

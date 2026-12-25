@@ -431,17 +431,53 @@ public class ReviewTests
         int asked = 0;
         window.InsideFilesRequested += () => asked++;
         files.Service.Settings.ContentFolders = [];
-        window.Active.Go(new Location(PageKind.Search, files.PathOf("Documents"), "zzzzqqqq", new Filters { Folder = files.PathOf("Documents") }));
+        // Only written in a file, and nothing is called that.
+        window.Active.Go(new Location(PageKind.Search, "", "planed", new Filters()));
         AppThread.Until(() => window.Active.MessageButton is not null, "Nothing is offered.");
-        window.Active.MessageButton!.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        Assert.Equal(1, asked); // no folder is chosen for it yet: that is in the settings
-        files.Service.Settings.ContentFolders = [files.PathOf("Documents")];
-        window.Active.MessageButton!.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        AppThread.Settle();
+        Click();
+        Assert.Equal(1, asked); // everywhere: which folders is said in the settings
+
+        var here = new Location(PageKind.Search, files.PathOf("Documents"), "planed", new Filters { Folder = files.PathOf("Documents") });
+        window.Active.Go(here);
+        AppThread.Until(() => !window.Active.IsLate && window.Active.MessageButton is not null, "Nothing is offered in a folder.");
+        window.SaysYes = false;
+        Click();
+        Assert.Empty(files.Service.Settings.ContentFolders);
+        window.SaysYes = true;
+        Click();
+        Assert.Equal([files.PathOf("Documents")], files.Service.Settings.ContentFolders);
         Assert.True(window.Active.Place.Filters?.InsideFiles);
+        AppThread.Until(() => window.Active.Message is "Not found yet" or "" || window.Active.Items.Count > 0, "It says that there is nothing, and reads.");
+        AppThread.Until(() => window.Active.Items.Items is [{ Name: "Invoice 2026-03 Lindner.txt" }], "What was read is not found by itself.");
         Assert.Equal(1, asked);
-        AppThread.Until(() => !window.Active.IsLate, "The search does not end.");
+        // And where in the file it is.
+        window.ToggleDetails();
+        window.Active.Items.Select(window.Active.Items.Items);
+        AppThread.Until(() => window.Details.FactsForTests.Contains("oak boards, planed", StringComparison.Ordinal), "The words around it are not shown.");
+
+        // Everything is read now, so nothing means nothing.
+        window.Active.Go(here with { Query = "zzzzqqqq", Filters = here.Filters! with { InsideFiles = true } });
+        AppThread.Until(() => window.Active.Message == "Nothing found", "It does not say that there is nothing.");
         Assert.Null(window.Active.MessageButton);
+        // A folder beside it is not read.
+        window.Active.Go(new Location(PageKind.Search, files.PathOf("Projects"), "temperature", new Filters { Folder = files.PathOf("Projects"), InsideFiles = true }));
+        AppThread.Until(() => window.Active.Message == "Words inside files are not searched here" && window.Active.MessageButton is not null, "It does not say that nobody looked.");
+
+        void Click() => window.Active.MessageButton!.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+    });
+
+    [Fact]
+    public void EscapeLeavesASearchAlsoAfterAFilterWasClicked() => With("Documents", (window, files) =>
+    {
+        window.Active.Go(new Location(PageKind.Search, files.PathOf("Documents"), "invoice", new Filters { Folder = files.PathOf("Documents") }));
+        AppThread.Until(() => window.Active.Items.Count > 0, "Nothing was found.");
+        window.Active.Go(window.Active.Place with { Filters = new Filters() });
+        AppThread.Until(() => !window.Active.IsLate && window.Active.Items.Count > 0, "Nothing was found everywhere.");
+        window.Active.Items.Select([window.Active.Items.Items[0]]);
+        Assert.False(window.Press(Key.Escape, ModifierKeys.None)); // the list takes the selection away
+        window.Active.Items.Select([]);
+        Assert.True(window.Press(Key.Escape, ModifierKeys.None));
+        AppThread.Until(() => window.Active.Folder == files.PathOf("Documents"), "The search is still there.");
     });
 
     [Fact]

@@ -47,10 +47,18 @@ public static class FileClipboardFormats
 
 public static class SystemWindows
 {
-    bool ShowProperties(nint ownerWindow, IReadOnlyList<string> paths);   // Windows, Linux (when a file manager answers)
+    bool ShowProperties(nint ownerWindow, IReadOnlyList<string> paths);   // Windows, Mac. Linux has our own window
     bool OpenTerminal(string folder);
     bool RunAsAdministrator(string path);               // Windows
     bool MapNetworkDrive(nint ownerWindow);             // Windows; on the window's thread, returns when the dialog is closed
+}
+
+public static class Permissions                              // Linux. None of it on the window's thread
+{
+    IUnixFiles? Files;                                  // null on Windows and macOS. Read, names of owner and group, WhyNot, Set. Never through a link
+    Access Of(mode, isFolder, who);  UnixFileMode With(mode, isFolder, who, access);  WithProgram(mode, runs);     // special bits stay
+    PermissionProblem? Change(files, path, wanted);     // reads before and after
+    InsideCount Count(files, paths, withThem, so, ct);  InsideChange ChangeInside(files, folder, chosen, so, ct);
 }
 
 public static class DefaultForFolders

@@ -27,6 +27,9 @@ internal sealed class Workspace : IDisposable
     public Arranged? LastHome { get; set; }
     public FileJobs Jobs { get; }
     public Arrivals Arrivals { get; }
+
+    /// <summary>Folders that were made for some files. Making them and moving the files in is one step for Undo.</summary>
+    public HashSet<string> MadeForFiles { get; } = [];
     public ITrash Trash { get; }
 
     /// <summary>A setting that every open folder follows.</summary>

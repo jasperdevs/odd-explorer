@@ -221,6 +221,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     public bool HasTwoSides => _tab.Other is not null;
     internal IReadOnlyList<Tab> Tabs => _tabs;
     internal AddressBar Address => _address;
+    internal DetailsPane Details => _detailsPane;
     internal TextBox SearchBox => _search;
     internal string SearchHint => _searchHint.Text;
     internal Commands Commands => _commands;
@@ -365,7 +366,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         _strip.Margin = new Thickness(sidebar && TopOfWindow.HasTallSidebar ? 8 : TopOfWindow.Left, 0, TopOfWindow.Right, 0);
         _detailsPane.Width = settings.PreviewWidth;
         if (details && !showed && _tab is not null)
-            _detailsPane.Show(Active.Chosen);
+            _detailsPane.Show(Active.Chosen, WordsAround());
 
         void Put(UIElement part, int column)
         {
@@ -437,7 +438,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             FileClipboard.Current.PutText(path);
             Say(Words.T("Copied the path"));
         };
-        _address.TerminalRequested += folder => Task.Run(() => Shell.SystemWindows.OpenTerminal(folder));
+        _address.TerminalRequested += folder => _commands.Terminal(folder);
         _address.Dropped += (folder, files, wish) => LetGo(Active, folder, files, wish);
         _address.Left += () => Active.FocusItems();
         _search.TextChanged += (_, _) => SearchTyped();
@@ -485,6 +486,8 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             AddTab(Location.Folder(item.Folder));
             Active.SelectWhenThere([item.Name]);
         };
+        pane.Asks = (title, message, answer) => Ask(title, message, answer, danger: false);
+        pane.DragGivenUp += () => Choose(_tabs.FindIndex(tab => tab.Panes.Contains(pane))); // held over a tab, another one opened
         pane.InsideFilesRequested += () => InsideFilesRequested?.Invoke();
         pane.MenuRequested += beside => _menu.Open(pane, beside);
         pane.PreviewRequested += ShowQuickPreview;
@@ -631,6 +634,10 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         Choose(_tabs.Count - 1);
     }
 
+    private Func<string, string?>? WordsAround() => Active is { IsForWords: true, Place.Query: { } query } && (QueryParser.Parse(query).Content ?? query.Trim()) is { Length: >= 3 } words
+        ? path => Space.Finder.Engine.GetExcerpt(path, words)
+        : null;
+
     private void ShowTabs() => _strip.Show([.. _tabs.Select(tab => tab.Active.Place.Title)], _tabs.IndexOf(_tab));
 
     public void OpenBeside(Location place)
@@ -764,7 +771,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     {
         ShowStatus();
         if (_detailsPane.Visibility == Visibility.Visible)
-            _detailsPane.Show(Active.Chosen);
+            _detailsPane.Show(Active.Chosen, WordsAround());
     }
 
     private void ShowStatus()
@@ -797,6 +804,8 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         var engine = Space.Finder.Engine.Status;
         if (engine.State is EngineState.Scanning)
             parts.Add(Words.T("Reading your files for the first time: {0} so far", Words.Number(Math.Max(engine.ScannedEntries, engine.Files + engine.Folders))));
+        if (pane.IsForWords && InsideFiles.Reading(Space.Finder) is { } reading)
+            parts.Add(reading);
         _status.Text = string.Join("   ", parts.Where(part => part.Length > 0));
     }
 
@@ -1146,7 +1155,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         Space.Changed();
     }
 
-    private void ToggleDetails()
+    internal void ToggleDetails()
     {
         Space.Explorer.ShowPreview = !Space.Explorer.ShowPreview;
         Space.Settings.Save();

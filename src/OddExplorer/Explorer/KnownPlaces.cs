@@ -48,6 +48,12 @@ internal class KnownPlaces
         static IReadOnlyList<T> Of<T>(Task<IReadOnlyList<T>?> answer, IReadOnlyList<T> before) => answer.IsCompletedSuccessfully && answer.Result is { } found ? found : before;
     }
 
+    /// <summary>For the window, which must not wait: what was read the last time.</summary>
+    public IReadOnlyList<Place> StandardSoFar => _last.Standard is { Count: > 0 } known ? known : Standard();
+
+    /// <summary>How the system calls the own folder. Null until it was asked, because one of its folders can be on a server.</summary>
+    public string? NameOfHome => _last.Standard.FirstOrDefault(place => place.Kind == PlaceKind.Home)?.Name;
+
     private Task<IReadOnlyList<T>?> Ask<T>(string what, Func<IReadOnlyList<T>> read)
     {
         // What hangs is not asked again and again.

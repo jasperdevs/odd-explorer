@@ -85,7 +85,7 @@ internal sealed class SpaceWindow : Window
         LocalizationService.ApplyTo(this);
 
         _list.CurrentChanged += ShowDelete;
-        _list.OpenRequested += () => Try(() => { if (_list.Current is { } row) FileActions.Open(row.Path); });
+        _list.OpenRequested += () => { if (_list.Current is { } row) Go(row.Path, FileActions.Open); };
         _list.MenuRequested += OpenMenu;
         PreviewKeyDown += KeyPressed;
         Closed += (_, _) => _running?.Cancel();
@@ -306,7 +306,7 @@ internal sealed class SpaceWindow : Window
                     _boxes.Add((box, path, group, all));
                 }
 
-                var show = SearchWindow.IconButton(Icons.Folder, "Show in folder", () => Try(() => FileActions.ShowInFolder(path)));
+                var show = SearchWindow.IconButton(Icons.Folder, "Show in folder", () => Go(path, FileActions.ShowInFolder));
                 var line = new DockPanel { MinHeight = 44 };
                 DockPanel.SetDock(show, Dock.Right);
                 line.Children.Add(show);
@@ -352,7 +352,8 @@ internal sealed class SpaceWindow : Window
         if (!ThemedConfirmDialog.Confirm(this, paths.Count == 1 ? "Delete this?" : "Delete these?", what + "\n\n" + where, "Delete", "Cancel"))
             return;
         string? problem = null;
-        if (_page == SpacePage.Duplicates && paths.Where(path => !AnotherCopyIsThere(path, paths)).ToList() is { Count: > 0 } last)
+        var (page, found) = (_page, _found);
+        if (page == SpacePage.Duplicates && await Task.Run(() => paths.Where(path => !AnotherCopyIsThere(found!, path, paths)).ToList()) is { Count: > 0 } last)
         {
             problem = Words.T("{0} was kept, because its other copy has changed since.", Path.GetFileName(last[0]));
             paths = [.. paths.Except(last)];
@@ -368,12 +369,20 @@ internal sealed class SpaceWindow : Window
             problem = ex.Message;
         }
 
-        int gone = paths.Count(path => !File.Exists(path) && !Directory.Exists(path));
-        foreach (string path in paths)
-            _finder.Engine.RefreshEntry(path);
-        if (_page == SpacePage.Duplicates)
+        int gone = 0;
+        await Task.Run(() =>
         {
-            _found = [.. _found!.Select(group => group with { Paths = [.. group.Paths.Where(File.Exists)] }).Where(group => group.Paths.Count > 1)];
+            gone = paths.Count(path => !File.Exists(path) && !Directory.Exists(path));
+            foreach (string path in paths)
+                _finder.Engine.RefreshEntry(path);
+            if (page == SpacePage.Duplicates)
+                found = [.. found!.Select(group => group with { Paths = [.. group.Paths.Where(File.Exists)] }).Where(group => group.Paths.Count > 1)];
+        });
+        if (page != _page)
+            return; // somebody looks at something else already
+        if (page == SpacePage.Duplicates)
+        {
+            _found = found;
             FillGroups();
             _status.Text = problem ?? Words.T("{0} deleted.", Words.Number(gone)) + " " + _about;
         }
@@ -388,9 +397,9 @@ internal sealed class SpaceWindow : Window
     }
 
     /// <summary>Time went by since they were compared. A copy only goes while one that stays is still there with the same size.</summary>
-    private bool AnotherCopyIsThere(string path, List<string> going)
+    private static bool AnotherCopyIsThere(IReadOnlyList<DuplicateGroup> found, string path, List<string> going)
     {
-        var group = _found!.First(one => one.Paths.Contains(path));
+        var group = found.First(one => one.Paths.Contains(path));
         return new FileInfo(path) is { Exists: true } mine && mine.Length == group.Size
             && group.Paths.Any(other => !going.Contains(other) && new FileInfo(other) is { Exists: true } theirs && theirs.Length == group.Size);
     }
@@ -401,7 +410,7 @@ internal sealed class SpaceWindow : Window
             return;
         var menu = new ContextMenu { PlacementTarget = from };
         menu.SetResourceReference(StyleProperty, "HistoryActionsMenuStyle");
-        foreach (var (name, action) in ((string, Action)[])[("Open", () => FileActions.Open(row.Path)), ("Show in folder", () => FileActions.ShowInFolder(row.Path)), ("Copy path", () => FileActions.CopyText(row.Path)), ("Delete", DeleteChosen)])
+        foreach (var (name, action) in ((string, Action)[])[("Open", () => Go(row.Path, FileActions.Open)), ("Show in folder", () => Go(row.Path, FileActions.ShowInFolder)), ("Copy path", () => FileActions.CopyText(row.Path)), ("Delete", DeleteChosen)])
         {
             var item = new System.Windows.Controls.MenuItem { Header = Words.T(name) };
             item.SetResourceReference(StyleProperty, "HistoryActionsMenuItem");
@@ -414,7 +423,7 @@ internal sealed class SpaceWindow : Window
     }
 
     /// <summary>To see what it is before it is deleted.</summary>
-    private void ShowQuickPreview() => new QuickPreview(new PreviewedResults(_list, () => Try(() => { if (_list.Current is { } row) FileActions.Open(row.Path); }))) { Owner = this }.Show();
+    private void ShowQuickPreview() => new QuickPreview(new PreviewedResults(_list, () => { if (_list.Current is { } row) Go(row.Path, FileActions.Open); })) { Owner = this }.Show();
 
     private void KeyPressed(object sender, System.Windows.Input.KeyEventArgs e)
     {
@@ -439,13 +448,26 @@ internal sealed class SpaceWindow : Window
             Key.PageUp => () => _list.Move(-_list.PageSize, shift),
             Key.Space when _list.Current is not null => ShowQuickPreview,
             Key.Delete => DeleteChosen,
-            Key.Enter when _list.Current is { } row => () => FileActions.Open(row.Path),
+            Key.Enter when _list.Current is { } row => () => Go(row.Path, FileActions.Open),
             _ => null,
         };
         if (action is null)
             return;
         e.Handled = true;
         Try(action);
+    }
+
+    /// <summary>Beside the window, which must not wait for a disk.</summary>
+    private async void Go(string path, Action<string> how)
+    {
+        try
+        {
+            await Task.Run(() => how(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            _status.Text = ex.Message;
+        }
     }
 
     private void Try(Action action)

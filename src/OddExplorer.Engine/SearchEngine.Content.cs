@@ -10,6 +10,8 @@ public sealed partial class SearchEngine
     private AutoResetEvent? _contentWake;
     private volatile ContentState _contentState = ContentState.Off;
     private volatile int _contentPending;
+    // How often folders were chosen, and how many of these times were read to the end.
+    private volatile int _contentAsked, _contentRead;
 
     private string ContentPath => Path.Combine(DataFolder, "content.db");
 
@@ -46,6 +48,7 @@ public sealed partial class SearchEngine
             if (_settings.ContentFolders.Contains(path, PathComparer)) return false;
             _settings.ContentFolders.Add(path);
             _settings.Save();
+            _contentAsked++;
         }
         ContentNotifyChanged();
         return true;
@@ -96,6 +99,7 @@ public sealed partial class SearchEngine
                 State = content is null ? ContentState.Off : _contentState,
                 Indexed = content?.IndexedCount ?? 0,
                 Pending = content is null ? 0 : _contentPending,
+                IsReading = content is not null && _options.ContentWorker && (_contentPending > 0 || _contentRead != _contentAsked),
                 Skipped = content?.SkippedCount ?? 0,
                 DatabaseBytes = content?.DatabaseBytes ?? 0,
             };
@@ -194,6 +198,7 @@ public sealed partial class SearchEngine
             _contentCts = new CancellationTokenSource();
             _contentWake = new AutoResetEvent(true);
             _contentState = ContentState.Idle;
+            _contentAsked++;
             CancellationToken ct = _contentCts.Token;
             AutoResetEvent wake = _contentWake;
             ContentIndex content = _content;
@@ -273,6 +278,7 @@ public sealed partial class SearchEngine
                 catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or IOException or InvalidOperationException or UnauthorizedAccessException)
                 {
                     // Disk full, file locked by a backup program: this round is lost, the next change tries again.
+                    _contentRead = _contentAsked;
                 }
                 finally
                 {
@@ -289,7 +295,8 @@ public sealed partial class SearchEngine
     private void ContentPass(ContentIndex content, CancellationToken ct)
     {
         List<string> folders;
-        lock (_gate) folders = [.. _settings.ContentFolders];
+        int asked;
+        lock (_gate) (folders, asked) = ([.. _settings.ContentFolders], _contentAsked);
         var wanted = ContentCandidates(folders, ct);
         if (wanted is null)
         {
@@ -309,11 +316,15 @@ public sealed partial class SearchEngine
             content.Remove(known.Values.Select(v => (v.Id, v.State)).ToList());
             content.Commit();
         }
-        if (todo.Count == 0) return;
+        if (todo.Count == 0)
+        {
+            ContentIsRead(asked);
+            return;
+        }
 
         _contentPending = todo.Count;
         _contentState = ContentState.Indexing;
-        long lastCommit = Environment.TickCount64;
+        long lastCommit = Environment.TickCount64, lastTold = lastCommit;
         int sinceCommit = 0;
         for (int i = 0; i < todo.Count; i++)
         {
@@ -337,10 +348,29 @@ public sealed partial class SearchEngine
                 content.Commit();
                 sinceCommit = 0;
                 lastCommit = Environment.TickCount64;
+                if (lastCommit - lastTold > 3000)
+                {
+                    lastTold = lastCommit;
+                    TellContentChanged();
+                }
             }
         }
         content.Commit();
         content.Checkpoint();
+        ContentIsRead(asked);
+    }
+
+    private void ContentIsRead(int asked)
+    {
+        bool isNew = _contentPending == 0 && _contentRead != asked || _contentState == ContentState.Indexing;
+        (_contentPending, _contentRead) = (0, asked);
+        if (isNew) TellContentChanged();
+    }
+
+    private void TellContentChanged()
+    {
+        try { ContentChanged?.Invoke(); }
+        catch (Exception e) when (e is not OutOfMemoryException) { }
     }
 
     // The files in the chosen folders whose kind can be read. Null when the entries got new numbers meanwhile

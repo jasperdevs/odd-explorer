@@ -88,7 +88,8 @@ internal sealed class FolderModel : IDisposable
         var ct = reading.Token;
         string path = Path;
         var sort = View.Sort;
-        _watcher?.Dispose();
+        if (_watcher is { } old)
+            Task.Run(old.Dispose); // a server that hangs would keep the window waiting
         _watcher = null;
         _meanwhile.Clear();
         if (isOther)
@@ -369,7 +370,8 @@ internal sealed class FolderModel : IDisposable
     {
         _reading.Cancel();
         _facts?.Cancel();
-        _watcher?.Dispose();
+        if (_watcher is { } old)
+            Task.Run(old.Dispose); // a server that hangs would keep the window waiting
         _watcher = null;
     }
 }

@@ -137,7 +137,7 @@ internal sealed class AddressBar : Border
     private Location To(string path) => _place.Kind == PageKind.Phone ? Location.Phone(_place.Path, path[PhonePlace.PathOf(_place.Path, "").Length..].Trim(Path.DirectorySeparatorChar).Replace(Path.DirectorySeparatorChar, '/')) : _place.Kind == PageKind.Zip && path.Length >= _place.Path.Length && path.StartsWith(_place.Path, StringComparison.Ordinal)
         ? Location.Zip(_place.Path, path[_place.Path.Length..].Trim(Path.DirectorySeparatorChar).Replace(Path.DirectorySeparatorChar, '/')) : Location.Folder(path);
 
-    private static string NameOfHome() => KnownPlaces.Current.Standard().FirstOrDefault(place => place.Kind == PlaceKind.Home)?.Name is { Length: > 0 } name ? name : Path.GetFileName(Path.TrimEndingDirectorySeparator(Words.Home));
+    private static string NameOfHome() => KnownPlaces.Current.NameOfHome is { Length: > 0 } name ? name : Path.GetFileName(Path.TrimEndingDirectorySeparator(Words.Home));
 
     private void Build()
     {
@@ -352,7 +352,7 @@ internal sealed class AddressBar : Border
         // A server for the Mac to connect to. Its folders are among the drives after that.
         if (OperatingSystem.IsMacOS() && typed.Length > 6 && (typed.StartsWith("smb://", StringComparison.OrdinalIgnoreCase) || typed.StartsWith("afp://", StringComparison.OrdinalIgnoreCase)))
         {
-            Task.Run(() => Shell.SystemWindows.ConnectTo(typed));
+            _ = Task.Run(() => Shell.SystemWindows.ConnectTo(typed));
             return;
         }
 
@@ -365,7 +365,7 @@ internal sealed class AddressBar : Border
         // Everything about the disk is asked beside the window: the address may lead to a computer that is off.
         int turn = ++_entered;
         bool isTerminal = folder.Length > 0 && typed.ToLowerInvariant() is "cmd" or "powershell" or "pwsh" or "wt" or "terminal" or "bash";
-        var (path, isFile, isFolderHere, zip, isMissing) = await Task.Run(() =>
+        var (path, isFile, isFolderHere, named, isMissing) = await Task.Run(() =>
         {
             try
             {
@@ -373,6 +373,8 @@ internal sealed class AddressBar : Border
                     return (Path.Combine(folder, typed), false, true, null, false);
                 string? read = isTerminal ? null : Shell.SystemWindows.FolderNamed(typed) ?? Location.Read(typed, folder);
                 var entry = read is null ? null : Files.Folder.Get(read);
+                if (read is null && !isTerminal && Location.Called(typed) is { } called)
+                    return (null, false, false, called, false);
                 var inZip = read is not null && entry is not { IsFolder: true } ? Location.InZip(read) : null;
                 // Of a server only the shares are folders, and a drive can be asleep: the page says what is wrong there.
                 bool missing = read is not null && entry is null && inZip is null && Path.GetPathRoot(read) is { } root && root != read && Directory.Exists(root);
@@ -388,10 +390,10 @@ internal sealed class AddressBar : Border
             return;
         if (isTerminal && !isFolderHere)
             TerminalRequested?.Invoke(folder);
+        else if (named is not null)
+            Requested?.Invoke(named);
         else if (path is null)
             SearchRequested?.Invoke(typed);
-        else if (zip is not null)
-            Requested?.Invoke(zip);
         else if (isMissing)
             Missing?.Invoke(typed, path);
         else if (isFile)
@@ -467,6 +469,7 @@ internal static class DropTarget
             Leave();
             if (instead?.Invoke(e, true) == true)
             {
+                ItemsView.WasTaken = true;
                 e.Handled = true;
                 return;
             }

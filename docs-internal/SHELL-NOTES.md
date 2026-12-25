@@ -126,6 +126,7 @@ ffmpeg -f lavfi -i "color=blue:s=2560x1440:r=10:d=0.5,W,C" X large.mp4
 - `Loose.Mac.cs`, and the part of `Loose.Linux.cs` that talks to X11: written from the documentation, only compiled. The rest of the Linux
   part ran on Windows with a made-up program.
 - `Loose.Windows.cs` with real programs (Outlook, browsers, a phone) and the real clipboard. The tests have a made-up data object.
+- `Permissions.Linux.cs`: written from the documentation. Its tests run on a real Linux in Actions. The steps in `Permissions.cs` ran on Windows.
 - Videos on a Mac with an Intel processor, where some calls are made in another way.
 - On Windows: invoking an entry of the real menu, the properties window, "Open with" (starting an app and the dialog), the terminal,
   "Run as administrator", the network drive dialog, the real registry, the real clipboard. The first two, the registry and the clipboard

@@ -25,10 +25,29 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         menu.SetResourceReference(FrameworkElement.StyleProperty, "HistoryActionsMenuStyle");
         FileTip.StayAwayFrom(menu);
         AppsKey.Keep(menu);
+#if !WINDOWS
+        menu.PreviewKeyDown += IntoTheOpenOne;
+#endif
         menu.Opened += (_, _) => LineUp(menu);
         menu.Closed += (_, _) => Closed?.Invoke();
         return menu;
     }
+
+#if !WINDOWS
+    /// <summary>A menu inside that the mouse opened takes the keys, as on Windows. Without this they went on in the one behind it.</summary>
+    private static void IntoTheOpenOne(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key is not (System.Windows.Input.Key.Down or System.Windows.Input.Key.Up or System.Windows.Input.Key.Home or System.Windows.Input.Key.End))
+            return;
+        var menu = (ItemsControl)sender;
+        while (menu.Items.OfType<MenuItem>().FirstOrDefault(entry => entry is { IsHighlighted: true, IsSubmenuOpen: true }) is { } open)
+            menu = open;
+        if (menu == sender || menu.Items.OfType<MenuItem>().Any(entry => entry.IsHighlighted))
+            return;
+        e.Handled = true;
+        ((UIElement)sender).RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Key.Right, true) { RoutedEvent = UIElement.KeyDownEvent });
+    }
+#endif
 
     /// <summary>Any of our menus went away.</summary>
     public static event Action? Closed;
@@ -192,7 +211,7 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
             menu.Items.Add(Entry("Cut", () => commands.Copy(cut: true), "Ctrl+X", glyph: "\uE8C6"));
         menu.Items.Add(Entry("Copy", () => commands.Copy(cut: false), "Ctrl+C", glyph: Icons.Copy));
         menu.Items.Add(Entry("Copy path", commands.CopyPath, "Ctrl+Shift+C"));
-        if (commands.ChosenFolder is { } into && (FileClipboard.Current.Get() is not null || Commands.HasLoose))
+        if (commands.ChosenFolder is { } into && (FileClipboard.Current.HasFiles || Commands.HasLoose))
             menu.Items.Add(Entry("Paste into this folder", () => commands.Paste(into: into), "Ctrl+Shift+V", glyph: "\uE77F"));
         if (canChange)
         {
@@ -282,7 +301,7 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         menu.Items.Add(Entry("New folder", () => commands.NewFolder(), "Ctrl+Shift+N", glyph: "\uE8F4"));
         menu.Items.Add(NewMenu(commands));
         menu.Items.Add(new Separator());
-        bool hasFiles = FileClipboard.Current.Get() is not null;
+        bool hasFiles = FileClipboard.Current.HasFiles;
         menu.Items.Add(Entry("Paste", () => commands.Paste(), "Ctrl+V", hasFiles || Commands.HasLoose, "\uE77F"));
         menu.Items.Add(Entry("Paste as links", commands.PasteLinks, isEnabled: hasFiles));
         if (space.Jobs.NextUndo is not null)

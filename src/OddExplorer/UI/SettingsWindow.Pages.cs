@@ -28,7 +28,7 @@ public partial class SettingsWindow
         BuildFolders(FoldersPage);
         BuildInside(InsidePage);
         BuildAbout(AboutPage);
-        PageTitleText.Text = Words.T("General");
+        PageTitleText.Text = Pages.First(page => page.Tab.IsChecked == true).Tab.Content as string ?? "";
         ShowEngineStatus(_finder.Engine.Status);
         ShowContentStatus();
     }

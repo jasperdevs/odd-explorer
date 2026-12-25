@@ -96,6 +96,7 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
         _list.MenuRequested += OpenMenu;
         _box.TextChanged += (_, _) => TextChanged();
         _finder.Changed += Repeat;
+        _finder.WordsRead += RepeatForWords;
         _finder.StatusChanged += StatusChanged;
         _sayAgain.Tick += (_, _) => { _sayAgain.Stop(); ShowStatus(); };
         PreviewKeyDown += KeyPressed;
@@ -379,6 +380,12 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
             Search(keepPlace: true);
     }
 
+    private void RepeatForWords()
+    {
+        if (InsideFiles.IsAsked(_shownText, _shownFilters.InsideFiles))
+            Repeat();
+    }
+
     private async void Search(bool keepPlace)
     {
         string text = _box.Text;
@@ -396,7 +403,7 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
 
         try
         {
-            var results = await _finder.Engine.SearchLatestAsync(filters.ToQuery(text), filters.ToOptions(text, FirstRows));
+            var results = await _finder.Engine.SearchLatestAsync(filters.ToQuery(text), filters.ToOptions(text, FirstRows, keepPlace));
             if (results is null)
                 return;
             Show(results, text, filters);
@@ -448,9 +455,12 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
             return;
         }
 
+        string? words = InsideFiles.IsAsked(_shownText, _shownFilters.InsideFiles) ? InsideFiles.Reading(_finder) : null;
         var state = _finder.Engine.Status.State;
         if (state is EngineState.Loading or EngineState.Scanning)
             Say("Not found yet", "Your files are still being read for the first time. New results appear here by themselves.");
+        else if (words is not null)
+            Say("Not found yet", "The files are still being read for the words in them. New results appear here by themselves.");
         else if (!_shownFilters.IsNone)
             Say("Nothing found", "Something may be left out by the buttons above.", ("Search everything", () => SetFilters(new Filters())));
         else if (_shownFilters.InsideFiles)
@@ -483,7 +493,7 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
         {
             EngineState.Loading => Words.T("Getting ready"),
             EngineState.Scanning => Words.T("Reading your files for the first time: {0} so far", Words.Number(Math.Max(status.ScannedEntries, status.Files + status.Folders))),
-            _ => "",
+            _ => InsideFiles.IsAsked(_shownText, _shownFilters.InsideFiles) ? InsideFiles.Reading(_finder) ?? "" : "",
         };
         string found = _results is not { } results ? Words.T("{0} files and folders", Words.Number((long)status.Files + status.Folders))
             : results.Total == 0 ? ""
@@ -605,23 +615,43 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
         var chosen = _list.Chosen;
         if (chosen.Count > 10 && !Ask("Open them all?", Words.T("You have selected {0} files.", Words.Number(chosen.Count)), "Open all", danger: false))
             return;
-        foreach (var row in chosen)
-        {
-            FileActions.Open(row.Path);
-            Learn(row);
-        }
+        Go(chosen, FileActions.Open);
+    }
 
-        if (!_settings.StayOpen)
-            Leave();
+    private bool _isGoing;
+
+    /// <summary>Beside the window: a disk that sleeps, or a large program, takes seconds to answer. When it works, the window goes.</summary>
+    private async void Go(IReadOnlyList<SearchRow> rows, Action<string> how)
+    {
+        if (_isGoing)
+            return; // pressed twice
+        _isGoing = true;
+        try
+        {
+            foreach (var row in rows.ToList())
+            {
+                await Task.Run(() => how(row.Path));
+                Learn(row);
+            }
+
+            if (!_settings.StayOpen)
+                Leave();
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
+        {
+            AppDiagnostics.LogWarning("search.action", ex.GetType().Name);
+            Say(ex.Message);
+        }
+        finally
+        {
+            _isGoing = false;
+        }
     }
 
     private void RevealChosen()
     {
         var row = _list.Current ?? _list.Chosen[0];
-        FileActions.ShowInFolder(row.Path);
-        Learn(row);
-        if (!_settings.StayOpen)
-            Leave();
+        Go([row], FileActions.ShowInFolder);
     }
 
     private void Learn(SearchRow row)

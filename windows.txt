@@ -1,5 +1,7 @@
-20261225-144948
-click 700 420
-key Down
-key Ctrl+Enter
-wait 1500
+20261225-145029
+key Alt+F4
+wait 500
+right 430 240
+wait 400
+click 500 317
+wait 1200

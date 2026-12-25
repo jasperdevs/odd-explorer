@@ -159,7 +159,9 @@ public class UndoTests
             if (!bench.Disk.IsCut) return;
             bench.Restart();
             bool isGone = !temp.Has("a") || !temp.Has("d/b") || !temp.Has("d/c");
-            if (isGone) Assert.True(Assert.Single(bench.Jobs.Interrupted).HasFinal);
+            // The last steps only put the diary away: then it had finished, and all of it is gone.
+            bool hadFinished = bench.Jobs.Interrupted.Count == 0 && !temp.Has("a") && !temp.Has("d");
+            if (isGone && !hadFinished) Assert.True(Assert.Single(bench.Jobs.Interrupted).HasFinal);
             foreach (var one in bench.Jobs.Interrupted) Assert.Null(one.Undo());
             Assert.Empty(bench.Jobs.Interrupted);
             Assert.Equal("X", temp.Text("to/x"));

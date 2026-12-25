@@ -221,7 +221,7 @@ public class FaultTests
         bench.Temp.File("a", "a");
         for (int i = 0; i < 6; i++) bench.Fine(bench.Jobs.Copy([bench.Temp["a"]], bench.Temp.Folder("to" + i)));
         bench.Jobs.DisposeAsync().AsTask().Wait();
-        var files = Directory.GetFiles(bench.Temp["_journal"]).Order().ToArray();
+        var files = Directory.GetFiles(bench.Temp["_journal"], "*.step").Order().ToArray();
         Assert.Equal(6, files.Length);
         File.WriteAllText(files[0], "");
         File.WriteAllBytes(files[1], [0, 1, 2, 255, 10, 13, 0]);

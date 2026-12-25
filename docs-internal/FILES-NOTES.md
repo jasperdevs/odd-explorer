@@ -19,6 +19,7 @@ For whoever works on `src/OddExplorer.Files` next. The public API is in `FILES-A
   one that takes longer than two seconds or has a question lets others by, and long copies wait only for others on the same drives.
 - `Worker` does one job: `Worker.Copy.cs` copy and move, `Worker.cs` delete, put back, new, rename, undo.
 - `Crew` is the threads that help one job. Not .NET's shared pool: when the app keeps that busy, a copy stood still for a minute.
+- `Shelf` is the journal folder, which all running apps and commands share.
 - `Journal`, `Recovery`: the diary of a job, and what the next start makes of one that was cut off.
 - `Trash.*`, `Places.*`, `Folder*`: the trash, the side bar, reading and watching folders.
 
@@ -44,7 +45,7 @@ The journal has a line before and after each thing. The next start puts half cir
 trash, finishes a replacing whose new file is in place, removes parts whose original is there, and offers the rest as `Interrupted`. A
 cut Undo needs no question. Closing the app is the same for the person: jobs that are running, waiting or asking are saved as `.cut` files
 and offered at the next start, those that somebody canceled are not.
- If a drive is away, its journal waits (60 days). An unwritable journal does not stop work: on a full disk one must
+If a drive is away, its journal waits (60 days). An unwritable journal does not stop work: on a full disk one must
 still be able to delete. What is missing then is Undo after a crash, not a file.
 
 ## Undo
@@ -56,7 +57,30 @@ more, the rest still comes back. Changed files are never put away by Undo.
 **Put back** (`Restore`) is a step of its own. The deletion that the thing came from learns of it (`Did.Back`): it does not look for it
 any more, and when the putting back is undone it knows the new place in the trash. A deletion with nothing left to do disappears.
 
+**An Undo between drives that was cut off or canceled** can leave a thing in both places. The step stays, and Undo does the rest. A second small step for
+the other direction (`HalfOf`) cleans up the other way, and tells the finishing Undo what the first try had brought, so that Redo is about all of it.
+
+## One list for all apps
+
+The window and the commands may run at once. The files in the journal folder are the truth, the lists in memory only follow them.
+
+- `number-token.step` can be undone or done again, `number-token.cut` was cut off; the number is the order. `number-token-session.job` is the diary
+  of a job, held open by it.
+- To use a step an app renames it to `….step@session`. A rename has one winner. `session.open` is held open for the life of the app, so the
+  system itself says when that has ended, and the claims are free again.
+- `lock` is held for the moment of a change, and before each change the folder is read again. When it cannot be had within 2 s the work goes on:
+  the rename still decides.
+- `NextUndo`, `NextRedo` and `Interrupted` ask for the date of the folder and read it only when that has changed. Only the heads of the steps
+  are in memory; the rest is read when the step is used. The first listener of `Changed` starts a `FolderWatcher` on the folder.
+- When an app dies, any other one sorts out what it left: within about 2 s when it is running, or at its start. Order: the diary first
+  (`Recover`), then the claims (`FreeClaims`). New steps are written before old files go: cut in between there is one too many, and the token tells.
+- The system closes the files of a killed app a moment later. Who starts just then looks again for up to 0.25 s, only when another app is at work.
+- The newest is taken back first, whoever has it: an older step waits until all newer claimed ones are done (`WaitForNewer`).
+
 ## Not certain, or not done
+
+- The shared list has only run on Windows. Elsewhere it needs `flock`, which .NET uses for `FileShare`; on a network home without it,
+  two apps at once could take each other for dead. Renames would still give each step to one of them.
 
 - **Never run on this PC, only on GitHub Actions or nowhere:** everything for Linux and macOS, the real Recycle Bin and Trash
   (`ODDEXPLORER_TEST_TRASH=1`), symbolic links on Windows without developer mode. **Never run anywhere:** ejecting, clones on ReFS, network
@@ -78,7 +102,8 @@ any more, and when the putting back is undone it knows the new place in the tras
 
 xunit.v3, an executable. The usual run takes about a minute. `StepTests` do each kind of work again and again, and each time another
 step fails, is the last one before the app is killed (before and after the step), or loses the drive. `RandomTests` do random work with
-random faults: every file has its own content, and none may be gone unless a question said so. `KillTests` really kill a child process.
+random faults: every file has its own content, and none may be gone unless a question said so. `KillTests` really kill a child process,
+also one that undoes while a window does the same. `SharedTests` have two apps in one folder, and let one die at any step.
 
 | Variable | |
 |---|---|

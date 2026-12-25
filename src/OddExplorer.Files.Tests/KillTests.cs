@@ -35,6 +35,100 @@ public class KillTests
         Environment.Exit(0);
     }
 
+    private const string Swings = "ODDEXPLORER_FILES_SWINGS";
+
+    /// <summary>
+    /// The other child: undoes and does again without end, until somebody kills it. A test of its own, because the way of the first child
+    /// (before the program has really started) can make threads wait for each other for ever.
+    /// </summary>
+    [Fact]
+    public void Child_that_undoes()
+    {
+        if (Environment.GetEnvironmentVariable(Swings) is not { Length: > 0 } root) { Assert.Skip("Only as a child of another test"); return; }
+        var disk = new FaultDisk();
+        disk.Drives.Add(new FaultDisk.FakeDrive(Path.Combine(root, "drive"), 1000, long.MaxValue));
+        var jobs = new FileJobs(new FileJobsOptions { JournalFolder = Path.Combine(root, "_journal"), Trash = new FreedesktopTrash(disk, Path.Combine(root, "_trash"), true), Disk = disk });
+        jobs.Ready.Wait();
+        File.WriteAllText(Path.Combine(root, "_ready"), "");
+        var random = new Random();
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 60;)
+        {
+            bool back = random.Next(2) == 0;
+            var all = Enumerable.Range(0, random.Next(1, 4)).Select(_ => back ? jobs.Undo() : jobs.Redo()).ToList();
+            foreach (var job in all) while (job != null && !job.Completion.Wait(1)) job.Question?.Answer(Choice.Continue);
+        }
+    }
+
+    /// <summary>
+    /// The window is open and a command beside it takes steps back, both at once, and the command is killed anywhere: with a step just
+    /// claimed, in the middle of undoing, while it puts the diary away. The window goes on, and then every step can still be taken back.
+    /// </summary>
+    [Fact]
+    public void A_command_may_be_killed_while_the_window_undoes_too()
+    {
+        int rounds = 8 * Math.Min(RandomTests.Rounds, 40), sorted = 0;
+        Parallel.For(0, rounds, new ParallelOptions { MaxDegreeOfParallelism = 4 }, n =>
+        {
+            using var temp = new Temp();
+            for (int i = 0; i < 12; i++) temp.File($"home/d{i % 3}/{i}", $"content {i} " + new string('x', i * 300));
+            temp.File("home/a", "A"); temp.File("home/b", "B"); temp.Folder("drive"); temp.Folder("other");
+            var disk = new FaultDisk();
+            disk.Drives.Add(new FaultDisk.FakeDrive(temp["drive"], 1000, long.MaxValue));
+            var trash = new FreedesktopTrash(disk, temp["_trash"], true);
+            var window = new FileJobs(new FileJobsOptions { JournalFolder = temp["_journal"], Trash = trash, Disk = disk });
+            int told = 0;
+            window.Changed += () => Interlocked.Increment(ref told);
+            void Fine(Job job) { Assert.True(job.Completion.Wait(15_000), $"{job.Kind} {job.State} {job.Question}: " + string.Join("\n", Directory.GetFiles(temp["_journal"]))); Assert.True(job.State == JobState.Done, string.Join("; ", job.Problems)); }
+            SortedDictionary<string, string> Files() { var all = temp.Tree(); foreach (string key in all.Keys.Where(k => k.StartsWith("_")).ToList()) all.Remove(key); return all; }
+            var first = Files();
+            Fine(window.RenameMany([(temp["home/a"], "b"), (temp["home/b"], "a")]));
+            Fine(window.Move([temp["home/d0"]], temp["drive"]));
+            Fine(window.Rename(temp["home/a"], "c"));
+            Fine(window.Copy([temp["home/d1"]], temp["other"]));
+            Fine(window.Delete([temp["home/d2"], temp["home/c"]]));
+            Fine(window.Move([temp["drive/d0/0"]], temp["other"]));
+            var last = Files();
+            int steps = Directory.GetFiles(temp["_journal"], "*.step").Length;
+            Assert.Equal(6, steps);
+
+            string program = Path.Combine(AppContext.BaseDirectory, "OddExplorer.Files.Tests" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+            var start = new ProcessStartInfo(program, ["-method", "*.Child_that_undoes"]) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+            start.Environment[Swings] = temp.Root;
+            var random = new Random(n + Environment.TickCount);
+            using (var child = Process.Start(start)!)
+            {
+                for (var starts = Stopwatch.StartNew(); !temp.Has("_ready"); Thread.Sleep(5)) Assert.True(starts.Elapsed.TotalSeconds < 60 && !child.HasExited, "The child does not start.");
+                var clock = Stopwatch.StartNew();
+                int until = random.Next(1200);
+                while (clock.ElapsedMilliseconds < until)
+                    if (n % 2 == 0) Thread.Sleep(5);
+                    else if ((random.Next(2) == 0 ? window.Undo() : window.Redo()) is { } job) { var since = Stopwatch.StartNew(); while (!job.Completion.Wait(1)) { job.Question?.Answer(Choice.Continue); Assert.True(since.Elapsed.TotalSeconds < 20, $"{job.Kind} is {job.State}: " + string.Join("\n", Directory.GetFiles(temp["_journal"]))); } }
+                child.Kill();
+                child.WaitForExit();
+            }
+
+            // Nobody restarts the window. It sees by itself that the other one is dead, and sorts it out.
+            var wait = Stopwatch.StartNew();
+            string[] Waiting() => [.. Directory.GetFiles(temp["_journal"]).Select(f => Path.GetFileName(f)!).Where(f => f.Contains('@') || f.EndsWith(".job"))];
+            if (Waiting().Length > 0) Interlocked.Increment(ref sorted);
+            while (Waiting().Length > 0) { _ = window.NextUndo; Assert.True(wait.Elapsed.TotalSeconds < 30, "Still there: " + string.Join(", ", Waiting())); Thread.Sleep(20); }
+            Assert.Empty(window.Interrupted);
+            temp.NoLeftovers();
+            string Story() => string.Join(" | ", Files().Select(f => f.Key)) + "\n" + string.Join("\n", Directory.GetFiles(temp["_journal"]));
+            void All(Func<Job?> next, SortedDictionary<string, string> end, string where)
+            {
+                for (int i = 0; next() is { } job; i++) { Assert.True(i < 12, where + " never ends"); Fine(job); }
+                Assert.True(Files().SequenceEqual(end), $"{where}: {Story()}\ninstead of {string.Join(" | ", end.Keys)}");
+            }
+            All(window.Undo, first, "undone");
+            All(window.Redo, last, "done again");
+            All(window.Undo, first, "undone again");
+            Assert.True(told > 0);
+            window.DisposeAsync().AsTask().Wait();
+        });
+        TestContext.Current.TestOutputHelper!.WriteLine($"{rounds} killed beside a window, {sorted} of them with something in hand");
+    }
+
     [Fact]
     public void A_killed_app_loses_nothing()
     {

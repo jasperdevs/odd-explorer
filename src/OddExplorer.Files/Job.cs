@@ -96,10 +96,13 @@ public sealed class Job
         FromFolder = work.Count > 0 ? Paths.Parent(work[0].Source) : null;
         ToFolder = work.Count > 0 ? work[0].ToFolder : null;
         Items = work.Count;
+        Sources = kind is JobKind.Undo or JobKind.Redo ? [] : [.. work.Select(w => w.Source)];
     }
 
     public Guid Id { get; } = Guid.NewGuid();
     public JobKind Kind { get; }
+    /// <summary>The full paths it was started with. For New what it makes, for Restore the paths in the trash; Undo and Redo have none.</summary>
+    public IReadOnlyList<string> Sources { get; }
     public string? ToFolder { get; internal set; }
     public string? FromFolder { get; internal set; }
 
@@ -192,7 +195,9 @@ public sealed class Job
     internal List<Done> Before { get; init; } = [];
     internal ReadOnlyMemory<byte>? NewContent { get; init; }
     /// <summary>For Undo and Redo: the step that is taken back.</summary>
-    internal StoredStep? Step { get; init; }
+    internal StoredStep? Step { get; set; }
+    /// <summary>Undo or Redo. Its Step can still be missing: see FileJobs.Choose.</summary>
+    internal bool IsStep => Kind is JobKind.Undo or JobKind.Redo;
     /// <summary>The person said yes to deleting for good; a retry does not ask twice.</summary>
     internal bool Confirmed { get; set; }
     /// <summary>A file at the target with the same content counts as copied: when an interrupted move goes on, or is taken back.</summary>
@@ -205,8 +210,8 @@ public sealed class Job
     internal bool HasBegun { get; set; }
     internal long Turn { get; set; }
     internal bool HasDrives { get; set; }
-    /// <summary>The file of the interrupted job that this one takes over.</summary>
-    internal string? ContinuesFile { get; init; }
+    /// <summary>The interrupted job that this one takes over. Its file is claimed.</summary>
+    internal StoredStep? Continues { get; init; }
     /// <summary>The next quick job need not wait for this one any longer.</summary>
     internal ManualResetEventSlim LeftLane { get; } = new();
 

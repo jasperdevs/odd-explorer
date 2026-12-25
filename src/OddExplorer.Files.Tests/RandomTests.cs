@@ -153,7 +153,8 @@ public class RandomTests
                 }
                 _bench.Disk.Fault = null;
                 Check();
-                if (_bench.Disk.IsCut || closes)
+                bool ended = _bench.Disk.IsCut || closes;
+                if (ended)
                 {
                     Cuts++;
                     if (!closes)
@@ -175,7 +176,7 @@ public class RandomTests
                     }
                 }
                 _bench.Disk.CutAt = 0;
-                if (!closes && job is { State: JobState.DoneWithProblems } && !_bench.Disk.IsCut && _random.Next(2) == 0)
+                if (!ended && job is { State: JobState.DoneWithProblems } && _random.Next(2) == 0)
                 {
                     Story.Add("  again");
                     var again = job.Retry();

@@ -106,6 +106,9 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         if (_disk.MakeFolder(folder)) Record(new Done(Did.Refilled, folder));
     }
 
+    /// <summary>Surely. When the disk does not answer, nobody knows.</summary>
+    private bool IsGone(string path) { try { return _disk.Look(path) == null; } catch (DiskException) { return false; } }
+
     private Info? TryLook(string path) { try { return _disk.Look(path); } catch (DiskException) { return null; } }
 
     /// <summary>Leaves out what is inside another one of the list, and doubles.</summary>
@@ -699,8 +702,15 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         for (int n = last; n >= first; n--) items.Add(new Item(step.Actions[n].Other!, Paths.Parent(step.Actions[n].Path)!, Paths.Name(step.Actions[n].Path)));
         int problems = job.Problems.Count;
         foreach (var item in items) NeedFolder(item.ToFolder);
-        CopyOrMove(items, true);
+        try { CopyOrMove(items, true); }
+        catch (OperationCanceledException)
+        {
+            // What is back already is back. Looking for it at the other place the next time would stop everything.
+            for (int n = first; n <= last; n++)
+                if (IsGone(step.Actions[n].Other!) && TryLook(step.Actions[n].Path) != null) { Undone.Add(n); journal.Undid(n); }
+            throw;
+        }
         for (int n = first; n <= last; n++)
-            if (job.Problems.Count == problems || TryLook(step.Actions[n].Other!) == null) { Undone.Add(n); journal.Undid(n); }
+            if (job.Problems.Count == problems || IsGone(step.Actions[n].Other!)) { Undone.Add(n); journal.Undid(n); }
     }
 }

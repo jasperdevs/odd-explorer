@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 
 namespace OddExplorer.Files;
@@ -15,6 +16,8 @@ public sealed class FileJobsOptions
     internal Disk Disk { get; init; } = Disk.Real;
     /// <summary>For tests: true from the moment on in which the app is "killed". Nothing is written down after that.</summary>
     internal Func<bool>? IsCut { get; init; }
+    /// <summary>For tests: before each change in the journal folder. What it throws is as if that change had failed.</summary>
+    internal Action? BeforeShelf { get; init; }
 }
 
 /// <summary>What Undo or Redo would do. Kind is the kind of the job that is taken back (or done again).</summary>
@@ -26,13 +29,14 @@ public sealed class InterruptedJob
 {
     internal InterruptedJob(FileJobs jobs, StoredStep step) { _jobs = jobs; Step = step; }
     private readonly FileJobs _jobs;
-    internal StoredStep Step { get; }
+    internal StoredStep Step { get; set; }
     public JobKind Kind => Step.Kind;
     public string? ToFolder => Step.Work.FirstOrDefault()?.ToFolder;
     public DateTime StartedUtc => Step.StartedUtc;
     public IReadOnlyList<string> Sources => [.. Step.Work.Select(w => w.Source)];
     /// <summary>Some of it was deleted or replaced for good, or that had begun. Undo cannot bring that back.</summary>
     public bool HasFinal => Step.HasFinal || Step.Actions.Any(a => a.What == Did.Final);
+    // Another app or a command can have answered first: then these three throw InvalidOperationException, and Interrupted does not have it any more.
     /// <summary>Does the rest. What has arrived is compared, not copied again.</summary>
     public Job Continue() => _jobs.Continue(this);
     /// <summary>Takes back what was done. null: there is nothing that could be taken back, and older work is not touched.</summary>
@@ -50,9 +54,22 @@ public sealed class FileJobs : IAsyncDisposable
     private const int MostSteps = 50;
     private readonly object _gate = new();
     private readonly List<Job> _all = [];
-    private readonly List<StoredStep> _undo = [], _redo = [];
-    private readonly List<InterruptedJob> _interrupted = [];
-    private readonly Timer _tell;
+    private readonly Shelf _shelf;
+    /// <summary>Held by whoever compares the lists with the folder or changes both. Never waited for with _gate in hand.</summary>
+    private readonly object _files = new();
+    private volatile bool _saving;
+    // What the folder says, only the heads; and complete ones that could not be saved. The last one is the next.
+    private List<StoredStep> _undo = [], _redo = [];
+    private List<InterruptedJob> _interrupted = [];
+    private Dictionary<string, (long Modified, long Length)> _seen = [];
+    private long _stamp;
+    /// <summary>Diaries of dead apps that cannot be sorted out now, because a drive is away.</summary>
+    private readonly HashSet<string> _setAside = [];
+    private bool _hasOthers, _othersUndo;
+    private Task _cleaning = Task.CompletedTask;
+    private FolderWatcher? _watcher;
+    private bool _watches;
+    private readonly Timer _tell, _lookAtOthers;
     private Job? _lastInLane;
     private long _turn;
     private int _telling;
@@ -61,7 +78,9 @@ public sealed class FileJobs : IAsyncDisposable
     public FileJobs(FileJobsOptions options)
     {
         Options = options;
+        _shelf = new Shelf(options.JournalFolder, options.BeforeShelf);
         _tell = new Timer(_ => TellNow());
+        _lookAtOthers = new Timer(_ => LookAtOthers());
         Ready = Task.Factory.StartNew(ReadJournal, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
@@ -69,12 +88,26 @@ public sealed class FileJobs : IAsyncDisposable
 
     /// <summary>All jobs of this run, oldest first, until ForgetFinished.</summary>
     public IReadOnlyList<Job> All { get { lock (_gate) return [.. _all]; } }
-    /// <summary>Something about a job or about NextUndo changed. Gathered, at most 10 times a second, on any thread.</summary>
-    public event Action? Changed;
+    /// <summary>Something about a job, NextUndo or Interrupted changed, also when another app or a command did it. Gathered, at most 10 times a second, on any thread.</summary>
+    public event Action? Changed
+    {
+        add
+        {
+            lock (_gate)
+            {
+                _changed += value;
+                if (_watches || _disposed) return;
+                _watches = true;
+            }
+            Ready.ContinueWith(_ => Watch(), TaskScheduler.Default);
+        }
+        remove { lock (_gate) _changed -= value; }
+    }
+    private Action? _changed;
     /// <summary>Takes finished jobs out of All.</summary>
     public void ForgetFinished() { lock (_gate) _all.RemoveAll(j => j.IsFinished); Tell(null, true); }
-    /// <summary>Jobs that were cut off the last time. Known when Ready has ended.</summary>
-    public IReadOnlyList<InterruptedJob> Interrupted { get { lock (_gate) return [.. _interrupted]; } }
+    /// <summary>Jobs that were cut off. Known when Ready has ended.</summary>
+    public IReadOnlyList<InterruptedJob> Interrupted { get { LookAgain(); lock (_gate) return [.. _interrupted]; } }
     /// <summary>The journal was read and leftovers were removed. Jobs can be started before; they wait for it.</summary>
     public Task Ready { get; }
 
@@ -116,9 +149,11 @@ public sealed class FileJobs : IAsyncDisposable
     {
         if (items.All(t => t.From != null)) return items;
         var known = new Dictionary<string, (Done Done, DateTime When)>();
-        lock (_gate)
-            foreach (var step in _redo.Concat(_interrupted.Select(i => i.Step)).Concat(_undo))
-                foreach (var done in step.Actions) if (done.What == Did.Trashed) known[done.Other!] = (done, step.StartedUtc);
+        LookAgain();
+        List<StoredStep> steps;
+        lock (_gate) steps = [.. _redo, .. _interrupted.Select(i => i.Step), .. _undo];
+        foreach (var step in steps)
+            foreach (var done in Whole(step)?.Actions ?? []) if (done.What == Did.Trashed) known[done.Other!] = (done, step.StartedUtc);
         return [.. items.Select(t => t.From == null && known.TryGetValue(t.Path, out var it) && (it.Done.Time == 0 || it.Done.Time == t.Entry.ModifiedTicksUtc)
             ? t with { From = it.Done.Path, DeletedUtc = t.DeletedUtc == DateTime.MinValue ? it.When : t.DeletedUtc, Entry = t.Entry with { Name = Paths.Name(it.Done.Path) } } : t)];
     }
@@ -166,11 +201,11 @@ public sealed class FileJobs : IAsyncDisposable
     internal Job Retry(Job job)
     {
         if (!job.IsFinished) throw new InvalidOperationException("The job is still running.");
-        if (job.Step != null)
+        if (job.IsStep)
         {
+            if (job.Step == null) return job;
             // Only what is left of this very step, never the one below it.
-            lock (_gate) if ((job.Kind == JobKind.Undo ? _undo : _redo).LastOrDefault() != job.Step) return job;
-            return (job.Kind == JobKind.Undo ? Undo() : Redo()) ?? job;
+            return TakeStep(job.Kind, job.Step.Name) ?? job;
         }
         var work = job.Problems.Where(p => p.Again != null).Select(p => p.Again!).Concat(job.NotDone).Distinct().ToList();
         return Start(new Job(this, job.Kind, work, job.Options)
@@ -181,30 +216,75 @@ public sealed class FileJobs : IAsyncDisposable
 
     // ---- Undo ----
 
-    public UndoStep? NextUndo { get { lock (_gate) return Show(_undo); } }
-    public UndoStep? NextRedo { get { lock (_gate) return Show(_redo); } }
+    public UndoStep? NextUndo { get { LookAgain(); lock (_gate) return Show(_undo); } }
+    public UndoStep? NextRedo { get { LookAgain(); lock (_gate) return Show(_redo); } }
     private static UndoStep? Show(List<StoredStep> steps) => steps.Count == 0 ? null : new UndoStep(steps[^1].Kind, steps[^1].Count, steps[^1].FirstName);
 
-    /// <summary>Takes back the last job, also after a restart. When that is no longer safe the job does nothing and says why. null: there is nothing.</summary>
-    public Job? Undo() => TakeStep(_undo, JobKind.Undo);
-    public Job? Redo() => TakeStep(_redo, JobKind.Redo);
+    /// <summary>Takes back the last job, also one of another app or of the last run. When that is no longer safe the job does nothing and says why. null: there is nothing.</summary>
+    public Job? Undo() => TakeStep(JobKind.Undo);
+    public Job? Redo() => TakeStep(JobKind.Redo);
 
-    private Job? TakeStep(List<StoredStep> from, JobKind kind)
+    /// <param name="only">This one or none.</param>
+    private Job? TakeStep(JobKind kind, string? only = null)
     {
-        StoredStep step;
-        lock (_gate)
+        bool isLater = false;
+        var step = Changing(() =>
         {
-            if (from.Count == 0) return null;
-            step = from[^1];
-            from.RemoveAt(from.Count - 1);   // it comes back when something of it is left
-        }
-        return StartStep(step, kind);
+            // Undo is still at work and Redo is pressed: what it means is what is being undone just now, and not what is on top of the list yet.
+            bool waits;
+            lock (_gate) waits = _all.Any(j => j.IsStep && !j.IsFinished && (j.Kind != kind || j.Step == null));
+            isLater = waits || OthersGoBack(kind);
+            return isLater ? null : Claim(kind, only);
+        });
+        if (isLater && only == null) return Start(new Job(this, kind, [], new JobOptions()) { SameIsArrived = true });
+        return step == null ? null : StartStep(step, kind);
     }
 
+    /// <summary>Another app is doing the opposite. Only from within Changing.</summary>
+    private bool OthersGoBack(JobKind kind) =>
+        _othersUndo && _shelf.List()?.Any(p => p.Kind == ".step" && IsOthers(p) && (Journal.Load(p.File, p.Name, true)?.ForRedo ?? false) == (kind == JobKind.Undo)) == true;
+
+    private StoredStep? Claim(JobKind kind, string? only = null)
+    {
+        StoredStep? next;
+        lock (_gate) next = (kind == JobKind.Undo ? _undo : _redo).LastOrDefault();
+        if (next == null || only != null && next.Name != only) return null;
+        if (next.File != null)
+        {
+            if (_shelf.Claim(next.File) is not { } mine) return null;
+            next.File = mine;
+        }
+        lock (_gate) (kind == JobKind.Undo ? _undo : _redo).Remove(next);   // it comes back when something of it is left
+        return next;
+    }
+
+    /// <summary>For a job that was asked for while the opposite was still at work: takes its step when all that was asked for before has ended.</summary>
+    private void Choose(Job job)
+    {
+        while (job.IsStep && job.Step == null)
+        {
+            bool isTurn = Changing(() =>
+            {
+                lock (_gate) if (_all.TakeWhile(j => j != job).Any(j => j.IsStep && !j.IsFinished)) return false;
+                if (OthersGoBack(job.Kind)) return false;
+                job.Step = Claim(job.Kind);
+                return true;
+            });
+            if (isTurn) return;
+            job.Check();
+            job.Token.WaitHandle.WaitOne(15);
+        }
+    }
+
+    /// <param name="step">Claimed, and perhaps only its head: the job reads the rest.</param>
     private Job StartStep(StoredStep step, JobKind kind)
     {
-        return Start(new Job(this, kind, step.Work, new JobOptions()) { Step = step, SameIsArrived = true, Items = step.Actions.Count });
+        try { return Start(new Job(this, kind, step.Work, new JobOptions()) { Step = step, SameIsArrived = true, Items = step.Count }); }
+        catch (ObjectDisposedException) { Changing(() => { GiveBack(step); return 0; }); throw; }
     }
+
+    /// <summary>The same step with all its actions. null: it is damaged, or somebody has just taken it.</summary>
+    private static StoredStep? Whole(StoredStep step) => step.File == null || step.Actions.Count > 0 ? step : Journal.Load(step.File, step.Name);
 
     internal Job Continue(InterruptedJob interrupted)
     {
@@ -219,7 +299,7 @@ public sealed class FileJobs : IAsyncDisposable
             if (one.What == Did.Carried) places[one.Path] = one.Other!; else if (one is { What: Did.Made, From: { } from }) places[from] = one.Path;
         for (int i = 0; i < left.Count; i++)
             if (places.TryGetValue(left[i].Source, out string? place)) left[i] = left[i] with { ToFolder = Paths.Parent(place), Name = Paths.Name(place) };
-        return Start(new Job(this, step.Kind, left, new JobOptions()) { SameIsArrived = true, Accepted = step.Folders, Arrived = Targets(step.Actions), Before = step.Actions, ContinuesFile = step.File });
+        return Start(new Job(this, step.Kind, left, new JobOptions()) { SameIsArrived = true, Accepted = step.Folders, Arrived = Targets(step.Actions), Before = step.Actions, Continues = step });
     }
 
     private static HashSet<string> Targets(IEnumerable<Done> actions) => [.. actions.Where(a => a.What is Did.Made or Did.Carried).Select(a => a.Other ?? a.Path)];
@@ -227,89 +307,288 @@ public sealed class FileJobs : IAsyncDisposable
     internal Job? Undo(InterruptedJob interrupted)
     {
         var step = Take(interrupted);
-        if (step.Actions.All(a => a.What is Did.Back or Did.Final)) { Forget(step.File); Tell(null, true); return null; }
-        // This very step, and not whatever is the last one by then.
-        SaveStep(step, null);
+        if (step.Actions.All(a => a.What is Did.Back or Did.Final)) { Changing(() => _shelf.Delete(step.File)); Tell(null, true); return null; }
+        // This very step, and not whatever is the last one by then. It is ours from the start: nobody else may take it in between.
+        Changing(() =>
+        {
+            string name = Path.ChangeExtension(step.Name, ".step");
+            if (Rename(step, _shelf.Claimed(name))) step.Name = name;
+            return 0;
+        });
         return StartStep(step, JobKind.Undo);
     }
 
     internal void Forget(InterruptedJob interrupted)
     {
         var step = Take(interrupted);
-        if (step.Actions.Count == 0) Forget(step.File); else Keep(step);
+        Changing(() => { Leave(step); return 0; });
         Tell(null, true);
     }
 
-    private StoredStep Take(InterruptedJob interrupted)
+    /// <summary>What was done of a job that was cut off can still be undone. The rest is not offered any more.</summary>
+    private void Leave(StoredStep step)
     {
-        lock (_gate) if (!_interrupted.Remove(interrupted)) throw new InvalidOperationException("This was answered already.");
-        return interrupted.Step;
+        if (step.Actions.Count == 0 || step.Actions.All(a => a.What == Did.Final)) { _shelf.Delete(step.File); return; }
+        Keep(step, step.Name.Split('-', '.')[1]);
     }
 
-    /// <summary>Puts a step on top of what can be undone (or done again), in memory and on the disk.</summary>
-    /// <param name="token">The job that it comes from: when its journal is still there after a cut, this file says that it had finished.</param>
-    private void Keep(StoredStep step, string? token = null)
+    /// <summary>Takes it for this app alone, as the file says it now.</summary>
+    private StoredStep Take(InterruptedJob interrupted)
     {
-        // Taking back something that was only deleted for good is no step at all.
-        if (step.Actions.All(a => a.What == Did.Final)) { Forget(step.File); return; }
-        SaveStep(step, token);
-        var gone = new List<StoredStep>();
+        return Changing(() =>
+        {
+            InterruptedJob? one;
+            lock (_gate) one = _interrupted.FirstOrDefault(i => i.Step.Name == interrupted.Step.Name);
+            if (one != null && (one.Step.File == null || _shelf.Claim(one.Step.File) is { } mine && (one.Step = Journal.Load(mine, one.Step.Name) ?? one.Step) is { } step && (step.File = mine) != null))
+            {
+                lock (_gate) _interrupted.Remove(one);
+                return one.Step;
+            }
+            return null;
+        }) ?? throw new InvalidOperationException("This was answered already.");
+    }
+
+    // ---- The folder that all apps share ----
+
+    /// <summary>Changes the lists and the folder together. Nobody else does it at the same time, in this app or another, and what others did is known.</summary>
+    private T Changing<T>(Func<T> change)
+    {
+        lock (_files)
+        {
+            if (_saving) return change();   // called from within
+            _saving = true;
+            try
+            {
+                using var alone = _shelf.Lock();
+                Refresh(true, true);
+                return change();
+            }
+            finally { _stamp = 0; _saving = false; }
+        }
+    }
+
+    /// <summary>For the window's own thread: one question to the system when nothing has changed, and never a wait for a slow disk.</summary>
+    private void LookAgain()
+    {
+        if (!Ready.IsCompleted) return;
+        // When we are saving something ourselves, Changed comes right after.
+        while (!Monitor.TryEnter(_files, 5)) if (_saving) return;
+        try { if (!_saving) Refresh(false, false); } finally { Monitor.Exit(_files); }
+    }
+
+    /// <summary>Makes the lists what the folder says. Only with _files.</summary>
+    /// <param name="all">Also reads large files. Otherwise that is done soon, on another thread.</param>
+    private void Refresh(bool always, bool all)
+    {
+        long stamp = _shelf.Stamp();
+        if (!always && stamp != 0 && stamp == _stamp) return;
+        if (_shelf.List() is not { } papers) return;
+
+        // A step counts when the diary of its job is gone: until then the job may still be at it, or was cut off in that moment.
+        var unfinished = papers.Where(p => p.Kind == ".job" && p.Owner != _shelf.Session && !_setAside.Contains(p.Name)).Select(p => p.Token).ToHashSet();
+        List<StoredStep> oldUndo, oldRedo; List<InterruptedJob> oldCut;
+        lock (_gate) { oldUndo = _undo; oldRedo = _redo; oldCut = _interrupted; }
+        var steps = oldUndo.Concat(oldRedo).ToDictionary(s => s.Name);
+        var cuts = oldCut.ToDictionary(i => i.Step.Name);
+        var now = steps.Values.Where(s => s.File == null).ToList();
+        var nowCut = oldCut.Where(i => i.Step.File == null).ToList();
+        var seen = new Dictionary<string, (long, long)>();
+        bool later = false;
+        foreach (var paper in papers)
+        {
+            if (paper.Owner != null || unfinished.Contains(paper.Token)) continue;
+            bool isSame = _seen.TryGetValue(paper.Name, out var look) && look == (paper.Modified, paper.Length);
+            if (paper.Kind == ".step")
+            {
+                var step = isSame && steps.TryGetValue(paper.Name, out var known) ? known : Journal.Load(paper.File, paper.Name, true);
+                if (step == null) continue;
+                step.File = paper.File;
+                now.Add(step);
+            }
+            else if (paper.Kind == ".cut")
+            {
+                cuts.TryGetValue(paper.Name, out var one);
+                if (one == null || !isSame)
+                {
+                    if (!all && paper.Length > 1 << 20) { later = true; if (one != null) nowCut.Add(one); continue; }
+                    if (Journal.Load(paper.File, paper.Name) is not { } step) continue;
+                    if (one == null) one = new InterruptedJob(this, step); else one.Step = step;
+                }
+                nowCut.Add(one);
+            }
+            seen[paper.Name] = (paper.Modified, paper.Length);
+        }
+        foreach (var paper in papers) if (long.TryParse(paper.Name.Split('-')[0], out long number) && number < DateTime.MaxValue.Ticks) Journal.StartAfter(number);
+
+        now.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+        List<StoredStep> undo = [.. now.Where(s => !s.ForRedo)], redo = [.. now.Where(s => s.ForRedo)];
+        bool isNew = !undo.Select(s => s.Name).SequenceEqual(oldUndo.Select(s => s.Name)) || !redo.Select(s => s.Name).SequenceEqual(oldRedo.Select(s => s.Name)) || !nowCut.SequenceEqual(oldCut);
+        lock (_gate) { _undo = undo; _redo = redo; _interrupted = nowCut; }
+        _seen = seen;
+        _stamp = later ? 0 : stamp;
+        _hasOthers = papers.Any(IsOthers);
+        _othersUndo = papers.Any(p => p.Kind == ".step" && IsOthers(p));
+        if (later || _hasOthers) LookSoon(later ? 1 : 2000);
+        if (isNew) Tell(null, true);
+    }
+
+    private bool IsOthers(Shelf.Paper paper) => paper.Owner != null && paper.Owner != _shelf.Session && !(paper.Kind == ".job" && _setAside.Contains(paper.Name));
+
+    private void LookSoon(int wait)
+    {
+        // Not later than what was asked for before: somebody may refresh all the time.
+        long at = Environment.TickCount64 + wait;
+        if (_disposed || Volatile.Read(ref _lookAt) <= at) return;
+        Volatile.Write(ref _lookAt, at);
+        try { _lookAtOthers.Change(wait, Timeout.Infinite); } catch (ObjectDisposedException) { }
+    }
+    private long _lookAt = long.MaxValue;
+
+    /// <summary>While another app is at work: is it still alive? When it is not, what it was doing is sorted out here and now.</summary>
+    private void LookAtOthers()
+    {
+        Volatile.Write(ref _lookAt, long.MaxValue);
+        if (_disposed) return;
+        if (!Ready.IsCompleted) { LookSoon(200); return; }
+        if (!SomebodyDied()) return;   // when others are there, Refresh has set the clock again
+        lock (_gate)
+        {
+            if (_disposed || !_cleaning.IsCompleted) return;
+            // Not in the middle of our own work. New jobs wait for it.
+            if (_all.All(j => j.IsFinished || j.IsStep && !j.HasBegun)) _cleaning = Task.Factory.StartNew(SortOut, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
+    }
+
+    private bool SomebodyDied() => Changing(() => _hasOthers && _shelf.List() is { } papers && papers.Any(p => IsOthers(p) && !(p.Kind == ".job" ? IsRunning(p) : _shelf.IsAlive(p.Owner!))));
+
+    /// <summary>A diary is held open by its job.</summary>
+    private static bool IsRunning(Shelf.Paper paper)
+    {
+        using var held = Shelf.Hold(paper.File);
+        return held == null && File.Exists(paper.File);
+    }
+
+    private void Watch()
+    {
+        FolderWatcher? watcher = null;
+        try { watcher = new FolderWatcher(Options.JournalFolder, _ => { if (!_disposed) LookAgain(); }); } catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { }
+        lock (_gate) if (!_disposed) { _watcher = watcher; return; }
+        watcher?.Dispose();
+    }
+
+    // The rest of this part is only called from within Changing.
+
+    private string NewName(string? token, string? number = null) => $"{number ?? Journal.NextNumber()}-{token ?? Parts.NewToken()}.step";
+
+    private void Put(StoredStep step)
+    {
         lock (_gate)
         {
             var list = step.ForRedo ? _redo : _undo;
-            list.Add(step);
-            while (list.Count > MostSteps) { gone.Add(list[0]); list.RemoveAt(0); }
+            int at = list.FindIndex(s => string.CompareOrdinal(s.Name, step.Name) > 0);
+            if (at < 0) list.Add(step); else list.Insert(at, step);
         }
-        foreach (var one in gone) Forget(one.File);
     }
 
-    private void SaveStep(StoredStep step, string? token)
+    /// <summary>Puts a step among what can be undone (or done again), in memory and in the folder.</summary>
+    /// <param name="token">The job that it comes from: when its journal is still there after a cut, this file says that it had finished.</param>
+    private void Keep(StoredStep step, string? token = null, string? number = null)
+    {
+        // Taking back something that was only deleted for good is no step at all.
+        if (step.Actions.All(a => a.What == Did.Final)) { _shelf.Delete(step.File); return; }
+        step.Name = NewName(token, number);
+        step.WasBack = step.IsBack;
+        if (!Rename(step, Path.Combine(_shelf.Folder, step.Name))) step.File = null;   // only in memory then
+        Put(step);
+        List<StoredStep> gone;
+        lock (_gate) { var list = step.ForRedo ? _redo : _undo; gone = list.Count > MostSteps ? list[..^MostSteps] : []; list.RemoveRange(0, gone.Count); }
+        foreach (var one in gone) _shelf.Delete(one.File);
+    }
+
+    /// <summary>Writes it into a new file. The old one goes after that: cut off in between there is one too many, and FreeClaims sees it by the token. false: it could not be written.</summary>
+    private bool Rename(StoredStep step, string to)
     {
         string? old = step.File;
-        try { Journal.Save(Options.JournalFolder, step, ".step", token); } catch (IOException) { step.File = null; } catch (UnauthorizedAccessException) { step.File = null; }
-        Forget(old);
+        try { Journal.Save(_shelf, to, step); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        if (old != null && old != to) _shelf.Delete(old);
+        return true;
+    }
+
+    /// <summary>A claimed step goes back to its place in the list.</summary>
+    private void GiveBack(StoredStep step)
+    {
+        if (step.File != null) step.File = _shelf.Release(step.File);
+        if (step.File?.Contains('@') != true) Put(step);
     }
 
     /// <summary>The app is being closed in the middle of this job, or before it began: the next start offers the rest, as after a cut.</summary>
     private bool SaveForLater(Job job, Worker? worker, string? token)
     {
-        if (!job.IsForLater || job.Step != null || job.Kind == JobKind.New || job.NotDone.Count == 0) return false;
-        if (worker == null && job.ContinuesFile != null) return true;   // the file that it was to go on with is still there
+        if (!job.IsForLater || job.IsStep || job.Kind == JobKind.New || job.NotDone.Count == 0) return false;
+        if (worker == null && job.Continues?.File is { } old) { _shelf.Release(old); return true; }   // as if nobody had touched it
         var step = new StoredStep
         {
             Kind = job.Kind, Work = job.NotDone, Actions = worker?.Actions ?? [], Folders = job.Accepted, HasFinal = worker?.HasFinal == true,
             StartedUtc = Options.Clock.GetUtcNow().UtcDateTime, Count = Math.Max(1, job.Work.Count), FirstName = Paths.Name(job.Work[0].Source),
         };
-        try { Journal.Save(Options.JournalFolder, step, ".cut", token); return true; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        try { Journal.Save(_shelf, Path.Combine(_shelf.Folder, Path.ChangeExtension(NewName(token), ".cut")), step); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        if (step.Actions.Count > 0) EndRedo();
+        return true;
+    }
+
+    /// <summary>Something new was done: what was undone before cannot be done again on top of it.</summary>
+    private void EndRedo()
+    {
+        List<StoredStep> old;
+        lock (_gate) { old = _redo; _redo = []; }
+        foreach (var one in old) _shelf.Delete(one.File);
     }
 
     /// <summary>
     /// Something came out of the trash or went into it again. Older steps know it by its place there: they have to learn that it is back,
-    /// or its new place, or their Undo would look for something that is not there.
+    /// or its new place, or their Undo would look for something that is not there. (A step that another app is just working on
+    /// is not told. Its Undo says then that the thing is not in the trash.)
     /// </summary>
-    private void TellOlder(IReadOnlyList<Done> actions, IEnumerable<Done> undone, StoredStep? mine)
+    /// <param name="mine">The step that was taken back or done again.</param>
+    /// <param name="before">Only steps that are older than this: for a job that was cut off some time ago.</param>
+    private void TellOlder(IReadOnlyList<Done> actions, IReadOnlyList<Done> undone, StoredStep? mine, string? before = null)
     {
+        if (!actions.Concat(undone).Any(a => a.What == Did.Restored)) return;
+        List<StoredStep> steps;
+        lock (_gate)
+        {
+            var waiting = _all.Where(j => j.Step != null && !j.HasBegun).Select(j => j.Step!);
+            var (first, second) = mine?.ForRedo == true ? (_redo, _undo) : (_undo, _redo);
+            steps = [.. waiting.Concat(first.AsEnumerable().Reverse()).Concat(_interrupted.Select(i => i.Step)).Concat(second.AsEnumerable().Reverse()).Where(s => s != mine && (before == null || string.CompareOrdinal(s.Name, before) < 0))];
+        }
+        var read = new Dictionary<StoredStep, StoredStep?>();
+        var changed = new HashSet<StoredStep>();
         foreach (var action in actions)
             if (action.What == Did.Restored) Change(a => a.What == Did.Trashed && a.Other == action.Path ? a with { What = Did.Back } : null);
         foreach (var one in undone)
             if (one.What == Did.Restored && actions.LastOrDefault(a => a.What == Did.Trashed && a.Path == one.Other) is { } again)
                 Change(a => a.What == Did.Back && a.Other == one.Path ? a with { What = Did.Trashed, Other = again.Other } : null);
+        foreach (var step in changed)
+        {
+            var whole = read[step]!;
+            step.WasBack = whole.IsBack;
+            if (step.File == null) continue;
+            try { Journal.Save(_shelf, step.File, whole); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
 
         // Only one step, the next one in the direction in which we go: the trash may have used the same name again.
         void Change(Func<Done, Done?> change)
         {
-            lock (_gate)
+            foreach (var step in steps)
             {
-                var waiting = _all.Where(j => j.Step != null && !j.HasBegun).Select(j => j.Step!);
-                var (first, second) = mine?.ForRedo == true ? (_redo, _undo) : (_undo, _redo);
-                foreach (var step in waiting.Concat(first.AsEnumerable().Reverse()).Concat(_interrupted.Select(i => i.Step)).Concat(second.AsEnumerable().Reverse()).Where(s => s != mine).ToList())
-                    for (int i = step.Actions.Count - 1; i >= 0; i--)
-                    {
-                        if (change(step.Actions[i]) is not { } now) continue;
-                        step.Actions = [.. step.Actions[..i], now, .. step.Actions[(i + 1)..]];
-                        try { Journal.SaveAgain(step); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-                        return;
-                    }
+                if (!read.TryGetValue(step, out var whole)) read[step] = whole = Whole(step);
+                for (int i = (whole?.Actions.Count ?? 0) - 1; i >= 0; i--)
+                {
+                    if (change(whole!.Actions[i]) is not { } now) continue;
+                    whole.Actions = [.. whole.Actions[..i], now, .. whole.Actions[(i + 1)..]];
+                    changed.Add(step);
+                    return;
+                }
             }
         }
     }
@@ -320,44 +599,57 @@ public sealed class FileJobs : IAsyncDisposable
         var gone = new List<StoredStep>();
         lock (_gate)
         {
-            if (_all.Any(j => j != me && j.Step != null && !j.IsFinished)) return;
+            if (_othersUndo || _all.Any(j => j != me && j.IsStep && !j.IsFinished)) return;
             foreach (var list in new[] { _undo, _redo })
-                while (list.Count > 0 && list[^1].Actions.All(a => a.What == Did.Back)) { gone.Add(list[^1]); list.RemoveAt(list.Count - 1); }
+                while (list.Count > 0 && list[^1].WasBack) { gone.Add(list[^1]); list.RemoveAt(list.Count - 1); }
         }
-        foreach (var one in gone) Forget(one.File);
-    }
-
-    private static void Forget(string? file)
-    {
-        if (file == null) return;
-        try { File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        foreach (var one in gone) _shelf.Delete(one.File);
     }
 
     // ---- Running ----
+
+    private sealed class NothingLeftException : Exception;
 
     private void Run(Job job, Job? before)
     {
         Journal? journal = null;
         Worker? worker = null;
+        List<Done> halves = [];
         var end = JobState.Done;
         bool driveIsGone = false;
         try
         {
             Ready.Wait();
+            Task cleaning;
+            lock (_gate) cleaning = _cleaning;
+            cleaning.Wait(job.Token);
             // Quick jobs one after another, in the order they were asked for. One that takes longer, or has become a long one, lets the others by.
             before?.LeftLane.Wait(2000, job.Token);
             before = null;
+            Choose(job);
+            if (job.IsStep && job.Step == null) throw new NothingLeftException();
+            WaitForNewer(job);
             job.Check();
-            string? undoes = job.Step?.File is { } file ? Path.GetFileName(file) : null;
-            journal = new Journal(Options.JournalFolder, job.Kind, job.Step?.Kind ?? job.Kind, job.Kind == JobKind.Undo, job.Work, undoes, Options.IsCut);
+            if (job.Step is { } step && !Changing(() => { lock (_gate) job.HasBegun = true; return Fill(step); }))
+            {
+                job.Add(new Problem(step.FirstName, ProblemKind.Other, null, "What was written down about this step is damaged."));
+                Changing(() => _shelf.Delete(step.File));
+                throw new StoppedException();
+            }
+            Journal Begin() => new(Options.JournalFolder, job.Kind, job.Step?.Kind ?? job.Kind, job.Kind == JobKind.Undo, job.Work, job.Step?.File == null ? null : job.Step.Name, Options.IsCut, _shelf.Session);
+            // Elsewhere a file is there for a moment before it is held, and somebody could take the job for a dead one.
+            journal = OperatingSystem.IsWindows() ? Begin() : Changing(Begin);
+            if (job.Step != null) journal.Undoing(job.Step.Actions.Count);
+            if (job.Continues != null) journal.TakesOver(job.Continues.Name);
             worker = new Worker(this, job, journal);
             foreach (var (path, isNew) in job.Accepted) journal.Folder("", path, isNew, false);
             foreach (var done in job.Before) worker.Adopt(done);
-            Forget(job.ContinuesFile);
-            lock (_gate) job.HasBegun = true;
+            halves = Halves(job.Step);
+            if (job.Continues != null) { Changing(() => _shelf.Delete(job.Continues.File)); journal.HasTakenOver(); }
             worker.Run();
         }
         catch (OperationCanceledException) { end = JobState.Canceled; }
+        catch (NothingLeftException) { }   // the opposite did not work, so there is nothing to do
         catch (StoppedException) { driveIsGone = true; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { job.Add(new Problem(job.CurrentPath ?? job.FromFolder ?? "", (e as DiskException)?.Kind ?? ProblemKind.Other, null, e.Message)); }
         catch (Exception e)
@@ -366,6 +658,8 @@ public sealed class FileJobs : IAsyncDisposable
             job.Add(new Problem(job.CurrentPath ?? "", ProblemKind.Other, null, e.ToString()));
         }
         worker?.Dispose();
+        try { if (halves.Count > 0) Join(worker!.Actions, halves, [.. job.Step!.Actions.Where((_, i) => !worker.Undone.Contains(i))]); }
+        catch (Exception e) { job.Add(new Problem(job.CurrentPath ?? "", ProblemKind.Other, null, e.ToString())); }
         if (Options.IsCut?.Invoke() == true) { journal?.Dispose(); job.Finish(JobState.Canceled); return; }
         try
         {
@@ -375,24 +669,25 @@ public sealed class FileJobs : IAsyncDisposable
                 job.EmptyFolders = worker.Leftover;
                 foreach (var (path, isNew) in worker.Folders) job.Accepted[path] = isNew;
                 job.Arrived.UnionWith(Targets(worker.Actions));
-                TellOlder(worker.Actions, job.Step == null ? [] : worker.Undone.Select(i => job.Step.Actions[i]), job.Step);
-                if (end != JobState.Canceled || !SaveForLater(job, worker, journal!.Token)) Conclude(job, worker, journal!.Token);
-                DropEmpty(job);
             }
-            else if (job.Step != null) lock (_gate) (job.Kind == JobKind.Undo ? _undo : _redo).Add(job.Step);
-            else
+            else job.NotDone = job.IsStep ? [] : [.. job.Work];
+            Changing(() =>
             {
-                job.NotDone = [.. job.Work];
-                if (!SaveForLater(job, null, null) && job.ContinuesFile != null)
+                if (worker != null)
                 {
-                    // Canceled before it could go on. What was done before the cut can still be undone.
-                    var done = new StoredStep { Kind = job.Kind, Actions = job.Before, StartedUtc = Options.Clock.GetUtcNow().UtcDateTime, Count = Math.Max(1, job.Work.Count), FirstName = Paths.Name(job.Work.FirstOrDefault()?.Source ?? job.Before.FirstOrDefault()?.Path ?? ""), File = job.ContinuesFile };
-                    if (done.Actions.Count > 0) Keep(done); else Forget(done.File);
+                    TellOlder(worker.Actions, job.Step == null ? [] : [.. worker.Undone.Select(i => job.Step.Actions[i])], job.Step);
+                    if (end != JobState.Canceled || !SaveForLater(job, worker, journal!.Token)) Conclude(job, worker, journal!.Token);
+                    if (job.Continues != null) _shelf.Delete(job.Continues.File);   // when that did not work before
+                    DropEmpty(job);
                 }
-            }
+                else if (job.Step != null) { if (!driveIsGone) GiveBack(job.Step); }
+                // Canceled before it could go on. What was done before the cut can still be undone.
+                else if (!SaveForLater(job, null, null) && job.Continues != null) Leave(job.Continues);
+                return 0;
+            });
             bool clean = journal?.End(driveIsGone) != false;
             journal?.Dispose();
-            if (clean) Forget(journal?.Path);
+            if (clean) _shelf.Delete(journal?.Path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { journal?.Dispose(); }   // the journal stays, and the next start sorts it out
         if (end == JobState.Done && job.Problems.Count > 0) end = JobState.DoneWithProblems;
@@ -410,19 +705,141 @@ public sealed class FileJobs : IAsyncDisposable
             if (worker.Actions.Count == 0) return;
             string first = worker.Actions[0].What is Did.Made or Did.Trashed or Did.Back ? worker.Actions[0].Path : worker.Actions[0].Other ?? worker.Actions[0].Path;
             Keep(new StoredStep { Kind = job.Kind, Actions = worker.Actions, StartedUtc = Options.Clock.GetUtcNow().UtcDateTime, Count = Math.Max(1, job.Work.Count), FirstName = job.Kind == JobKind.Restore && job.Work.Count > 0 ? job.Work[0].Name ?? "" : Paths.Name(job.Work.FirstOrDefault()?.Source ?? first) }, token);
-            // Something new was done: what was undone before cannot be done again on top of it.
-            List<StoredStep> old;
-            lock (_gate) { old = [.. _redo]; _redo.Clear(); }
-            foreach (var one in old) Forget(one.File);
+            EndRedo();
             return;
         }
         // First the new step, then the old one goes: cut off in between there is one too many, never one too few.
-        if (worker.Actions.Count > 0) Keep(new StoredStep { Kind = step.Kind, Actions = worker.Actions, StartedUtc = step.StartedUtc, Count = step.Count, FirstName = step.FirstName, ForRedo = job.Kind == JobKind.Undo }, token);
+        bool onlyCleanedUp = false;
+        // The step that it is half of can still do it all.
+        if (step.HalfOf != null && worker.Actions.All(a => a.What is Did.Carried or Did.Emptied)) lock (_gate) onlyCleanedUp = _undo.Concat(_redo).Any(s => s.Name == step.HalfOf);
         var left = step.Actions.Where((_, i) => !worker.Undone.Contains(i)).ToList();
-        if (left.Count == 0 || worker.StepIsDead) { Forget(step.File); return; }
-        if (worker.Undone.Count == 0) { lock (_gate) (step.ForRedo ? _redo : _undo).Add(step); return; }
+        if (!onlyCleanedUp)
+        {
+            var now = new StoredStep { Kind = step.Kind, Actions = worker.Actions, StartedUtc = step.StartedUtc, Count = step.Count, FirstName = step.FirstName, ForRedo = job.Kind == JobKind.Undo };
+            var half = Split(now, step, left);
+            // The half is written first, because the token of the other one says that all is saved. But it was done last, so its number is higher.
+            string number = Journal.NextNumber();
+            if (half.Count > 0) KeepHalf(half, step, now.ForRedo);
+            if (now.Actions.Count > 0) Keep(now, token, number);
+        }
+        // One that can never be taken back must not block the older ones. While a newer one is still there it may only have come too early.
+        bool isNext;
+        lock (_gate) isNext = !(step.ForRedo ? _redo : _undo).Any(s => string.CompareOrdinal(s.Name, step.Name) > 0);
+        if (left.Count == 0 || worker.StepIsDead && isNext) { _shelf.Delete(step.File); if (left.Count == 0) DropHalf(step); return; }
+        if (worker.Undone.Count > 0) Shorten(step, left);
+        GiveBack(step);
+    }
+
+    /// <summary>What an Undo of this step had carried only half when it was cut off.</summary>
+    /// <param name="unchanged">Only what nobody has changed since.</param>
+    private List<Done> Halves(StoredStep? step, bool unchanged = true)
+    {
+        if (step == null) return [];
+        List<StoredStep> halves = [];
+        Changing(() => { lock (_gate) halves = [.. _undo.Concat(_redo).Where(s => s.HalfOf == step.Name)]; halves = [.. halves.Select(Whole).OfType<StoredStep>()]; return 0; });
+        return [.. halves.SelectMany(s => s.Actions).Where(a => { if (!unchanged) return true; try { return Digest.Of(Options.Disk, a.Other!) is { } now && now.Equals(a.Digest); } catch (DiskException) { return false; } })];
+    }
+
+    /// <summary>
+    /// The second try only wrote down the files that it still found at the old place. When the whole folder has arrived, that is one action for
+    /// all of it, as if nothing had been cut off. Otherwise doing it again would leave behind what the first try had brought.
+    /// </summary>
+    /// <param name="left">What of the step is still to be taken back.</param>
+    private void Join(List<Done> actions, List<Done> halves, List<Done> left)
+    {
+        foreach (var half in halves)
+        {
+            if (left.Any(a => a.Path == half.Other && a.Other == half.Path)) continue;
+            try
+            {
+                if (Options.Disk.Look(half.Path) != null || Digest.Of(Options.Disk, half.Other!) is not { } digest) continue;
+                int at = actions.FindIndex(IsPart);
+                actions.RemoveAll(IsPart);
+                actions.Insert(at < 0 ? actions.Count : at, half with { Digest = digest });
+            }
+            catch (DiskException) { }
+            bool IsPart(Done a) => a.What is Did.Carried or Did.Emptied && IsIn(a.Path, half.Path) && (a.Other == null || IsIn(a.Other, half.Other!));
+        }
+    }
+
+    /// <summary>
+    /// For an Undo that ended too early: what was copied, but not yet removed where it was, goes out of what it did. The original step does all
+    /// of that when it is taken again. The other way only cleans up: see KeepHalf.
+    /// </summary>
+    private List<Done> Split(StoredStep did, StoredStep? original, List<Done> left)
+    {
+        var half = new List<Done>();
+        if (original == null) return half;
+        var earlier = Halves(original, false);
+        foreach (var a in left.Where(a => a.What == Did.Carried))
+        {
+            var parts = did.Actions.Where(b => b.What is Did.Carried or Did.Emptied && IsIn(b.Path, a.Other!) && (b.Other == null || IsIn(b.Other, a.Path))).ToList();
+            // This may be the second time that it was cut off: then it is still about the whole of it, also when this time had not come so far.
+            var old = earlier.Find(b => b.Path == a.Other && b.Other == a.Path);
+            if (parts.Count == 0) { if (old != null) half.Add(old); continue; }
+            var top = parts.Find(b => b.What == Did.Carried && b.Path == a.Other && b.Other == a.Path) ?? old;
+            if (top == null) continue;
+            try { if (Digest.Of(Options.Disk, a.Path) is { } digest) half.Add(top with { Digest = digest }); else continue; } catch (DiskException) { continue; }
+            did.Actions = [.. did.Actions.Except(parts)];
+        }
+        return half;
+    }
+
+    /// <summary>In place of an earlier one.</summary>
+    private void KeepHalf(List<Done> half, StoredStep original, bool forRedo, string? number = null)
+    {
+        DropHalf(original);
+        Keep(new StoredStep { Kind = original.Kind, Actions = half, StartedUtc = original.StartedUtc, Count = original.Count, FirstName = original.FirstName, ForRedo = forRedo, HalfOf = original.Name }, null, number);
+    }
+
+    private static bool IsIn(string path, string folder) => path == folder || path.StartsWith(folder + Paths.Separator, StringComparison.Ordinal);
+
+    /// <summary>The whole is done now, so there is nothing to clean up any more.</summary>
+    private void DropHalf(StoredStep whole)
+    {
+        List<StoredStep> gone;
+        lock (_gate)
+        {
+            gone = [.. _undo.Concat(_redo).Where(s => s.HalfOf == whole.Name)];
+            _undo.RemoveAll(gone.Contains); _redo.RemoveAll(gone.Contains);
+        }
+        foreach (var one in gone) _shelf.Delete(one.File);
+    }
+
+    private void Shorten(StoredStep step, List<Done> left)
+    {
         step.Actions = left;
-        Keep(step);
+        step.WasBack = step.IsBack;
+        if (step.File == null) return;
+        try { Journal.Save(_shelf, step.File, step); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Reads the actions of a claimed step. false: it is damaged.</summary>
+    private static bool Fill(StoredStep step)
+    {
+        if (step.File == null) return true;
+        if (Journal.Load(step.File, step.Name) is not { } whole) return false;
+        (step.Actions, step.HasFinal) = (whole.Actions, whole.HasFinal);
+        return true;
+    }
+
+    /// <summary>
+    /// What was done last is taken back first, whoever has taken it. When a newer step is still at work, in this app or another, the older one
+    /// waits: it would find files that are not back yet, and nothing would come of it.
+    /// </summary>
+    private void WaitForNewer(Job job)
+    {
+        if (job.Step is not { } step) return;
+        bool Newer(string name) => string.CompareOrdinal(name, step.Name) > 0;
+        while (true)
+        {
+            bool ours;
+            lock (_gate) ours = _all.Any(j => j.Step != null && !j.IsFinished && Newer(j.Step.Name));
+            if (!ours && !Others()) return;
+            job.Check();
+            job.Token.WaitHandle.WaitOne(10);
+        }
+        bool Others() => step.File != null && _shelf.List()?.Any(p => p.Owner != null && p.Owner != _shelf.Session && p.Kind == ".step" && Newer(p.Name)) == true;   // of a dead app too: that is sorted out soon
     }
 
     /// <summary>Called by a job that turns out to be a long one. Waits until no other long job works on one of these drives.</summary>
@@ -465,21 +882,26 @@ public sealed class FileJobs : IAsyncDisposable
         _lastTold = Environment.TickCount64;
         Volatile.Write(ref _telling, 0);
         foreach (var job in All) job.Measure();
-        Changed?.Invoke();
+        _changed?.Invoke();
     }
 
     /// <summary>Stops what is running or waiting, soon, and waits until every file is in a clean state. The next start offers the rest: see Interrupted.</summary>
     public async ValueTask DisposeAsync()
     {
-        lock (_gate) _disposed = true;
+        FolderWatcher? watcher;
+        lock (_gate) { _disposed = true; watcher = _watcher; _watcher = null; }
+        watcher?.Dispose();
         foreach (var job in All) job.EndForNow();
         lock (_gate) Monitor.PulseAll(_gate);
         await Ready.ConfigureAwait(false);
+        await _cleaning.ConfigureAwait(false);
         await Task.WhenAll(All.Select(j => j.Completion)).ConfigureAwait(false);
+        await _lookAtOthers.DisposeAsync().ConfigureAwait(false);
         await _tell.DisposeAsync().ConfigureAwait(false);
+        lock (_files) _shelf.Dispose();
     }
 
-    // ---- After a restart ----
+    // ---- After a cut ----
 
     private void ReadJournal()
     {
@@ -488,64 +910,124 @@ public sealed class FileJobs : IAsyncDisposable
         {
             if (OperatingSystem.IsWindows()) Directory.CreateDirectory(folder);
             else Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);   // it holds names of files
-            foreach (string path in Directory.GetFiles(folder).Order(StringComparer.Ordinal))
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
+        SortOut();
+        // The system needs a moment to close the files of an app that was killed just now, and until then that looks like one that is still at
+        // work. A command that is started right after has only this one look, so it takes a little longer.
+        for (var clock = Stopwatch.StartNew(); _hasOthers && !_disposed && clock.ElapsedMilliseconds < 250; Thread.Sleep(10))
+            if (SomebodyDied()) SortOut();
+    }
+
+    /// <summary>Brings into order what apps have left behind that do not run any more. Several apps may do this at once: each diary is held by one.</summary>
+    private void SortOut()
+    {
+        try
+        {
+            foreach (var paper in _shelf.List() ?? [])
             {
-                try
-                {
-                    if (long.TryParse(Path.GetFileName(path).Split('-')[0], NumberStyles.None, CultureInfo.InvariantCulture, out long number) && number < DateTime.MaxValue.Ticks) Journal.StartAfter(number);
-                    switch (Path.GetExtension(path))
-                    {
-                        case ".step":
-                            if (Journal.Load(path) is { } step) lock (_gate) (step.ForRedo ? _redo : _undo).Add(step);
-                            break;
-                        case ".cut":
-                            if (Journal.Load(path) is { } cut) lock (_gate) _interrupted.Add(new InterruptedJob(this, cut));
-                            break;
-                        case ".job": Recover(path); break;
-                    }
-                }
+                if (paper.Kind != ".job" || paper.Owner == _shelf.Session) continue;
+                // On this side of the lock a new diary is held as soon as it can be seen.
+                using var held = Changing(() => Shelf.Hold(paper.File));
+                if (held == null) continue;   // a job of another running app
+                bool? isDone = false;
                 // One file that cannot be read must not hide the others. It stays where it is.
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or ArgumentException or IndexOutOfRangeException or OverflowException) { }
+                try { isDone = Recover(paper, held); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or ArgumentException or IndexOutOfRangeException or OverflowException) { }
+                lock (_files) if (isDone == false) _setAside.Add(paper.Name);
             }
+            Changing(FreeClaims);
+            Changing(() => { DropEmpty(null); return 0; });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        DropEmpty(null);
         Tell(null, true);
     }
 
-    private void Recover(string path)
+    /// <summary>Steps that a dead app had taken can be taken again. Not while its diary is still there: somebody is just sorting that out, and it says how far the app had come.</summary>
+    private int FreeClaims()
     {
-        // A job of another running app has its file open.
-        try { using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } } catch (IOException) { return; }
-        if (Journal.ReadLines(path).LastOrDefault()?[0] == "E") { Forget(path); return; }   // it had finished, only the file was left
-        var recovery = new Recovery(Options.Disk, Options.Trash, path);
-        if (!recovery.Run()) return;   // a drive is not there now: next time
-        if (recovery.OnlyLeftovers) { Forget(path); return; }
-        var step = recovery.Step;
-        // The step was saved already, and only the journal was left.
-        bool isSaved = Directory.GetFiles(Options.JournalFolder, "*-" + Path.GetFileNameWithoutExtension(path).Split('-')[1] + ".*").Any(f => Path.GetExtension(f) is ".step" or ".cut");
-        if (recovery.Undoes == null) TellOlder(step.Actions, [], null);
-        else
+        if (_shelf.List() is not { } papers) return 0;
+        var diaries = papers.Where(p => p.Kind == ".job" && !_setAside.Contains(p.Name)).Select(p => p.Owner).ToHashSet();
+        foreach (var paper in papers)
         {
-            // An Undo that was cut off needs no question: what was taken back can be done again, and the rest can still be undone.
-            if (step.Actions.Count > 0 && !isSaved) Keep(step);
-            StoredStep? original;
-            lock (_gate) original = _undo.Concat(_redo).FirstOrDefault(s => Path.GetFileName(s.File) == recovery.Undoes);
-            TellOlder(step.Actions, original?.Actions.Where((a, i) => recovery.Undone.Contains(i) || recovery.IsTakenBack(a)) ?? [], original);
-            if (original != null)
-            {
-                lock (_gate) { _undo.Remove(original); _redo.Remove(original); }
-                // In a circle of names both are taken again, so only what was written down tells that this one is back.
-                var back = step.Actions.Where(a => a.What is Did.Renamed or Did.Moved).Select(a => (a.Other, a.Path)).ToHashSet();
-                original.Actions = [.. original.Actions.Where((a, i) => !recovery.Undone.Contains(i) && !recovery.IsTakenBack(a) && !back.Contains((a.Path, a.Other!)))];
-                if (original.Actions.Count > 0) Keep(original); else Forget(original.File);
-            }
-            Forget(path);
-            return;
+            if (paper.Kind == ".job" || paper.Owner == null || diaries.Contains(paper.Owner) || _shelf.IsAlive(paper.Owner)) continue;
+            // Cut off while a ".cut" became a ".step": the step is written, and only the old file was left.
+            if (paper.Kind == ".cut" && papers.Any(p => p.Kind == ".step" && p.Token == paper.Token)) _shelf.Delete(paper.File);
+            else _shelf.Release(paper.File);
         }
-        if (isSaved || step.Work.Count == 0 && step.Actions.Count == 0) { Forget(path); return; }
-        Journal.Save(Options.JournalFolder, step, ".cut");
-        Forget(path);
-        lock (_gate) _interrupted.Add(new InterruptedJob(this, step));
+        _shelf.Tidy(papers);
+        Refresh(true, true);
+        return 0;
+    }
+
+    /// <summary>false: not in this run. null: soon, another app has something of it in hand.</summary>
+    private bool? Recover(Shelf.Paper paper, FileStream held)
+    {
+        byte[] data = new byte[held.Length];
+        held.ReadExactly(data);
+        var lines = Journal.ReadLines(System.Text.Encoding.UTF8.GetString(data));
+        if (lines.LastOrDefault()?[0] == "E") { _shelf.Delete(paper.File); return true; }   // it had finished, only the file was left
+        if (lines.FirstOrDefault(l => l[0] == "O")?[1] is { } continues)
+        {
+            var old = _shelf.List()?.FirstOrDefault(p => p.Name == continues);
+            if (lines.Any(l => l[0] == "o")) { if (old != null) Changing(() => _shelf.Delete(old.File)); }
+            else if (old != null) { _shelf.Delete(paper.File); return true; }   // it had not begun, and that file says it all
+        }
+        var recovery = new Recovery(Options.Disk, Options.Trash, lines);
+        if (!recovery.Run()) return false;   // a drive is not there now: next time
+        if (recovery.OnlyLeftovers) { _shelf.Delete(paper.File); return true; }
+        var step = recovery.Step;
+        string number = paper.Name.Split('-')[0];
+        return Changing<bool?>(() =>
+        {
+            var papers = _shelf.List() ?? [];
+            // The step was saved already, and only the journal was left.
+            bool isSaved = papers.Any(p => p.Kind != ".job" && p.Token == paper.Token);
+            if (recovery.Undoes == null)
+            {
+                if (!isSaved && (step.Work.Count > 0 || step.Actions.Count > 0))
+                {
+                    TellOlder(step.Actions, [], null, paper.Name);
+                    step.Name = $"{number}-{paper.Token}.cut";
+                    Journal.Save(_shelf, Path.Combine(_shelf.Folder, step.Name), step);
+                }
+            }
+            else
+            {
+                // An Undo that was cut off needs no question: what was taken back can be done again, and the rest can still be undone.
+                var at = papers.FirstOrDefault(p => p.Name == recovery.Undoes);
+                if (at?.Owner is { } owner && _shelf.IsAlive(owner)) return null;
+                var original = at == null ? null : Journal.Load(at.File, at.Name);
+                List<Done> left = [];
+                if (original != null)
+                {
+                    // The numbers are about how it was. It may be shorter already.
+                    bool counts = recovery.UndoesCount < 0 || recovery.UndoesCount == original.Actions.Count;
+                    // In a circle of names both are taken again, so only what was written down tells that this one is back.
+                    var back = step.Actions.Where(a => a.What is Did.Renamed or Did.Moved).Select(a => (a.Other, a.Path)).ToHashSet();
+                    left = [.. original.Actions.Where((a, i) => !(counts && recovery.Undone.Contains(i)) && !recovery.IsTakenBack(a) && !back.Contains((a.Path, a.Other!)))];
+                }
+                if (!isSaved)
+                {
+                    var before = Halves(original);
+                    var half = Split(step, original, left);
+                    Join(step.Actions, before, left);
+                    TellOlder(step.Actions, [.. original?.Actions.Except(left) ?? []], original, paper.Name);
+                    if (original != null) (step.Count, step.FirstName, step.StartedUtc) = (original.Count, original.FirstName, original.StartedUtc);
+                    else if (step.FirstName == "" && step.Actions.Count > 0) step.FirstName = Paths.Name(step.Actions[0].Path);
+                    bool isOld;
+                    lock (_gate) isOld = step.ForRedo && _undo.Any(s => string.CompareOrdinal(s.Name, paper.Name) > 0);   // something new was done since
+                    // The half first: see Conclude.
+                    if (half.Count > 0 && !isOld) KeepHalf(half, original!, step.ForRedo, (long.Parse(number, CultureInfo.InvariantCulture) + 1).ToString("d19", CultureInfo.InvariantCulture));
+                    if (step.Actions.Count > 0 && !isOld) Keep(step, paper.Token, number);
+                }
+                if (original != null)
+                {
+                    if (left.Count == 0) { _shelf.Delete(original.File); DropHalf(original); } else if (left.Count < original.Actions.Count) Shorten(original, left);
+                }
+            }
+            _shelf.Delete(paper.File);
+            Refresh(true, true);
+            return true;
+        });
     }
 }

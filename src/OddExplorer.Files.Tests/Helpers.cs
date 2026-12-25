@@ -49,6 +49,7 @@ public sealed class Temp : IDisposable
         {
             string path = Paths.Join(folder, e.Name), relative = start + e.Name;
             if (e.IsLink) all[relative] = "→" + Disk.Real.LinkText(path);
+            else if (relative == "_journal") return;   // held open by whoever is at work
             else if (e.IsFolder) { all[relative + "/"] = ""; Walk(path, relative + "/"); }
             else files.Add((relative, path));
         });
@@ -109,7 +110,7 @@ internal sealed class Bench : IDisposable
         Jobs = Open(verify);
     }
 
-    public FileJobs Open(bool verify = true) => new(new FileJobsOptions { JournalFolder = Temp["_journal"], Trash = Trash, Disk = Disk, Verify = verify, IsCut = () => Disk.IsCut });
+    public FileJobs Open(bool verify = true) => new(new FileJobsOptions { JournalFolder = Temp["_journal"], Trash = Trash, Disk = Disk, Verify = verify, IsCut = () => Disk.IsCut, BeforeShelf = Disk.ShelfStep });
 
     /// <summary>As if the app had been closed and started again.</summary>
     public void Restart()
@@ -199,9 +200,13 @@ internal sealed class FaultDisk : Disk
     {
         if (IsCut) throw new CutException();
         if (Interlocked.Increment(ref StepCount) == CutAt) { IsCut = true; if (!CutAfter) throw new CutException(); }
+        if (name == "shelf") return;
         if (On(path) is { Gone: true }) throw new DiskException(name is "look" or "list" ? ProblemKind.Gone : ProblemKind.DriveGone, 1167, path);
         if (Fault?.Invoke(name, path) is { } error) throw error;
     }
+
+    /// <summary>A change in the journal folder is a step too, after which the app may be gone.</summary>
+    public void ShelfStep() { try { Step("shelf", ""); } catch (CutException) { throw new IOException("The app is gone."); } }
 
     private Info? Move(string path, Info? info) => info is { } i && On(path) is { } drive ? i with { Volume = drive.Id } : info;
 

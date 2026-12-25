@@ -6,12 +6,14 @@ namespace OddExplorer.Files;
 /// Reads the journal of a job that was cut off and brings the disk into a clean state. The rule: what exists only once is never removed.
 /// A half copy goes only when its original is still there; a file of the person that stands under a strange name gets a real one again.
 /// </summary>
-internal sealed class Recovery(Disk disk, ITrash trash, string path)
+internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines)
 {
     public StoredStep Step { get; private set; } = null!;
     /// <summary>For an Undo that was cut off: the file of the step it was taking back.</summary>
     public string? Undoes { get; private set; }
     public HashSet<int> Undone { get; } = [];
+    /// <summary>How many actions that step had then. -1: not known.</summary>
+    public int UndoesCount { get; private set; } = -1;
     /// <summary>The job had ended in good order, except that its drive was gone.</summary>
     public bool OnlyLeftovers { get; private set; }
 
@@ -20,7 +22,6 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
     /// <summary>false: a drive that it needs is not there now.</summary>
     public bool Run()
     {
-        var lines = Journal.ReadLines(path);
         if (lines.Count == 0 || lines[0][0] != "H") { Step = new StoredStep { Kind = JobKind.Copy }; return true; }   // cut off before it began
         string[] head = lines[0];
         OnlyLeftovers = lines[^1][0] == "C";
@@ -62,6 +63,7 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
                     break;
                 case "A": Step.Actions.Add(Journal.ToDone(f)); break;
                 case "X": if (Step.Actions.Count > 0) Step.Actions.RemoveAt(Step.Actions.Count - 1); break;
+                case "V": UndoesCount = int.Parse(f[1], CultureInfo.InvariantCulture); break;
                 case "U": int index = int.Parse(f[1], CultureInfo.InvariantCulture); Undone.Add(index); undoneBy[Step.Actions.Count - 1] = index; break;
             }
         if (DateTime.UtcNow - Step.StartedUtc < TimeSpan.FromDays(60)

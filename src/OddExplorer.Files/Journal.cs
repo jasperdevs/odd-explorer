@@ -47,7 +47,16 @@ internal sealed class StoredStep
     public bool ForRedo;
     /// <summary>Folders at the target that were new or that somebody agreed to merge into. true: new, with everything below.</summary>
     public Dictionary<string, bool> Folders = [];
+    /// <summary>"number-token.step": its place among the others, and who it is for all apps.</summary>
+    public string Name = "";
+    /// <summary>Where it is now, claimed or not. null: it could not be saved, and only this app knows it.</summary>
     public string? File;
+    /// <summary>Nothing is left to take back: see Did.Back.</summary>
+    public bool IsBack => Actions.Count > 0 && Actions.All(a => a.What == Did.Back);
+    /// <summary>What an Undo or Redo of this step had moved only half when it was cut off. Taking this back cleans that up.</summary>
+    public string? HalfOf;
+    /// <summary>The same as the file says it, when only the head was read.</summary>
+    public bool WasBack;
     /// <summary>Something was deleted for good, or that had begun.</summary>
     public bool HasFinal;
 }
@@ -68,10 +77,10 @@ internal sealed class Journal : IDisposable
     public string Token { get; } = Parts.NewToken();
     public string Path { get; }
 
-    public Journal(string folder, JobKind kind, JobKind original, bool forRedo, IReadOnlyList<Item> work, string? undoes, Func<bool>? isCut = null)
+    public Journal(string folder, JobKind kind, JobKind original, bool forRedo, IReadOnlyList<Item> work, string? undoes, Func<bool>? isCut = null, string session = "")
     {
         _isCut = isCut;
-        Path = System.IO.Path.Combine(folder, $"{NextNumber()}-{Token}.job");
+        Path = System.IO.Path.Combine(folder, $"{NextNumber()}-{Token}-{session}.job");
         // Nobody else may open it for writing: that is how another running app sees that this job is alive.
         try { _file = new FileStream(Path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -192,6 +201,11 @@ internal sealed class Journal : IDisposable
     private static string[] Fields(Done done) => ["A", done.What.ToString(), done.Path, done.Other ?? "", done.Digest.ToString(), done.Time.ToString(CultureInfo.InvariantCulture), done.From ?? ""];
     /// <summary>The last action was taken back at once, because the step after it failed.</summary>
     public void DidNot() { Line("X"); Write(); }
+    /// <summary>For Undo: how many actions the step has, because the numbers in Undid count from there.</summary>
+    public void Undoing(int count) { Line("V", count.ToString(CultureInfo.InvariantCulture)); Write(); }
+    /// <summary>For going on after a cut: until HasTakenOver this file still says it all, and nothing was done.</summary>
+    public void TakesOver(string name) { Line("O", name); Write(); }
+    public void HasTakenOver() { Line("o"); Write(); }
     /// <summary>For Undo: this action of the original step is taken back.</summary>
     public void Undid(int index) { Line("U", index.ToString(CultureInfo.InvariantCulture)); Write(); }
 
@@ -216,41 +230,26 @@ internal sealed class Journal : IDisposable
 
     // ---- Finished steps ----
 
-    public static void Save(string folder, StoredStep step, string ending = ".step", string? token = null)
+    /// <summary>Writes a step into its file, which is replaced as a whole.</summary>
+    public static void Save(Shelf shelf, string path, StoredStep step)
     {
-        string path = System.IO.Path.Combine(folder, $"{NextNumber()}-{token ?? Parts.NewToken()}{ending}");
-        Write(path, step, ending);
-        step.File = path;
-    }
-
-    /// <summary>Writes a saved step again under its name, so that its place among the others stays.</summary>
-    public static void SaveAgain(StoredStep step)
-    {
-        if (step.File is { } path && System.IO.File.Exists(path)) Write(path, step, System.IO.Path.GetExtension(path));
-    }
-
-    private static void Write(string path, StoredStep step, string ending)
-    {
+        bool isCut = System.IO.Path.GetFileName(path).Contains(".cut", StringComparison.Ordinal);
         var text = new StringBuilder();
         text.Append(Encode("H", "1", step.Kind.ToString(), step.Kind.ToString(), step.ForRedo ? "1" : "0", step.StartedUtc.Ticks.ToString(CultureInfo.InvariantCulture), ""));
-        text.Append(Encode("N", step.Count.ToString(CultureInfo.InvariantCulture), step.FirstName));
-        if (ending != ".step") foreach (var item in step.Work) text.Append(Encode("W", item.Source, item.ToFolder ?? "", item.Name ?? ""));
-        if (ending != ".step") foreach (var (path2, isNew) in step.Folders) text.Append(Encode("M", path2, isNew ? "1" : "0"));
+        text.Append(Encode("N", step.Count.ToString(CultureInfo.InvariantCulture), step.FirstName, step.IsBack ? "1" : "", step.HalfOf ?? ""));
+        if (isCut) foreach (var item in step.Work) text.Append(Encode("W", item.Source, item.ToFolder ?? "", item.Name ?? ""));
+        if (isCut) foreach (var (path2, isNew) in step.Folders) text.Append(Encode("M", path2, isNew ? "1" : "0"));
         foreach (var done in step.Actions) text.Append(Encode(Fields(done)));
         if (step.HasFinal) text.Append(Encode("L"));
         text.Append(Encode("E"));
-        using (var file = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            file.Write(Encoding.UTF8.GetBytes(text.ToString()));
-            file.Flush(true);
-        }
-        System.IO.File.Move(path + ".tmp", path, true);
+        shelf.Write(path, text.ToString());
+        step.File = path;
     }
 
-    public static List<string[]> ReadLines(string path)
+    public static List<string[]> ReadLines(string text)
     {
         var lines = new List<string[]>();
-        foreach (string line in System.IO.File.ReadAllText(path, Encoding.UTF8).Split('\n'))
+        foreach (string line in text.Split('\n'))
         {
             if (line.Length == 0) continue;
             if (Decode(line) is not { } fields) break;   // cut off here: whatever it was about has not begun
@@ -263,20 +262,25 @@ internal sealed class Journal : IDisposable
     public static Item ToItem(string[] f) => new(f[1], f[2] == "" ? null : f[2], f[3] == "" ? null : f[3]);
 
     /// <summary>null: not a whole step.</summary>
-    public static StoredStep? Load(string path)
+    /// <param name="onlyHead">What it is about, without the actions: those can be very many.</param>
+    public static StoredStep? Load(string path, string name, bool onlyHead = false)
     {
-        var lines = ReadLines(path);
-        if (lines.Count < 2 || lines[0][0] != "H" || lines[^1][0] != "E") return null;
-        var step = new StoredStep { Kind = Enum.Parse<JobKind>(lines[0][2]), ForRedo = lines[0][4] == "1", StartedUtc = new DateTime(long.Parse(lines[0][5], CultureInfo.InvariantCulture), DateTimeKind.Utc), File = path };
-        foreach (string[] f in lines)
-            switch (f[0])
-            {
-                case "N": step.Count = int.Parse(f[1], CultureInfo.InvariantCulture); step.FirstName = f[2]; break;
-                case "W": step.Work.Add(ToItem(f)); break;
-                case "M": step.Folders[f[1]] = f[2] == "1"; break;
-                case "A": step.Actions.Add(ToDone(f)); break;
-                case "L": step.HasFinal = true; break;
-            }
-        return step;
+        try
+        {
+            var lines = ReadLines(Shelf.Text(path, onlyHead ? 8192 : int.MaxValue));
+            if (lines.Count < 2 || lines[0][0] != "H" || lines[1][0] != "N" || !onlyHead && lines[^1][0] != "E") return null;
+            var step = new StoredStep { Kind = Enum.Parse<JobKind>(lines[0][2]), ForRedo = lines[0][4] == "1", StartedUtc = new DateTime(long.Parse(lines[0][5], CultureInfo.InvariantCulture), DateTimeKind.Utc), File = path, Name = name };
+            foreach (string[] f in onlyHead ? lines.Take(2) : lines)
+                switch (f[0])
+                {
+                    case "N": step.Count = int.Parse(f[1], CultureInfo.InvariantCulture); step.FirstName = f[2]; step.WasBack = f.Length > 3 && f[3] == "1"; step.HalfOf = f.Length > 4 && f[4] != "" ? f[4] : null; break;
+                    case "W": step.Work.Add(ToItem(f)); break;
+                    case "M": step.Folders[f[1]] = f[2] == "1"; break;
+                    case "A": step.Actions.Add(ToDone(f)); break;
+                    case "L": step.HasFinal = true; break;
+                }
+            return step;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or ArgumentException or IndexOutOfRangeException or OverflowException) { return null; }
     }
 }

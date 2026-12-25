@@ -51,7 +51,7 @@ record Drive(string Name, string Path, DriveKind Kind, long Total, long Free, bo
 enum DriveKind { Fixed, Removable, Network, Optical, Image }
 
 class FileJobs(FileJobsOptions options) : IAsyncDisposable       // DisposeAsync stops all jobs and waits until all files are clean; the next start offers the rest in Interrupted
-    IReadOnlyList<Job> All;  void ForgetFinished();  event Action? Changed   // at most 10 times a second, any thread; also for NextUndo
+    IReadOnlyList<Job> All;  void ForgetFinished();  event Action? Changed   // at most 10 times a second, any thread; also for NextUndo and Interrupted, and for what another app or command did
     Job Copy(IReadOnlyList<string> sources, string toFolder, JobOptions? options = null)
     Job Move(IReadOnlyList<string> sources, string toFolder, JobOptions? options = null)
     Job Duplicate(IReadOnlyList<string> sources)
@@ -61,16 +61,18 @@ class FileJobs(FileJobsOptions options) : IAsyncDisposable       // DisposeAsync
     Job Link(IReadOnlyList<string> sources, string toFolder)
     Job Restore(IReadOnlyList<TrashedItem> items)                // out of the trash to From, whose folder is made again; taken: "Name (2)", see Results. Undo: into the trash again
     IReadOnlyList<TrashedItem> InTrash()                         // like ITrash.List, with From filled in from the undo steps where the system does not tell it (Mac). Reads the disk
-    UndoStep? NextUndo, NextRedo;  Job? Undo();  Job? Redo()     // also after a restart; at most 50 steps
+    UndoStep? NextUndo, NextRedo;  Job? Undo();  Job? Redo()     // also after a restart; at most 50 steps; one list for all apps and commands with this JournalFolder
     Task Ready;  IReadOnlyList<InterruptedJob> Interrupted       // what was cut off the last time
 class FileJobsOptions { required string JournalFolder; ITrash Trash = Trash.System; IShortcuts? Shortcuts; bool Verify = true; TimeProvider Clock }
 record UndoStep(JobKind Kind, int Count, string FirstName)
 class InterruptedJob { JobKind Kind; string? ToFolder; DateTime StartedUtc; IReadOnlyList<string> Sources; bool HasFinal; Job Continue(); Job? Undo(); void Forget(); }
                                                                  // HasFinal: some of it is gone for good, or may be. Undo: null when nothing can be taken back; older steps are not touched
+                                                                 // Continue, Undo, Forget: InvalidOperationException when another app or command has answered already
 
 class Job                                                        // every property may be read from any thread
     Guid Id; JobKind Kind; JobState State; bool IsFinished; string? ToFolder, FromFolder, CurrentPath
     long Items, ItemsDone, Bytes, BytesDone; double BytesPerSecond; TimeSpan? Left
+    IReadOnlyList<string> Sources                                // full paths it was started with; New: what it was to make; Restore: the places in the trash; Undo, Redo: empty
     IReadOnlyList<Problem> Problems; IReadOnlyList<string> Results; Question? Question; Task Completion
     void Pause(); void Resume(); void Cancel(); void Skip(); Job Retry()
 enum JobKind { Copy, Move, Delete, DeleteForever, Rename, New, Link, Undo, Redo, Restore }
@@ -95,6 +97,9 @@ interface IShortcuts { string Extension; void Make(string target, string path); 
 
 Changes to FILES-SPEC.md: `Job` has `IsFinished`; `FileJobs` has `ForgetFinished`, `Ready`, `Interrupted`; `ITrash` has `Remove`; `Question` has
 `Bytes`; `JobKind.Link`; more reasons in `ProblemKind`; `Problem.IsNote`; `FileJobs.Restore`; the enums `NamePart`, `ExtensionRule`.
+
+Undo or Redo while the opposite is still at work (here or in another app) gives a job that picks its step when its turn comes. When there is nothing
+then, it ends as `Done` and has done nothing.
 
 Good to know: `CannotTrash` can also come while something is replaced, when the trash of that drive failed. An answer "for all" is never used for a
 file that the same job has just brought, so `Exists` can come once more after "replace all". Undo after the trash was emptied: `NotInTrash`, with the old path.

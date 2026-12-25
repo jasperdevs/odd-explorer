@@ -196,6 +196,83 @@ public class KilledAfterStepTests : StepTests
 
 public class KilledUndoTests : StepTests
 {
+    /// <summary>
+    /// A folder goes back to another drive, which takes many steps. Killed anywhere, once or twice, or canceled, Undo and Redo must still both bring all
+    /// of it: what the first try had carried and what the second did.
+    /// </summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public void Going_back_between_drives_may_end_anywhere_and_still_goes_both_ways(bool undo)
+    {
+        void Make(Bench bench)
+        {
+            string drive = bench.Drive("drive");
+            bench.Temp.File("home/d/1", "one"); bench.Temp.File("home/d/in/2", "two two"); bench.Temp.File("home/d/in/3", "three"); bench.Temp.Folder("home/d/empty"); bench.Temp.File("home/f", "four");
+            bench.Fine(bench.Jobs.Move([bench.Temp["home/d"], bench.Temp["home/f"]], drive));
+            if (!undo) bench.Fine(bench.Jobs.Undo());
+        }
+        Job? Go(Bench bench) => undo ? bench.Jobs.Undo() : bench.Jobs.Redo();
+        SortedDictionary<string, string> home, away;
+        int steps;
+        using (var bench = new Bench())
+        {
+            Make(bench);
+            var before = bench.Tree();
+            bench.Disk.StepCount = 0;
+            bench.Fine(Go(bench));
+            steps = bench.Disk.StepCount;
+            (home, away) = undo ? (bench.Tree(), before) : (before, bench.Tree());
+        }
+        int every = Every == 1 ? 1 : 5;
+        Parallel.For(0, 6 * (steps / every), new ParallelOptions { MaxDegreeOfParallelism = 4 }, n =>
+        {
+            bool homeFirst = n % 2 == 0, twice = n % 6 is 2 or 3, cancels = n % 6 >= 4;
+            int step = 1 + n / 6 * every + n % every;
+            using var bench = new Bench();
+            Make(bench);
+            string where = $"{(cancels ? "canceled" : "killed")} at {step}{(twice ? ", twice" : "")}, {(homeFirst ? "home first" : "away first")}";
+            bench.Disk.CutAfter = n % 12 >= 6;
+            bench.Disk.StepCount = 0;
+            if (cancels)
+            {
+                Job? running = null;
+                using var known = new ManualResetEventSlim();
+                bench.Disk.Fault = (_, _) => { if (bench.Disk.StepCount == step) { known.Wait(); running!.Cancel(); } return null; };
+                running = Go(bench)!;
+                known.Set();
+                bench.Run(running);
+                bench.Disk.Fault = null;
+            }
+            else
+            {
+                bench.Disk.CutAt = step;
+                if (Go(bench) is { } first) bench.Run(first);
+                bench.Restart();
+            }
+            if (twice)
+            {
+                bench.Disk.StepCount = 0;
+                bench.Disk.CutAt = 1 + step * 7 % steps;
+                if (Go(bench) is { } second) bench.Run(second);
+                bench.Restart();
+            }
+            Assert.Empty(bench.Jobs.Interrupted);
+            bench.Temp.NoLeftovers();
+            foreach (bool toHome in new[] { homeFirst, !homeFirst, homeFirst })
+            {
+                string story = "";
+                for (int i = 0; (toHome ? bench.Jobs.Undo() : bench.Jobs.Redo()) is { } job; i++)
+                {
+                    Assert.True(i < 5, $"{where}: never ends");
+                    bench.Run(job);
+                    story += $"\n  {job.Kind} {job.State} {string.Join("; ", job.Problems)}";
+                    Assert.True(job.State == JobState.Done, where + story);
+                }
+                var end = toHome ? home : away;
+                Assert.True(Same(end, bench.Tree()), $"{where}, {(toHome ? "undone" : "done again")}: {Show(bench.Tree())}\ninstead of {Show(end)}{story}");
+            }
+        });
+    }
+
     [Theory, MemberData(nameof(Numbers))]
     public void An_undo_may_be_killed_at_any_step(int number)
     {
@@ -220,7 +297,7 @@ public class KilledUndoTests : StepTests
             bench.Disk.StepCount = 0;
             bench.Disk.CutAfter = n % 2 == 0;
             bench.Disk.CutAt = step;
-            bench.Run(bench.Jobs.Undo()!, _ => Choice.Continue);
+            if (bench.Jobs.Undo() is { } undo) bench.Run(undo, _ => Choice.Continue);   // null: killed while it took the step
             string where = $"{scene.Name}, undo killed {(n % 2 == 0 ? "after" : "before")} step {step}";
             Safe(bench, scene, before, where);
             bench.Restart();

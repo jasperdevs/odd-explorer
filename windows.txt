@@ -1,19 +1,22 @@
-20261225-190447
-click 470 201
-click 470 233 Shift
-right 470 233
-wait 1200
-key Escape
+20261225-190527
+click 959 181
+wait 1000
 right 470 298
-wait 1200
+click 531 629
+wait 1800
+click 700 740
+key Home
+key Shift+Down
+key Shift+Down
+key Shift+F10
+wait 1000
+key Escape
+click 700 740
+right 700 650
+click 747 179
+wait 1000
+key Escape
 key Escape
 right 700 650
-click 747 212
-wait 1500
-key Escape
-key Escape
-right 500 266
-click 566 634
+click 747 525
 wait 4000
-key Escape
-wait 1000

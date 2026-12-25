@@ -1,3 +1,7 @@
-20261225-202734
+20261225-202804
+key Super+Shift+F
+wait 1500
+type mixed
+key Escape
 click 900 713
-wait 1000
+wait 2000

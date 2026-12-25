@@ -1,25 +1,31 @@
-20261225-192200
-key Escape
-key Ctrl+V
+20261225-192247
+key Ctrl+L
+type %USERPROFILE%\Files\Many
+key Enter
+wait 700
+key End
+wait 500
+key Home
+wait 500
+type f399
+wait 700
+key Ctrl+A
+wait 700
+click 1265 170
 wait 1000
-click 437 452
-click 761 504
-wait 1200
-shell gc Target/note?.txt; (ls Target).Count
-key Ctrl+Z
-wait 1200
-shell gc Target/note?.txt; (ls Target).Count
-key Ctrl+Y
-wait 1200
-shell gc Target/note?.txt; (ls Target).Count
-key Ctrl+Z
-wait 900
-key Ctrl+V
-wait 900
-click 864 504
-wait 900
-click 967 504
-wait 900
-click 928 480
-wait 1200
-shell gc Target/note?.txt; ls Target -Name
+click 1265 170
+wait 1000
+wheel 700 500 -100
+wait 200
+wheel 700 500 -100
+wait 700
+drag 1296 300 1296 600
+wait 700
+click 470 400
+wait 500
+shell "a" | Set-Content "Many/AAA new.txt"; rm Many/f1.txt; mv Many/f2.txt Many/zz-renamed.txt
+wait 1500
+shell $m=(Resolve-Path Many).Path; 1..2000 | % { [IO.File]::WriteAllText("$m\extra$_.txt","x") }
+wait 2000
+key F5
+wait 1500

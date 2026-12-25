@@ -1,5 +1,4 @@
-20261225-133441
-shell for i in $(seq 1 11); do grep -q finished /tmp/old.log && break; sleep 5; done; tail -c 300 /tmp/old.log; ls -la /tmp/old/app/OddExplorer
+20261225-133524
 shell kill $(pidof OddExplorer); sleep 1; (setsid /tmp/old/app/OddExplorer > /tmp/app.log 2>&1 &); echo started
 wait 3000
 key Ctrl+L
@@ -22,6 +21,60 @@ wait 500
 key Alt+F4
 wait 500
 shell (setsid /tmp/old/app/OddExplorer > /tmp/app2.log 2>&1 &); sleep 2
+wait 500
+key Down
+wait 500
+key Ctrl+L
+wait 500
+shell kill $(pidof OddExplorer); sleep 1; (setsid /tmp/old/app/OddExplorer > /tmp/app.log 2>&1 &); echo started
+wait 3000
+key Ctrl+L
+type /home/runner/Files/Mixed
+key Enter
+wait 900
+key Ctrl+,
+wait 900
+click 1270 465
+wait 400
+move 440 296
+press 440 296
+move 460 330
+move 800 450
+wait 1200
+key Esc
+wait 300
+release 800 450
+wait 500
+key Alt+F4
+wait 500
+shell (setsid /tmp/old/app/OddExplorer > /tmp/app2.log 2>&1 &); sleep 2
+wait 500
+key Down
+wait 500
+key Ctrl+L
+wait 500
+shell kill $(pidof OddExplorer); sleep 1; (setsid $(find /home/runner/work -maxdepth 3 -name app -type d | head -1)/OddExplorer > /tmp/app.log 2>&1 &); echo started
+wait 3000
+key Ctrl+L
+type /home/runner/Files/Mixed
+key Enter
+wait 900
+key Ctrl+,
+wait 900
+click 1270 465
+wait 400
+move 440 296
+press 440 296
+move 460 330
+move 800 450
+wait 1200
+key Esc
+wait 300
+release 800 450
+wait 500
+key Alt+F4
+wait 500
+shell (setsid $(find /home/runner/work -maxdepth 3 -name app -type d | head -1)/OddExplorer > /tmp/app2.log 2>&1 &); sleep 2
 wait 500
 key Down
 wait 500

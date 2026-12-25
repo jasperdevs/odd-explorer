@@ -1,64 +1,21 @@
-20261225-162824
-move 1000 500
-move 1200 300
-move 1236 140
-move 1240 132
-wait 300
-press 1241 131
-wait 80
-release 1241 131
-wait 600
-move 1000 500
-move 1200 300
-move 1236 140
-move 1240 132
-wait 300
-press 1241 131
-wait 80
-release 1241 131
-wait 600
-move 1000 500
-move 1200 300
-move 1236 140
-move 1240 132
-wait 300
-press 1241 131
-wait 80
-release 1241 131
-wait 600
-move 1000 500
-move 1200 300
-move 1236 140
-move 1240 132
-wait 300
-press 1241 131
-wait 80
-release 1241 131
-wait 600
-move 1000 500
-move 1200 300
-move 1236 140
-move 1240 132
-wait 300
-press 1241 131
-wait 80
-release 1241 131
-wait 600
-move 1000 500
-move 1200 300
-move 1236 140
-move 1240 132
-wait 300
-press 1241 131
-wait 80
-release 1241 131
-wait 600
-move 700 600
-click 1241 131
-wait 600
-move 700 600
-click 1241 131
-wait 600
-move 700 600
-click 1241 131
-wait 600
+20261225-162940
+click 1100 700
+key Alt+P
+key F9
+key F9
+wait 500
+double 887 264
+wait 500
+drag 400 488 900 600
+wait 800
+drag 400 520 900 640 Shift
+wait 800
+drag 400 552 900 640 Ctrl
+wait 800
+drag 400 392 400 296 Ctrl
+wait 800
+key Ctrl+Z
+key Ctrl+Z
+key Ctrl+Z
+key Ctrl+Z
+shell ls -r Job -file -exclude Photo* | % { $_.FullName.Substring(29) + ' ' + (Get-FileHash $_ -a MD5).Hash.Substring(0,6) }

@@ -1,20 +1,22 @@
-20261225-145916
-key Escape
-wait 200
-click 1230 197
+20261225-150013
 key Escape
 wait 200
 key Escape
-wait 300
-click 1276 160
 wait 400
-click 1057 602
-wait 500
-click 718 515
-wait 2500
-click 374 275
-click 374 318
-wait 500
-click 1028 741
+click 430 700
+shell cd Job; touch outside.txt; mv c1.txt renamed-c1.txt; echo longer text >> note6.txt
 wait 1200
-shell ls Job/b* Job/sub
+shell rm Job/a1.jpg; mkdir Job/newdir
+wait 1200
+key Ctrl+L
+type /home/runner/Files/Job/newdir
+key Enter
+wait 500
+shell rm -rf Job/newdir
+wait 1500
+key Ctrl+L
+type /home/runner/Files/Huge
+key Enter
+wait 800
+shell cd Huge; for i in $(seq 1 3000); do echo x > "AAA $i.txt"; done; rm 'Item 00001.txt'
+wait 1500

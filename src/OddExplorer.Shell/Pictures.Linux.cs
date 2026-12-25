@@ -46,7 +46,8 @@ internal static unsafe class LinuxPictures
             nint icon = Glib.g_content_type_get_icon(kind);
             var names = Glib.IconNames(icon);
             if (icon != 0) Glib.g_object_unref(icon);
-            return [.. names, "text-x-generic", "unknown"];
+            // The symbolic ones have one dark color, for a program that paints them itself. Without another one the window has its own.
+            return [.. names.Where(name => !name.EndsWith("-symbolic", StringComparison.Ordinal)), "text-x-generic", "unknown"];
         }
     }
 

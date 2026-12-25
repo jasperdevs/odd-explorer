@@ -70,7 +70,8 @@ internal sealed class RenameManyWindow : Window
         numbers.Children.Add(digits);
         rules.Children.Add(numbers);
         numbers.Visibility = Visibility.Collapsed;
-        _number.Click += (_, _) => numbers.Visibility = _number.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        _number.Checked += (_, _) => numbers.Visibility = Visibility.Visible;
+        _number.Unchecked += (_, _) => numbers.Visibility = Visibility.Collapsed;
         Check(_drop, "Leave the old name out");
         Check(_date, "Put the date in front");
 

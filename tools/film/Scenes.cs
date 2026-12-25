@@ -310,10 +310,9 @@ internal sealed class Scenes(string program, string files, string result, Record
     private void Yardstick()
     {
         Mark("an empty window of Windows PowerShell, to compare");
-        int before = film.Shots.Count;
         var clock = Stopwatch.StartNew();
         using var other = Process.Start(new ProcessStartInfo("powershell", ["-NoProfile", "-Command", "Add-Type -AssemblyName PresentationFramework; [void](New-Object System.Windows.Window -Property @{ Width = 600; Height = 400; Title = 'Yardstick'; WindowStartupLocation = 'CenterScreen' }).ShowDialog()"]) { UseShellExecute = false, CreateNoWindow = true })!;
-        while (film.Shots.Count == before && clock.Elapsed.TotalSeconds < 60)
+        for (; !other.HasExited && other.MainWindowHandle == 0 && clock.Elapsed.TotalSeconds < 60; other.Refresh()) // other things of Windows move, too
             Thread.Sleep(10);
         Calm(5000, 1000);
         other.Kill();
@@ -671,7 +670,8 @@ internal sealed class Scenes(string program, string files, string result, Record
         Calm();
         Click("right click on a file", InFiles, FirstRow + 14 * Row, 3);
         Calm();
-        Click("right click on another, with it open", InFiles + 60, FirstRow + 8 * Row, 3);
+        Click("right click on another, with it open", InFiles - 30, // on the right of the mouse is the menu
+            FirstRow + 8 * Row, 3);
         Calm();
         Key("Escape again", "Escape");
         Calm();

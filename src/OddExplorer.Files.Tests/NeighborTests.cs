@@ -128,10 +128,18 @@ public class NeighborTests
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has this in the test above");
         using var b = new Bench();
         b.Disk.RealFlush = true;
-        const int count = 150;
-        const string program = "/bin/sleep";   // "true" is no real program on a Mac
+        // A Mac does not run copies of its own programs, so there it is a script. Linux keeps to the rule for both.
+        bool script = OperatingSystem.IsMacOS();
+        int count = script ? 50 : 150;
         Directory.CreateDirectory(b.Temp["from"]);
-        for (int i = 0; i < count; i++) File.Copy(program, b.Temp[$"from/{i}"]);
+        for (int i = 0; i < count; i++)
+        {
+            string path = b.Temp[$"from/{i}"];
+            if (!script) { File.Copy("/bin/sleep", path); continue; }
+            File.WriteAllText(path, "#!/bin/sh\nexit 0\n");
+            File.SetUnixFileMode(path, (UnixFileMode)0x1C0);
+        }
+        Start(b.Temp["from/0"]);   // if this fails it is not because of us
         string to = b.Drive("stick");
         var starter = Task.Factory.StartNew(() =>
         {
@@ -139,12 +147,17 @@ public class NeighborTests
             {
                 string path = Path.Combine(to, "from", i.ToString());
                 while (!File.Exists(path)) Thread.Sleep(0);
-                using var run = Process.Start(new ProcessStartInfo(path, "0") { UseShellExecute = false })!;
-                run.WaitForExit();
-                Assert.Equal(0, run.ExitCode);
+                Start(path);
             }
         }, TaskCreationOptions.LongRunning);
         b.Fine(b.Jobs.Copy([b.Temp["from"]], to));
         Assert.True(Fair.Wait(starter, 60));
+
+        static void Start(string path)
+        {
+            using var run = Process.Start(new ProcessStartInfo(path, "0") { UseShellExecute = false })!;
+            run.WaitForExit();
+            Assert.Equal(0, run.ExitCode);
+        }
     }
 }

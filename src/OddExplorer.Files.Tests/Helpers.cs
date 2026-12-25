@@ -297,7 +297,9 @@ internal sealed class FaultDisk : Disk
         // A Mac copies inside a drive in one call. A test that wants to look on, or that makes drives, needs a copy piece by piece.
         if (Drives.Count > 0 || Spoil != null || OnRead != null) return null;
         Step("clone", path);
-        return _real.Clone(((FaultSource)source).Inner, path, ct) is { } part ? new FaultPart(this, part) { IsWhole = part.IsWhole } : null;
+        if (_real.Clone(((FaultSource)source).Inner, path, ct) is not { } part) return null;
+        _loose[path] = false;   // nobody promises that a clone is on the disk before it is flushed
+        return new FaultPart(this, part) { IsWhole = part.IsWhole };
     }
     public override void FlushFolder(string path) { Step("flush folder", path); if (RealFlush) _real.FlushFolder(path); }
     /// <summary>As on Windows: each file has to be handed over, and then all are waited for.</summary>

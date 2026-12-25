@@ -1,24 +1,12 @@
-20261225-143444
-key Alt+Up
+20261225-143543
+key Ctrl+Z
+wait 600
+key Ctrl+Shift+N
 wait 500
-click 430 233
-key F2
-wait 300
-type hello
+type Fresh
 key Enter
-wait 700
-key Down
-key F2
-wait 200
-type note5.txt
-key Enter
-wait 500
-key Escape
-wait 300
-key Ctrl+A
-key F2
-wait 500
-type Trip
-wait 500
-click 1000 700
+wait 600
+click 430 265
+click 430 297 Shift
+right 430 297
 wait 500

@@ -1,13 +1,19 @@
-20261225-143758
-click 1235 204
-wait 1200
-shell find Job/Pack
-key Alt+Up
+20261225-143846
+wait 200
+shell pkill firefox
 wait 500
+click 550 201
+wait 500
+key Escape
+click 460 201
+wait 800
 key Ctrl+F
-wait 300
-type note
-wait 1200
-key Down
-key Enter
+key Ctrl+A
+type deep inside
 wait 1500
+key Ctrl+A
+type inside
+wait 1500
+key Down
+right 430 330
+wait 500

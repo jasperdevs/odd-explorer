@@ -1,18 +1,23 @@
-20261225-152348
-key Ctrl+Comma
-wait 800
-click 398 262
-wait 300
-wheel 900 400 20
-wait 300
-click 1037 410
-wait 500
+20261225-152437
 key End
+key Delete
+wait 500
 key Enter
-wait 1500
-key Escape
 wait 700
-key Space
+key Alt+Up
+wait 400
+key Ctrl+L
+type /home/runner/Files/Job
+key Enter
+wait 500
+key Ctrl+Z
 wait 900
-key Space
+key Escape
+wait 400
+key Down
 wait 300
+key Ctrl+L
+type /root
+key Enter
+wait 900
+shell ls Looks

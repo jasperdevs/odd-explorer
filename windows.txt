@@ -1,32 +1,22 @@
-20261225-172559
-key Ctrl+Z
-wait 900
-key Escape
-click 1173 131
-click 1173 131
-wait 400
-click 1219 375
-wait 500
-key Down
-key Down
-key Down
-key Enter
-wait 700
-key Ctrl+Tab
-wait 500
+20261225-172702
 key Ctrl+Shift+Tab
 wait 500
-key Alt+F4
+click 1174 130
 wait 700
-start
-wait 1800
-click 420 361
-key Ctrl+X
-wait 300
-key Ctrl+Tab
-wait 300
-key Ctrl+V
-wait 900
-key Ctrl+Z
-wait 900
-shell (ls Kinds -Force).Count; ls Job -name
+click 1174 130
+wait 700
+click 1174 130
+wait 700
+key Escape
+click 1275 130
+wait 700
+click 1275 130
+wait 700
+click 1275 130
+wait 700
+key Escape
+right 420 361
+wait 600
+click 520 628
+wait 1500
+shell python -c "import zipfile,glob;[print(f,zipfile.ZipFile(f).testzip(),zipfile.ZipFile(f).namelist()) for f in glob.glob('Kinds/*.zip')]"; ls Kinds -name | select -first 9

@@ -1,11 +1,7 @@
-20261225-120647
-type garden o
-key Shift+Down
-key Shift+Down
-key Shift+Down
-key Shift+Down
-key Ctrl+C
-key Alt+Up
-double 420 457
+20261225-120719
+click 503 465
+click 595 518
+key Ctrl+Z
 key Ctrl+V
-key Ctrl+V
+key Esc
+key Ctrl+Z

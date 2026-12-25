@@ -51,12 +51,28 @@ internal static class Working
         }
     }
 
-    /// <summary>A folder that something goes into. It has to be there, so that a typing mistake makes no new one.</summary>
+    /// <summary>A folder that something goes into. It can be a new one in a folder that is there: <see cref="MakeTargetAsync"/>.</summary>
     public static string Target(Run run, string typed)
     {
         string folder = Say.Full(typed);
-        return Look(folder) is not { } entry ? throw new IOException($"{folder}: There is no such folder. Make it with {run.Program.Name} new-folder.")
-            : entry.IsFolder ? folder : throw new IOException($"{folder}: It is not a folder.");
+        if (Look(folder) is { } entry)
+            return entry.IsFolder ? folder : throw new IOException($"{folder}: It is not a folder.");
+        return Path.GetDirectoryName(folder) is { } parent && Look(parent) is { IsFolder: true } ? folder
+            : throw new IOException($"{folder}: There is no such folder. Make it with {run.Program.Name} new-folder.");
+    }
+
+    /// <summary>One file "to" a new name.txt is what people type who want to rename it. That must not end in a folder with this name.</summary>
+    public static bool IsNew(string folder, IReadOnlyList<string> files) => Look(folder) is not null ? false
+        : files.Count == 1 && Path.HasExtension(folder) && Look(files[0]) is { IsFolder: false }
+            ? throw new Mistake($"-o takes a folder, and there is none that is called {Path.GetFileName(folder)}. rename gives a file another name.") : true;
+
+    public static async Task MakeTargetAsync(Run run, FileJobs jobs, string folder)
+    {
+        var job = jobs.NewFolder(Path.GetDirectoryName(folder)!, Path.GetFileName(folder));
+        await FollowAsync(run, job).ConfigureAwait(false);
+        if (Look(folder) is not { IsFolder: true })
+            throw new IOException($"{folder}: The folder could not be made.");
+        run.Note($"{folder} is a new folder.");
     }
 
     public static void NotDone(Run run, string path, string error, string message)

@@ -145,7 +145,7 @@ oddexplorer copy FILE...
 
 | Option | |
 |---|---|
-| `-o, --output FOLDER` | the folder that they go into |
+| `-o, --output FOLDER` | the folder that they go into. It can be a new one |
 | `--if-exists replace\|newer\|keep-both\|skip` | what to do when the name is taken, instead of asking |
 | `--check on\|off` | read the copies back and compare them. Settings says what is usual |
 | `--yes` | don't ask, the answer is yes |
@@ -171,7 +171,7 @@ oddexplorer move FILE...
 
 | Option | |
 |---|---|
-| `-o, --output FOLDER` | the folder that they go into |
+| `-o, --output FOLDER` | the folder that they go into. It can be a new one |
 | `--if-exists replace\|newer\|keep-both\|skip` | what to do when the name is taken, instead of asking |
 | `--yes` | don't ask, the answer is yes |
 | `--dry-run` | show what would happen, and change nothing |
@@ -318,7 +318,7 @@ oddexplorer link FILE...
 
 | Option | |
 |---|---|
-| `-o, --output FOLDER` | the folder that they go into |
+| `-o, --output FOLDER` | the folder that they go into. It can be a new one |
 | `--dry-run` | show what would happen, and change nothing |
 | `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
 | `--json` | write the result as JSON, one object on each line |

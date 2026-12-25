@@ -6,7 +6,7 @@ namespace OddExplorer.Commands;
 /// <summary>Everything that changes files. It goes through the same queue and the same diary as in the window, so each can be undone in either.</summary>
 internal sealed class FileCommands(Home home)
 {
-    private static readonly Option ToFolder = new("-o, --output FOLDER", "the folder that they go into"),
+    private static readonly Option ToFolder = new("-o, --output FOLDER", "the folder that they go into. It can be a new one"),
         IfExists = new("--if-exists replace|newer|keep-both|skip", "what to do when the name is taken, instead of asking"),
         Check = new("--check on|off", "read the copies back and compare them. Settings says what is usual"),
         Forever = new("--forever", $"delete for good, not to the {Say.Trash}. This can't be undone");
@@ -115,6 +115,7 @@ internal sealed class FileCommands(Home home)
         var files = Working.Existing(run);
         if (files.Count == 0)
             return;
+        bool isNew = Working.IsNew(folder, files);
         Choice? choice = run.Value("--if-exists") switch { "replace" => Choice.Replace, "newer" => Choice.ReplaceOlder, "keep-both" => Choice.KeepBoth, "skip" => Choice.Skip, _ => null };
         var taken = choice is null ? await Task.Run(() => Taken(files, folder, run.Stop), run.Stop).ConfigureAwait(false) : [];
         if (run.Has("--dry-run"))
@@ -139,6 +140,8 @@ internal sealed class FileCommands(Home home)
         }
 
         await using var jobs = home.Jobs();
+        if (isNew)
+            await Working.MakeTargetAsync(run, jobs, folder).ConfigureAwait(false);
         bool verify = moves || (run.Value("--check") is { } check ? check == "on" : home.ReadSettings().Settings.Explorer.CheckCopies);
         var options = new JobOptions(choice, verify);
         // Into the folder where it is already: moving does nothing, and copying makes another one beside it, as in the window.
@@ -358,6 +361,7 @@ internal sealed class FileCommands(Home home)
         var files = Working.Existing(run);
         if (files.Count == 0)
             return;
+        bool isNew = Working.IsNew(folder, files);
         if (run.Has("--dry-run"))
         {
             foreach (string file in files)
@@ -367,6 +371,8 @@ internal sealed class FileCommands(Home home)
         }
 
         await using var jobs = home.Jobs();
+        if (isNew)
+            await Working.MakeTargetAsync(run, jobs, folder).ConfigureAwait(false);
         var job = jobs.Link(files, folder);
         await Working.FollowAsync(run, job).ConfigureAwait(false);
         Working.ShowResults(run, files, job.Results);

@@ -121,11 +121,29 @@ public sealed class FileCommandTests : IDisposable
     }
 
     [Fact]
-    public async Task A_target_that_is_not_there_is_not_made()
+    public async Task A_target_can_be_a_new_folder()
     {
-        var said = await _room.Run("copy", _room.File("a.txt"), "-o", _room["Backup"]);
+        _room.File("Photos/a.txt");
+        await _room.Do("copy", _room["Photos"], "-o", _room["Backup"], "--dry-run");
+        Assert.Equal(["Photos"], _room.Names());
+        await _room.Do("copy", _room["Photos"], "-o", _room["Backup"]);
+        Assert.True(_room.Has("Backup/Photos/a.txt"));
+        await _room.Do("undo", "--times", "2");
+        Assert.Equal(["Photos"], _room.Names());
+        await _room.Do("move", _room["Photos/a.txt"], "-o", _room["Other"]);
+        Assert.True(_room.Has("Other/a.txt"));
+    }
+
+    [Fact]
+    public async Task A_target_in_a_folder_that_is_not_there_is_a_mistake()
+    {
+        var said = await _room.Run("copy", _room.File("a.txt"), "-o", _room["Typo/Backup"]);
         Assert.Equal(1, said.Code);
         Assert.Contains("There is no such folder", said.Error);
+        // Somebody wants another name for the file, and gets no folder "b.txt".
+        Assert.Equal(2, (await _room.Run("move", _room["a.txt"], "-o", _room["b.txt"])).Code);
+        // Nothing to copy: no folder either.
+        Assert.NotEqual(0, (await _room.Run("copy", _room["not there.txt"], "-o", _room["Backup"])).Code);
         Assert.Equal(["a.txt"], _room.Names());
         Assert.Equal(2, (await _room.Run("copy", _room["a.txt"])).Code);
     }

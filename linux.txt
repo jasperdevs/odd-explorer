@@ -1,8 +1,10 @@
-20261225-132005
-move 300 200
+20261225-132030
+key F5
+wait 700
+key Ctrl+L
 wait 500
-shell ps -eo pid,etimes,stat,pcpu,nlwp,args | grep -i "app/OddExp" | grep -v grep | cut -c1-200
-shell for p in $(pidof OddExplorer); do echo "== $p"; cat /proc/$p/wchan; for t in $(ls /proc/$p/task | head -3); do echo "$t $(cat /proc/$p/task/$t/comm) $(cut -d' ' -f3,14,15 /proc/$p/task/$t/stat)"; done; done
-shell sleep 2; for p in $(pidof OddExplorer); do ps -L -p $p -o tid,pcpu,time,comm --sort=-pcpu | head -8; done
-shell find ~/.local/share ~/.config ~/.cache -iname "*oddexplorer*" -maxdepth 2 2>/dev/null; find ~ -path "*OddExplorer*" -name "*.log" -mmin -30 2>/dev/null | head
-shell xdotool getactivewindow; xdotool search --onlyvisible --name OddExplorer; ls ~/Files/Mixed/"Folder 07"
+click 700 500
+wait 300
+key Ctrl+L
+wait 500
+shell python3 /dev/null; xdotool getwindowfocus; xdotool getactivewindow; for w in 12583048 12583051; do xdotool getwindowname $w; xdotool getwindowgeometry $w | tr '\n' ' '; done

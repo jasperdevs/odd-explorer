@@ -323,7 +323,7 @@ internal abstract unsafe class UnixDisk : Disk
         FlushFile((int)file.DangerousGetHandle(), true, false, path);
     }
 
-    public override void FlushContent(string path, bool alone)
+    public override void FlushContent(string path, bool alone, Func<bool>? hurry = null)
     {
         if (!alone && OperatingSystem.IsLinux()) return;   // SettleAll writes everything that is in memory there
         using var file = OpenFor(path, Reading, false);
@@ -434,6 +434,7 @@ internal sealed unsafe class UnixSource : Source
 internal sealed unsafe class UnixPart(UnixDisk disk, string path, SafeFileHandle file) : Part(path)
 {
     private int Number => (int)file.DangerousGetHandle();
+    private bool _isGone;
 
     public override void Reserve(long size, bool holes)
     {
@@ -466,6 +467,7 @@ internal sealed unsafe class UnixPart(UnixDisk disk, string path, SafeFileHandle
 
     public override bool Place(string target)
     {
+        file.Dispose();   // a program cannot be started while anybody has it open for writing
         var result = disk.Rename(Path, target);
         if (result == Renaming.OtherDrive) throw new DiskException(ProblemKind.WriteError, Libc.Exdev, target);
         return Placed = result == Renaming.Done;
@@ -473,8 +475,8 @@ internal sealed unsafe class UnixPart(UnixDisk disk, string path, SafeFileHandle
 
     public override void Dispose()
     {
-        if (file.IsClosed) return;
-        if (!Placed) fixed (byte* p = Libc.Bytes(Path)) Libc.unlink(p);
+        if (!Placed && !_isGone) fixed (byte* p = Libc.Bytes(Path)) Libc.unlink(p);
+        _isGone = true;
         file.Dispose();
     }
 }

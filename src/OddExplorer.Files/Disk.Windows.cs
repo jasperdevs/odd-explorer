@@ -472,7 +472,8 @@ internal sealed unsafe class WindowsDisk : Disk
 
     public override string Extras(string path)
     {
-        using var file = CreateFile(Paths.Raw(path), GenericRead, ShareAll, 0, OpenExisting, BackupSemantics, 0);
+        // Asking for no more than this disturbs nobody, and nobody can refuse it.
+        using var file = CreateFile(Paths.Raw(path), ReadAttributes, ShareAll, 0, OpenExisting, BackupSemantics, 0);
         if (file.IsInvalid) throw Error(path);
         string text = string.Join('\n', Streams(file).Where(s => s.Length > 0 && !Trivial(s.Name)).Select(s => $"{s.Name} {s.Length}").Order(StringComparer.Ordinal));
         return (InfoOf(file, path).Mode & Encrypted) != 0 ? text + "\nencrypted" : text;
@@ -525,48 +526,81 @@ internal sealed unsafe class WindowsDisk : Disk
 
     public override void FlushFolder(string path)
     {
-        using var file = CreateFile(Paths.Raw(path), GenericWrite, ShareAll, 0, OpenExisting, BackupSemantics, 0);
+        using var courtesy = new Courtesy(path);
+        using var file = courtesy.Open(GenericWrite);
         if (file.IsInvalid) return;   // not every server has this; the files themselves were flushed
         if (!FlushFileBuffers(file) && Error(path) is { Kind: ProblemKind.DriveGone or ProblemKind.WriteError } e) throw e;
     }
 
-    public override void FlushContent(string path, bool alone)
+    public override void FlushContent(string path, bool alone, Func<bool>? hurry = null)
     {
-        // Whoever wants to rename or delete it meanwhile can.
-        using var file = CreateFile(Paths.Raw(path), GenericWrite, ShareAll, 0, OpenExisting, OpenReparsePoint, 0);
-        if (file.IsInvalid) throw Error(path, true);
+        const long large = 8 << 20;
+        // Whoever opens the file while it is flushed has to wait for that (Courtesy). So a large one is written before: reading past the memory of the
+        // system writes that part first, and it can be left off at any moment.
+        bool isWritten = hurry != null && Look(path) is { } info && info.Size > large && ReadThrough(path, hurry);
+        using var courtesy = new Courtesy(path, true);
+        using var file = courtesy.Open(GenericWrite);
+        if (file.IsInvalid)
+        {
+            int code = Marshal.GetLastPInvokeError();
+            courtesy.Dispose();   // reading asks anew
+            // A program has it open and lets others only read: a document, for hours perhaps. Reading writes the content too.
+            if (code == 32 && (isWritten || ReadThrough(path, hurry ?? (() => false)))) return;
+            throw Error(code, path, true);
+        }
         IoStatus status;
         // 1: only the content. The rest would make the drive write its diary for each file, one after the other.
         if (!alone && NtFlushBuffersFileEx(file, 1, null, 0, &status) == 0) return;
         if (!FlushFileBuffers(file)) throw Error(path, true);
     }
 
-    public override Source OpenPastMemory(string path)
+    public override Source OpenPastMemory(string path) => new WindowsGuest(path);
+
+    /// <returns>false: not to the end, because somebody is in a hurry.</returns>
+    private static bool ReadThrough(string path, Func<bool> hurry)
     {
-        var file = CreateFile(Paths.Raw(path), GenericRead, ShareAll, 0, OpenExisting, NoBuffering | Sequential, 0);
-        if (file.IsInvalid) { var e = Error(path); file.Dispose(); throw e; }
-        int low = 1;   // what a person waits for goes first
-        SetFileInformationByHandle(file, 12, &low, 4);
-        return new WindowsSource(path, file);
+        using var source = new WindowsGuest(path);
+        var memory = Aligned.Rent(1 << 20);
+        try
+        {
+            for (long at = 0; at < source.Info.Size; at += memory.Span.Length)
+            {
+                if (hurry()) return false;
+                if (source.Read(at, memory.Span) == 0) break;
+            }
+            return true;
+        }
+        finally { Aligned.Return(memory); }
     }
 
     public override void SettleAll(string folder)
     {
         // The content is with the drive already (FlushContent). Sizes and names are in the diary of NTFS, and any flush writes all of that and then
         // empties the memory of the drive. The right to add files, which this job has just used, is enough for it.
-        using var file = CreateFile(Paths.Raw(folder), 0x2 | ReadAttributes, ShareAll, 0, OpenExisting, BackupSemantics, 0);
+        using var courtesy = new Courtesy(folder);
+        using var file = courtesy.Open(0x2 | ReadAttributes);
         if (file.IsInvalid || !FlushFileBuffers(file)) throw Error(folder, true);
     }
 
     // ---- Content ----
 
+    [ThreadStatic] private static ManualResetEvent? _done;
+    private static NativeOverlapped At(long offset) =>
+        new() { OffsetLow = (int)offset, OffsetHigh = (int)(offset >> 32), EventHandle = (_done ??= new(false)).SafeWaitHandle.DangerousGetHandle() };
+    /// <summary>Files that were opened for Courtesy may answer "later" (997). Then this waits.</summary>
+    private static bool IsDone(SafeFileHandle file, NativeOverlapped* at, out uint done)
+    {
+        done = 0;
+        return Marshal.GetLastPInvokeError() == 997 && GetOverlappedResult(file, at, out done, true);
+    }
+
     internal static int Read(SafeFileHandle file, long offset, Span<byte> buffer, string path)
     {
         if (buffer.Length == 0) return 0;
-        var at = new NativeOverlapped { OffsetLow = (int)offset, OffsetHigh = (int)(offset >> 32) };
+        var at = At(offset);
         fixed (byte* p = buffer)
         {
-            if (ReadFile(file, p, (uint)buffer.Length, out uint done, &at)) return (int)done;
+            if (ReadFile(file, p, (uint)buffer.Length, out uint done, &at) || IsDone(file, &at, out done)) return (int)done;
             int code = Marshal.GetLastPInvokeError();
             return code == 38 ? 0 : throw Error(code, path);
         }
@@ -576,9 +610,9 @@ internal sealed unsafe class WindowsDisk : Disk
     {
         while (data.Length > 0)
         {
-            var at = new NativeOverlapped { OffsetLow = (int)offset, OffsetHigh = (int)(offset >> 32) };
+            var at = At(offset);
             uint done;
-            fixed (byte* p = data) if (!WriteFile(file, p, (uint)data.Length, out done, &at)) throw Error(path, true);
+            fixed (byte* p = data) if (!WriteFile(file, p, (uint)data.Length, out done, &at) && !IsDone(file, &at, out done)) throw Error(path, true);
             if (done == 0) throw new DiskException(ProblemKind.WriteError, 0, path);
             data = data[(int)done..];
             offset += done;
@@ -615,7 +649,7 @@ internal sealed unsafe class WindowsDisk : Disk
 
     public override Part Create(string path, Source? like = null, bool plain = false)
     {
-        uint attributes = plain ? Archive : Win.Hidden | NotIndexed;
+        uint attributes = (plain ? Archive : Win.Hidden | NotIndexed) | Async;   // for Place
         if (like is WindowsSource source && (source.Info.Mode & Encrypted) != 0) attributes |= Encrypted;
         var file = CreateFile(Paths.Raw(path), GenericRead | GenericWrite | DeleteRight, ShareRead, 0, CreateNew, attributes, 0);
         if (file.IsInvalid && (attributes & Encrypted) != 0)
@@ -638,12 +672,12 @@ internal sealed unsafe class WindowsDisk : Disk
             ct.ThrowIfCancellationRequested();
             throw Error(code, path, true);
         }
-        var file = CreateFile(Paths.Raw(path), GenericRead | GenericWrite | DeleteRight, ShareRead, 0, OpenExisting, 0, 0);
+        var file = CreateFile(Paths.Raw(path), GenericRead | GenericWrite | DeleteRight, ShareRead, 0, OpenExisting, Async, 0);
         if (file.IsInvalid)
         {
             // Read-only files come out read-only. The part is ours, so this may be taken away until the look is copied.
             using (var rights = CreateFile(Paths.Raw(path), WriteAttributes, ShareAll, 0, OpenExisting, 0, 0)) SetAttributes(rights, Win.Hidden);
-            file = CreateFile(Paths.Raw(path), GenericRead | GenericWrite | DeleteRight, ShareRead, 0, OpenExisting, 0, 0);
+            file = CreateFile(Paths.Raw(path), GenericRead | GenericWrite | DeleteRight, ShareRead, 0, OpenExisting, Async, 0);
         }
         if (file.IsInvalid) { var e = Error(path, true); file.Dispose(); throw e; }
         return new WindowsPart(path, file) { IsWhole = true };
@@ -692,6 +726,139 @@ internal sealed unsafe class WindowsSource : Source
     }
 
     public override void Dispose() => _file.Dispose();
+}
+
+/// <summary>
+/// A finished copy, which is read back while it belongs to the person already. When another program wants it in a way that does not go together with this, or
+/// a folder above gets another name, that program waits for the piece that is being read, and here the file is closed and opened again later.
+/// </summary>
+internal sealed unsafe class WindowsGuest : Source
+{
+    private SafeFileHandle _file;
+    private Courtesy _courtesy;
+    public override Info Info { get; }
+
+    public WindowsGuest(string path) : base(path)
+    {
+        (_file, _courtesy) = Open();
+        try { Info = Now(); }
+        catch { Dispose(); throw; }
+    }
+
+    private (SafeFileHandle, Courtesy) Open()
+    {
+        var courtesy = new Courtesy(Path);
+        var file = courtesy.Open(GenericRead, 0x8 | 0x4);   // no buffering, sequential
+        if (file.IsInvalid) { var e = WindowsDisk.Error(Path); file.Dispose(); courtesy.Dispose(); throw e; }
+        int low = 1;   // what a person waits for goes first
+        SetFileInformationByHandle(file, 12, &low, 4);
+        return (file, courtesy);
+    }
+
+    private void GiveWay()
+    {
+        Dispose();
+        for (int wait = 10; ; wait = Math.Min(wait * 2, 500))
+        {
+            Thread.Sleep(wait);
+            try { (_file, _courtesy) = Open(); break; }
+            catch (DiskException e) when (e.Kind == ProblemKind.Locked && wait < 500) { }
+        }
+        var now = Now();
+        if (now.Id != Info.Id || now.Size != Info.Size || now.Modified != Info.Modified) throw new DiskException(ProblemKind.Gone, 0, Path);   // it is a file of theirs now
+    }
+
+    public override Info Now() => WindowsDisk.InfoOf(_file, Path);
+
+    public override int Read(long offset, Span<byte> buffer)
+    {
+        if (_courtesy.IsWanted) GiveWay();
+        return WindowsDisk.Read(_file, offset, buffer, Path);
+    }
+
+    public override void Dispose() { _file.Dispose(); _courtesy.Dispose(); }
+}
+
+/// <summary>
+/// Windows refuses to open a file that another program has open, unless both allow what the other one does, and most programs allow nobody to write. This asks
+/// Windows (with an "oplock") to let such a program wait until the file is closed here, instead of refusing it. For files opened with Async. Not every drive
+/// can do it: servers and some sticks refuse, and then it is as if this were not here. End it after the file is closed.
+/// </summary>
+internal sealed unsafe class Courtesy : IDisposable
+{
+    private static readonly System.Collections.Concurrent.ConcurrentBag<ManualResetEvent> Events = [];
+    private readonly SafeFileHandle _file;
+    private ManualResetEvent? _event;
+    private byte* _memory;
+    private readonly bool _isOurs;
+    private readonly int _error;
+    public bool IsGranted { get; }
+
+    /// <summary>For a file or folder that is opened right after this. It is opened here before, only to look at it: that can disturb nobody. If the question came
+    /// after the real opening, somebody could be refused in between.</summary>
+    /// <param name="itself">Not what it leads to, when it is a link.</param>
+    public Courtesy(string path, bool itself = false)
+        : this(CreateFile(Paths.Raw(path), ReadAttributes, ShareAll, 0, OpenExisting, (itself ? OpenReparsePoint : 0) | BackupSemantics | Async, 0)) => _isOurs = true;
+
+    public Courtesy(SafeFileHandle file)
+    {
+        _file = file;
+        if (file.IsInvalid) { _error = Marshal.GetLastPInvokeError(); return; }
+        if (!Events.TryTake(out _event)) _event = new(false);
+        _event.Reset();
+        // The question, the answer and the state belong to Windows until the answer comes.
+        _memory = (byte*)NativeMemory.AllocZeroed(96);
+        var state = (NativeOverlapped*)_memory;
+        state->EventHandle = _event.SafeWaitHandle.DangerousGetHandle();
+        ushort* question = (ushort*)(_memory + 40);
+        question[0] = 1; question[1] = 12;
+        ((uint*)question)[1] = 1 | 2;   // others may read, and we are asked before anybody is refused
+        ((uint*)question)[2] = 1;       // it is a request
+        bool isOver = DeviceIoControl(file, 0x90240, question, 12, _memory + 56, 24, out _, (nint)_memory);
+        IsGranted = !isOver && Marshal.GetLastPInvokeError() == 997;
+        if (!IsGranted) Free();
+    }
+
+    /// <summary>The real opening. It must not wait: when somebody has the file already in a way that forbids this, Windows would wait for us, and we for Windows.</summary>
+    public SafeFileHandle Open(uint access, uint options = 0)
+    {
+        if (_file.IsInvalid) { Marshal.SetLastPInvokeError(_error); return new SafeFileHandle(-1, true); }
+        // An empty name below the handle that is open already is the same file, whatever it is called by now.
+        var name = new NtString();
+        var what = new NtObject { Length = sizeof(NtObject), Root = _file.DangerousGetHandle(), Name = &name };
+        IoStatus status;
+        // For backup, one call after the other, and 0x100: do not wait for an oplock.
+        int code = NtOpenFile(out nint file, access | 0x100000, &what, &status, ShareAll, options | 0x4000 | 0x20 | 0x100);
+        Marshal.SetLastPInvokeError(code >= 0 ? 0 : RtlNtStatusToDosError(code));
+        return new SafeFileHandle(code >= 0 ? file : -1, true);
+    }
+
+    /// <summary>Somebody waits for the file.</summary>
+    public bool IsWanted => IsGranted && _event?.WaitOne(0) == true;
+
+    /// <summary>Takes it back while the file stays open.</summary>
+    public void End()
+    {
+        if (_memory != null) CancelIoEx(_file, (NativeOverlapped*)_memory);
+        Dispose();
+    }
+
+    /// <summary>After the file is closed: that is the answer to whoever waits.</summary>
+    public void Dispose()
+    {
+        if (_isOurs) _file.Dispose();
+        if (_memory == null) return;
+        if (_event!.WaitOne(5000)) Free();
+        else { _memory = null; _event = null; }   // Windows may still write there, so it stays
+    }
+
+    private void Free()
+    {
+        NativeMemory.Free(_memory);
+        _memory = null;
+        Events.Add(_event!);
+        _event = null;
+    }
 }
 
 internal sealed unsafe class WindowsPart(string path, SafeFileHandle file) : Part(path)
@@ -745,8 +912,11 @@ internal sealed unsafe class WindowsPart(string path, SafeFileHandle file) : Par
         new Span<byte>(info, size + 2).Clear();
         *(int*)(info + 16) = name.Length * 2;   // the first field says "replace": it stays 0
         name.CopyTo(new Span<char>(info + 20, name.Length));
-        if (SetFileInformationByHandle(file, RenameInfoClass, info, (uint)size)) { Placed = true; return true; }
+        // From this moment on it belongs to everybody. Who opens it before it is closed here waits for that, and is not refused.
+        using var courtesy = new Courtesy(file);
+        if (SetFileInformationByHandle(file, RenameInfoClass, info, (uint)size)) { Placed = true; file.Dispose(); return true; }
         int code = Marshal.GetLastPInvokeError();
+        courtesy.End();
         if (code is 80 or 183) return false;
         throw WindowsDisk.Error(code, target, true);
     }

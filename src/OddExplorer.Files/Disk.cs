@@ -81,15 +81,17 @@ internal abstract class Disk
     /// <summary>Makes sure that what was made and renamed in this folder is on the disk itself.</summary>
     public abstract void FlushFolder(string path);
     /// <summary>Hands the content of a file that is complete to the drive. <paramref name="alone"/>: and waits until the drive has it, and everything about it.
-    /// Otherwise SettleAll does that for many files at once.</summary>
-    public abstract void FlushContent(string path, bool alone);
+    /// Otherwise SettleAll does that for many files at once. Other programs may use the file meanwhile, and are not refused.</summary>
+    /// <param name="hurry">Whether somebody waits for this. Otherwise it is done in a way that takes longer and keeps nobody from the file. null: always.</param>
+    public abstract void FlushContent(string path, bool alone, Func<bool>? hurry = null);
     /// <summary>Waits until all files that FlushContent was called for are on the disk itself, with their names. <paramref name="folder"/>: any one on that drive.
     /// Throws when that is not certain.</summary>
     public abstract void SettleAll(string folder);
 
     // Copying one file.
     public abstract Source Open(string path);
-    /// <summary>For checking a copy: what the drive says, and not what the system still remembers, as far as it allows that.</summary>
+    /// <summary>For checking a copy: what the drive says, and not what the system still remembers, as far as it allows that.
+    /// Other programs that want the file go first.</summary>
     public abstract Source OpenPastMemory(string path);
     /// <summary>A new hidden file. Throws when the name is taken. <paramref name="like"/>: the original, when it matters from the start (encryption).
     /// <paramref name="plain"/>: for a file that is new and copies nothing: visible, with the usual rights.</summary>
@@ -142,7 +144,7 @@ internal abstract class Part(string path) : IDisposable
     public abstract void Flush(bool settle, bool others = false);
     /// <summary>Reads back what is on the disk, past the memory where the system allows it.</summary>
     public abstract Source ReadBack();
-    /// <summary>Gives it its real name. false: the name is taken, and nothing happened.</summary>
+    /// <summary>Gives it its real name and closes it: from then on other programs use it, and nobody may be refused. false: the name is taken, and nothing happened.</summary>
     public abstract bool Place(string target);
     /// <summary>It was made under its real name from the start (the notes of the trash).</summary>
     public void Keep() => Placed = true;

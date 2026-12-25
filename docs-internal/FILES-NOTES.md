@@ -39,6 +39,25 @@ is written. A file that changes meanwhile is copied once more, then reported. Wh
   the problem `CheckFailed`, and its undo step forgets that file. What somebody changed, moved or took back meanwhile is left alone.
   Reading back waits while another job uses a disk. Deleting the original for good waits until the copy is flushed.
 
+**Nobody is refused a copy because of that work.** From its name on a copy belongs to the person: they open it, start it, rename its folder,
+delete it, while `Behind` still flushes it. On Windows, to flush a file it must be open for writing, and most programs do not open what somebody
+else may write to: "the file is in use". So `Courtesy` asks for an oplock (read and handle) before every such opening. A program that wants the
+file, or its folder under another name, then waits until we have closed it, and is not refused. What had to be found out:
+- The question goes over a second handle that may only look at attributes, because that handle can stand in nobody's way. When the question came
+  after the real opening, a few opens in a thousand fell between the two, also with `FILE_FLAG_OPEN_REQUIRING_OPLOCK`.
+- The real opening must not wait for oplocks (`FILE_COMPLETE_IF_OPLOCKED`, only in `NtOpenFile`): when somebody has the file, Windows waits for
+  us to give up our own oplock, and we wait for Windows, for ever.
+- A flush cannot be broken off. So above 8 MB the file is read past the memory of the system first, which writes it out piece by piece and can stop
+  between two pieces; the flush then has little left. When somebody waits for the flush (eject, deleting the original), it is done at once.
+- `Part.Place` asks too, and closes the file with the rename.
+- If a program has the copy open and lets others only read (a document, for hours), reading through it writes it out instead of a flush. If it lets
+  nobody in, we try again: 10 s for the flush (the system writes by itself meanwhile), 2 minutes for reading back.
+- Servers and some sticks know no oplocks. There a program can still be refused for the moment of a flush. Not tried on such a drive.
+
+Linux and Mac refuse nobody a file that is open. But they do not start a program that anybody has open for writing ("text file busy"), so the part
+is closed before it gets its name, and later it is only opened for reading. `NeighborTests` has all of this. It allows a few refusals: files that .NET
+had copied, without us, were refused 3 to 6 times in 130,000 openings on the owner's PC, most likely because of the virus scanner.
+
 **When the power goes away before that.** The diary of such a copy lives on as `.late` until all is on the disk (a line `Y` counts what is).
 After a crash of the app alone the system still has everything, and the next start only flushes. After the power was gone (the diary has
 the time the computer was started) every copy that was not settled is compared with its original: same date, but shorter or with
@@ -190,13 +209,17 @@ job is done, for the person who waits. **Before** copies stopped waiting for the
 | 1 file of 1 GB | 6.46 | 0.34 | 0.33 | 6.6 | 0.66 |
 | 3,000 mixed files | 23.9 | 9.1 | 3.2 | 7.2 | 0.75 |
 
-**Since then** only on the owner's PC (NTFS, debug build, a tenth of the files, other programs at work), so only the order counts:
+**Since then**, the same computers, run 51779996888 (release build, the middle of 3 rounds). All tables are in [SPEED.md](SPEED.md#copying-files):
 
-| | ours | Explorer | robocopy | until all is written | and checked | a move to another drive |
-|---|---|---|---|---|---|---|
-| 1,000 files of 4 KB | 0.60 | 2.78 | 1.44 | 0.77 | 3.58 | 0.84 |
-| 1 file of 100 MB | 0.05 | 0.06 | 0.07 | 0.22 | 0.41 | 0.75 |
-| 300 mixed files | 0.44 | 1.28 | 0.32 | 1.20 | 4.02 | 1.52 |
+| | Windows: ours | Explorer | robocopy | Linux: ours | cp | Mac: ours | cp -R | cp -Rc (clones) |
+|---|---|---|---|---|---|---|---|---|
+| 10,000 files of 4 KB | 11.2 | 25.1 | 9.6 | 0.42 | 0.30 | 5.5 | 8.6 | 3.5 |
+| 1 file of 1 GB | 0.45 | 0.43 | 0.43 | 0.50 | 0.66 | 0.08 | 1.28 | 0.02 |
+| 3,000 mixed files | 3.1 | 8.1 | 2.3 | 0.47 | 0.75 | 1.5 | 4.8 | 1.1 |
+
+Left as it is: tiny files on Linux and clones on the Mac take 0.01 to 0.2 ms more for each file than `cp`, which writes under the real name at once
+and leaves half a file there when it is stopped. Ours makes a part and renames it. `O_TMPFILE` with `linkat` would save one of the three changes
+to the folder on Linux, but not every file system has it.
 
 100,000 tiny files (debug build, a very busy PC): copied in 113 and 169 s, moved to another drive in 299 s, taken back in 205 s, the copy
 put in the (made up) trash in 3 s. The whole test takes about 20 minutes, most of it making and reading the test files.

@@ -6,7 +6,11 @@ namespace OddExplorer.Files;
 /// <param name="After">The copy, as it was when it was ready. Whoever changes it afterwards makes it a file of their own.</param>
 /// <param name="Data">The parts that are no holes. null: all of it.</param>
 /// <param name="Checks">Read it back and compare it with Hash. In ToCheck false means that it is known to be wrong.</param>
-internal sealed record Fresh(string Source, string Target, Info After, long Read, ulong Hash, IReadOnlyList<(long Offset, long Length)>? Data, bool Checks, Item? Again);
+internal sealed record Fresh(string Source, string Target, Info After, long Read, ulong Hash, IReadOnlyList<(long Offset, long Length)>? Data, bool Checks, Item? Again)
+{
+    /// <summary>Since when another program keeps it for itself, so that it cannot be read back. 0: nobody does.</summary>
+    public long LockedSince { get; init; }
+}
 
 /// <summary>What is still to do behind one job.</summary>
 /// <param name="job">null: the job of an app that is gone.</param>
@@ -74,7 +78,7 @@ internal sealed class Behind(FileJobs jobs) : IDisposable
                 if (it.IsRealFolder) { var list = new List<Entry>(); Disk.List(path, list.Add, _end.Token); foreach (var child in list) One(Paths.Join(path, child.Name), child); return; }
                 string folder = Paths.Parent(path)!;
                 if (!folders.TryGetValue(folder, out var drive)) folders[folder] = drive = Disk.Facts(folder);
-                Disk.FlushContent(path, !drive.SettlesTogether);
+                Disk.FlushContent(path, !drive.SettlesTogether, IsUrgent);
             }
             catch (DiskException) { }   // moved on, or in use
         }
@@ -87,7 +91,8 @@ internal sealed class Behind(FileJobs jobs) : IDisposable
         if (!_all.Contains(late)) _all.Add(late);
         if (_thread == null && !_end.IsCancellationRequested)
         {
-            _thread = new Thread(Run, 16 << 20) { IsBackground = true, Name = "Files behind", Priority = ThreadPriority.BelowNormal };
+            // Of ordinary priority: another program may wait for a file that is open here, and one below that gets no turn for seconds when all processors are busy.
+            _thread = new Thread(Run, 16 << 20) { IsBackground = true, Name = "Files behind" };
             _thread.Start();
         }
         Monitor.PulseAll(_gate);
@@ -104,19 +109,31 @@ internal sealed class Behind(FileJobs jobs) : IDisposable
     /// <param name="check">Throws when nobody wants to wait any more.</param>
     public void WaitForCopiesOf(string original, Action check)
     {
-        lock (_gate)
-            while (!_end.IsCancellationRequested && _all.Any(l => l.ToSettle.Any(p => p.Files.Any(f => f.Source == original || Paths.IsInside(f.Source, original)))))
-            {
-                check();
-                Monitor.Wait(_gate, 50);
-            }
+        Interlocked.Increment(ref _waiting);
+        try
+        {
+              lock (_gate)
+                    while (!_end.IsCancellationRequested && _all.Any(l => l.ToSettle.Any(p => p.Files.Any(f => f.Source == original || Paths.IsInside(f.Source, original)))))
+                    {
+                        check();
+                        Monitor.Wait(_gate, 50);
+                    }
+        }
+        finally { Interlocked.Decrement(ref _waiting); }
     }
+
+    /// <summary>How many wait for it that files are on the disk.</summary>
+    private int _waiting;
+    private bool IsUrgent() => _end.IsCancellationRequested || Volatile.Read(ref _waiting) > 0;
 
     /// <summary>Before a drive is ejected: what is only in memory is written, and nothing there is read back any more.</summary>
     public Task LetGo(string folder) => Task.Run(() =>
     {
         bool Holds(string path) => path == folder || Paths.IsInside(path, folder);
-        lock (_gate)
+        Interlocked.Increment(ref _waiting);
+        try
+        {
+          lock (_gate)
             while (!_end.IsCancellationRequested)
             {
                 foreach (var late in _all)
@@ -127,6 +144,8 @@ internal sealed class Behind(FileJobs jobs) : IDisposable
                 if (!isOpen && !_all.Any(l => l.ToSettle.Any(p => p.Files.Any(f => Holds(f.Target))))) return;
                 Monitor.Wait(_gate, 50);
             }
+        }
+        finally { Interlocked.Decrement(ref _waiting); }
     });
 
     private void Run()
@@ -178,23 +197,36 @@ internal sealed class Behind(FileJobs jobs) : IDisposable
     {
         var drives = new Dictionary<ulong, string>();
         var facts = new Dictionary<string, DriveFacts>();
-        foreach (var file in files)
+        var locked = new List<Fresh>();
+        foreach (var file in files) One(file, true);
+        // Somebody has these for themselves, a virus scanner for a moment, say. After some seconds the system has written them by itself.
+        for (long since = Environment.TickCount64; locked.Count > 0;)
+        {
+            bool again = !IsUrgent() && Environment.TickCount64 - since < 10_000;
+            if (again) _end.Token.WaitHandle.WaitOne(50);
+            var these = locked;
+            locked = [];
+            foreach (var file in these) One(file, again);
+        }
+        foreach (string folder in drives.Values) Disk.SettleAll(folder);
+        if (!late.Unsure) late.Journal?.Settled(parts);
+
+        void One(Fresh file, bool again)
         {
             _end.Token.ThrowIfCancellationRequested();
             string folder = Paths.Parent(file.Target)!;
             try
             {
                 if (!facts.TryGetValue(folder, out var drive)) facts[folder] = drive = Disk.Facts(folder);
-                Disk.FlushContent(file.Target, !drive.SettlesTogether);
                 if (drive.SettlesTogether) drives[drive.Id] = folder;
+                Disk.FlushContent(file.Target, !drive.SettlesTogether, IsUrgent);
             }
+            catch (DiskException e) when (again && e.Kind == ProblemKind.Locked) { locked.Add(file); return; }
             // Somebody has it open for themselves, has moved it or taken it back: Check sees that. Or it is read-only, and was written before it had its name.
             catch (DiskException e) when (e.Kind is ProblemKind.Gone or ProblemKind.NoAccess or ProblemKind.Locked or ProblemKind.KindDiffers && Disk.LookThrough(Paths.Root(folder)) != null) { }
-            catch (DiskException e) when (e.Kind is ProblemKind.WriteError or ProblemKind.NoSpace) { lock (_gate) late.ToCheck.Enqueue(file with { Checks = false }); continue; }   // it is wrong. Copied again when the job is over
+            catch (DiskException e) when (e.Kind is ProblemKind.WriteError or ProblemKind.NoSpace) { lock (_gate) late.ToCheck.Enqueue(file with { Checks = false }); return; }   // it is wrong. Copied again when the job is over
             if (file.Checks) lock (_gate) late.ToCheck.Enqueue(file);
         }
-        foreach (string folder in drives.Values) Disk.SettleAll(folder);
-        if (!late.Unsure) late.Journal?.Settled(parts);
     }
 
     private void Check(Late late, Fresh file, CancellationToken ct)
@@ -204,6 +236,15 @@ internal sealed class Behind(FileJobs jobs) : IDisposable
             using var back = Disk.OpenPastMemory(file.Target);
             if (!IsTheSame(back.Info, file.After)) return;
             if (Renewal.IsWhole(back, file.Read, file.Data, file.Hash, ct.ThrowIfCancellationRequested)) return;
+        }
+        catch (DiskException e) when (e.Kind == ProblemKind.Locked && !IsUrgent())
+        {
+            // Somebody has it for themselves. Later then, but not for ever.
+            long now = Environment.TickCount64;
+            if (file.LockedSince == 0) file = file with { LockedSince = now };
+            if (now - file.LockedSince > 120_000) return;
+            lock (_gate) { late.ToCheck.Enqueue(file); if (late.ToCheck.Count < 20) Monitor.Wait(_gate, 50); }
+            return;
         }
         catch (DiskException e) when (e.Kind != ProblemKind.ReadError) { return; }   // it is gone or in use, and with a drive that was taken away nothing can be said
         Renew(late, file, ct);

@@ -301,10 +301,10 @@ internal sealed class FaultDisk : Disk
     }
     public override void FlushFolder(string path) { Step("flush folder", path); if (RealFlush) _real.FlushFolder(path); }
     /// <summary>As on Windows: each file has to be handed over, and then all are waited for.</summary>
-    public override void FlushContent(string path, bool alone)
+    public override void FlushContent(string path, bool alone, Func<bool>? hurry = null)
     {
         Step("flush content", path);
-        if (RealFlush) _real.FlushContent(path, alone); else if (_real.Look(path) == null) throw new DiskException(ProblemKind.Gone, 2, path);
+        if (RealFlush) _real.FlushContent(path, alone, hurry); else if (_real.Look(path) == null) throw new DiskException(ProblemKind.Gone, 2, path);
         if (alone) _loose.TryRemove(path, out _); else if (_loose.ContainsKey(path)) _loose[path] = true;
     }
     public override void SettleAll(string folder)
@@ -317,6 +317,7 @@ internal sealed class FaultDisk : Disk
 
     /// <summary>Files that have their name, and whose content is only in the memory of the system. true: handed over, but not waited for.</summary>
     private readonly ConcurrentDictionary<string, bool> _loose = new();
+    public int LooseFiles => _loose.Count;
     private long _boots;
     public long BootTime() => Journal.BootTime() + Interlocked.Read(ref _boots) * TimeSpan.TicksPerDay;
     /// <summary>A minute or so: then the system has written everything by itself, also what somebody had locked when it was to be flushed.</summary>

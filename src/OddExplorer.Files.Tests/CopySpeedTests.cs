@@ -279,7 +279,7 @@ public class CopySpeedTests
         public override bool MakeLink(string target, string path, bool toFolder) => Real.MakeLink(target, path, toFolder);
         public override string? CopyFolderLook(string from, string to) => Watch("folder look", () => Real.CopyFolderLook(from, to));
         public override void FlushFolder(string path) => Watch("flush folder", () => Real.FlushFolder(path));
-        public override void FlushContent(string path, bool alone) => Watch("flush content", () => Real.FlushContent(path, alone));
+        public override void FlushContent(string path, bool alone, Func<bool>? hurry = null) => Watch("flush content", () => Real.FlushContent(path, alone, hurry));
         public override Source OpenPastMemory(string path) => Watch("read back", () => new TimedSource(this, Real.OpenPastMemory(path)));
         public override void SettleAll(string folder) => Watch("settle all", () => Real.SettleAll(folder));
         public override Source Open(string path) => Watch("open", () => new TimedSource(this, Real.Open(path)));

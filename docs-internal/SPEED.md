@@ -728,6 +728,47 @@ A third word sets the repetitions (`speed names 1000000 9`), `--out file.json` a
   under 30 ms in the middle and 200 ms for the slow ones (95 of 100). That is many times what is measured here,
   so it only fails when something got really slow.
 
+## Copying files
+
+Seconds until the copy is done for the person who waits: every file is there under its name. The same files with the programs of the system, in turns,
+on machines of GitHub with 4 processors: workflow "Speed" with `only_copying`, run 51779996888 on `next`, December 25, 2026. The middle of 3
+rounds, with the lowest and the highest in brackets. "Checked" means that the copy is afterwards read back and compared.
+
+| Windows Server (10.0.26100) | OddExplorer | OddExplorer, checked | Explorer | robocopy | robocopy /MT:8 |
+|---|---|---|---|---|---|
+| 2,000 files of 4 KB | 2.24 (1.98 to 2.33) | 1.81 (1.77 to 2.15) | 4.97 (4.92 to 5.12) | 1.62 (1.58 to 2.05) | 1.25 (1.18 to 1.45) |
+| 10,000 files of 4 KB | 11.22 (10.88 to 13.13) | 11.11 (10.74 to 11.25) | 25.06 (24.97 to 25.09) | 9.59 (9.01 to 20.92) | 7.52 (7.21 to 11.17) |
+| 1 file of 1 GB | 0.45 (0.44 to 0.45) | 0.54 (0.53 to 0.55) | 0.43 (0.43 to 0.43) | 0.43 (0.43 to 0.43) | 0.43 (0.43 to 0.43) |
+| 3,000 mixed files | 3.12 (2.84 to 3.23) | 3.35 (3.22 to 3.93) | 8.08 (7.87 to 8.16) | 2.32 (2.28 to 2.82) | 1.81 (1.71 to 1.85) |
+
+| Linux (Ubuntu 22.04) | OddExplorer | OddExplorer, checked | cp -r |
+|---|---|---|---|
+| 2,000 files of 4 KB | 0.12 (0.11 to 0.12) | 0.11 (0.10 to 0.11) | 0.07 (0.07 to 0.07) |
+| 10,000 files of 4 KB | 0.42 (0.41 to 0.43) | 0.43 (0.42 to 0.45) | 0.30 (0.30 to 0.30) |
+| 1 file of 1 GB | 0.50 (0.50 to 0.54) | 0.57 (0.56 to 0.59) | 0.66 (0.66 to 0.66) |
+| 3,000 mixed files | 0.47 (0.47 to 0.47) | 0.56 (0.56 to 0.85) | 0.75 (0.75 to 0.76) |
+
+| Mac (macOS 15, Intel) | OddExplorer | OddExplorer, checked | cp -R | cp -Rc (clones) | ditto |
+|---|---|---|---|---|---|
+| 2,000 files of 4 KB | 0.98 (0.86 to 1.14) | 1.54 (1.38 to 1.72) | 1.47 (1.46 to 1.62) | 0.63 (0.63 to 0.65) | 1.87 (1.68 to 2.03) |
+| 10,000 files of 4 KB | 5.50 (4.43 to 6.03) | 8.54 (7.20 to 12.34) | 8.55 (8.38 to 9.87) | 3.54 (3.13 to 3.64) | 9.75 (9.38 to 9.85) |
+| 1 file of 1 GB | 0.08 (0.04 to 0.10) | 3.47 (2.64 to 4.11) | 1.28 (1.07 to 1.29) | 0.02 (0.01 to 0.15) | 1.21 (1.14 to 1.40) |
+| 3,000 mixed files | 1.51 (1.50 to 1.51) | 5.50 (4.44 to 5.52) | 4.79 (3.70 to 5.29) | 1.14 (0.99 to 1.18) | 4.47 (4.37 to 33.61) |
+
+What they say:
+
+- **On Windows a copy takes less than half the time of Explorer** for small and mixed files, and the same for one large file (0.02 s more).
+  robocopy is quicker with small files: 9.6 s against 11.2 s for 10,000 of them, and 7.5 s with 8 threads.
+- **On Linux it is quicker than `cp` for large and mixed files, and slower for many tiny ones**: 0.42 s against 0.30 s for 10,000.
+- **On the Mac it is quicker than `cp -R` and `ditto`** everywhere, and slower than `cp -Rc`, which makes clones as Finder does: 5.5 s against 3.5 s
+  for 10,000 tiny files. "Checked" makes no clones there, so it is a real copy.
+- These programs do not wait for the disk, and since December 25, 2026 neither does OddExplorer's copy: it does that behind the job. On Windows the
+  10,000 files were on the disk after 13.9 s, the 1 GB after 6.6 s and the mixed files after 12.3 s. If somebody pulls the plug before that,
+  OddExplorer looks at the copies at the next start; the others do not.
+- A move to another drive waits for the disk before it deletes anything, so it is much slower: 83.5 s on Windows for the 10,000 files, 11.0 s for the
+  1 GB. How long the others take for that was not measured.
+- Before that change the same copies took 84.0, 6.46 and 23.9 s on Windows (run 51766663478).
+
 ## Beside other programs
 
 Nothing was downloaded or installed on the owner's computer, so there is no number of another program yet.

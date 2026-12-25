@@ -8,7 +8,8 @@ internal static unsafe partial class Win
     public const uint GenericRead = 0x80000000, GenericWrite = 0x40000000, DeleteRight = 0x10000, ReadAttributes = 0x80, WriteAttributes = 0x100, ListFolder = 1;
     public const uint ShareRead = 1, ShareWrite = 2, ShareDelete = 4, ShareAll = 7;
     public const uint CreateNew = 1, OpenExisting = 3;
-    public const uint BackupSemantics = 0x02000000, OpenReparsePoint = 0x00200000, Sequential = 0x08000000, NoBuffering = 0x20000000;
+    public const uint BackupSemantics = 0x02000000, OpenReparsePoint = 0x00200000, Sequential = 0x08000000, NoBuffering = 0x20000000,
+        Async = 0x40000000;
 
     public const uint ReadOnly = 1, Hidden = 2, System = 4, Directory = 0x10, Archive = 0x20, Normal = 0x80, Temporary = 0x100, Sparse = 0x200,
         ReparsePoint = 0x400, Compressed = 0x800, Offline = 0x1000, NotIndexed = 0x2000, Encrypted = 0x4000, RecallOnOpen = 0x40000, Pinned = 0x80000, Unpinned = 0x100000, RecallOnData = 0x400000;
@@ -76,6 +77,16 @@ internal static unsafe partial class Win
     [LibraryImport(K, SetLastError = true, StringMarshalling = StringMarshalling.Utf16, EntryPoint = "CopyFileExW")]
     [return: MarshalAs(UnmanagedType.Bool)] public static partial bool CopyFileEx(string from, string to, delegate* unmanaged<long, long, long, long, uint, uint, nint, nint, nint, uint> progress, nint data, int* cancel, uint flags);
 
+    [LibraryImport(K, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)] public static partial bool GetOverlappedResult(SafeFileHandle file, NativeOverlapped* at, out uint done, [MarshalAs(UnmanagedType.Bool)] bool wait);
+
+    [LibraryImport(K, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)] public static partial bool CancelIoEx(SafeFileHandle file, NativeOverlapped* at);
+
+    [StructLayout(LayoutKind.Sequential)] public struct NtString { public ushort Length, Room; public char* Text; }
+    [StructLayout(LayoutKind.Sequential)] public struct NtObject { public int Length; public nint Root; public NtString* Name; public uint Attributes; public nint Security, Quality; }
+    [LibraryImport(N)] public static partial int NtOpenFile(out nint file, uint access, NtObject* what, IoStatus* status, uint share, uint options);
+    [LibraryImport(N)] public static partial int RtlNtStatusToDosError(int status);
     [LibraryImport(N)] public static partial int NtFlushBuffersFileEx(SafeFileHandle file, uint flags, void* parameters, uint size, IoStatus* status);
     [LibraryImport(N)] public static partial int NtQueryEaFile(SafeFileHandle file, IoStatus* status, void* buffer, uint size, byte single, void* list, uint listSize, uint* index, byte restart);
     [LibraryImport(N)] public static partial int NtSetEaFile(SafeFileHandle file, IoStatus* status, void* buffer, uint size);

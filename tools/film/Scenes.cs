@@ -706,11 +706,12 @@ internal sealed class Scenes(string program, string files, string result, Record
         Calm();
         Click("a file at the left", InFiles, FirstRow + 5 * Row + 28);
         Calm();
-        double middle = OnWindows ? 690 : 690;
+        double middle = OnWindows ? 690 : 696;
         Go(middle, 400);
         Mark("the line between them dragged");
         Drag(middle, 400, middle + 160, 400, 700);
         Calm();
+        int there = InMixed();
         Mark("a file held over the other side");
         Go(InFiles, FirstRow + 12 * Row + 28);
         hands.Button(1, true);
@@ -719,8 +720,23 @@ internal sealed class Scenes(string program, string files, string result, Record
         Thread.Sleep(700);
         Mark("and taken back");
         hands.Key("Escape");
-        Thread.Sleep(200);
+        Thread.Sleep(100);
+        hands.Move(X(1040), Y(460), 200); // the button is still down, and that is not a new drag
         hands.Button(1, false);
+        Calm();
+        if (InMixed() != there)
+            _wrong = "Escape did not stop the drag: the file was moved";
+        Mark("dragged there and let go");
+        Go(InFiles, FirstRow + 12 * Row + 28);
+        hands.Button(1, true);
+        Thread.Sleep(80);
+        hands.Move(X(1000), Y(420), 700);
+        Thread.Sleep(300);
+        hands.Button(1, false);
+        Calm();
+        if (InMixed() == there)
+            _wrong ??= "The file was not moved";
+        Key("undone", "ctrl+z");
         Calm();
         Key("one side again", "F9");
         Calm();
@@ -728,6 +744,8 @@ internal sealed class Scenes(string program, string files, string result, Record
         Keys("F9", 8, 120);
         Calm();
     }
+
+    private int InMixed() => Directory.GetFileSystemEntries(Path.Combine(files, "Mixed")).Length;
 
     private void Resize()
     {

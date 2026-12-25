@@ -8,6 +8,7 @@ on:
       only:
         description: Only these scenes, as in tools/film/Scenes.cs (07-search,14-tabs). Empty for all.
         default: ''
+  # In the message of a commit, [only 07-search,14-tabs] and [linux] do the same.
   push:
     branches: [film]
 
@@ -19,6 +20,7 @@ concurrency: { group: film, cancel-in-progress: true }
 jobs:
   windows:
     name: Windows at ${{ matrix.percent }} %
+    if: ${{ !contains(github.event.head_commit.message, '[linux]') }}
     strategy:
       fail-fast: false
       matrix:
@@ -53,7 +55,11 @@ jobs:
           if-no-files-found: warn
 
   linux:
-    name: Linux
+    name: Linux${{ matrix.compositor && ' with a compositor' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        compositor: [false, true]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -71,15 +77,19 @@ jobs:
       - name: Build the camera
         run: dotnet build tools/film -c Release -o camera
       - name: Get what Linux needs
-        run: bash scripts/apt.sh xvfb openbox xdotool dbus-x11 x11-xserver-utils python3-dbus python3-gi libxext6 adwaita-icon-theme libgdk-pixbuf-2.0-0 librsvg2-common shared-mime-info libpoppler-glib8 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav fonts-cantarell fonts-noto-core
+        run: bash scripts/apt.sh xvfb openbox picom xdotool dbus-x11 x11-xserver-utils python3-dbus python3-gi libxext6 adwaita-icon-theme libgdk-pixbuf-2.0-0 librsvg2-common shared-mime-info libpoppler-glib8 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav fonts-cantarell fonts-noto-core
       - name: Film
+        env:
+          ONLY: ${{ inputs.only }}
+          COMPOSITOR: ${{ matrix.compositor }}
         run: |
+          export ONLY="${ONLY:-$(git log -1 --format=%B | sed -n 's/.*\[only \([0-9a-z,-]*\)\].*/\1/p')}"
           echo 1 > /tmp/film-scheme
-          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -c 'openbox & /usr/bin/python3 tools/film/portal.py & sleep 2; xsetroot -solid "#4a6fa5"; camera/film app/OddExplorer film --only "${{ inputs.only }}"'
+          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -c 'openbox & /usr/bin/python3 tools/film/portal.py & sleep 2; xsetroot -solid "#4a6fa5"; if [ "$COMPOSITOR" = true ]; then picom --backend xrender & sleep 2; fi; camera/film app/OddExplorer film --only "$ONLY"'
           cat film/times.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: film-linux
+          name: film-linux${{ matrix.compositor && '-compositor' || '' }}
           path: film/
           if-no-files-found: warn

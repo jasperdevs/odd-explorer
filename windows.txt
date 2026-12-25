@@ -1,2 +1,36 @@
-20261225-131202
-end
+20261225-132306
+click 898 664
+wait 900
+key Win+Shift+F
+wait 1500
+key Esc
+wait 500
+click 898 664
+wait 2500
+key Ctrl+L
+type C:\Users\runneradmin\Files\Mixed
+key Enter
+wait 900
+move 500 300
+wait 1500
+key Alt+Up
+wait 900
+move 510 330
+wait 1500
+key Ctrl+,
+wait 1200
+key Esc
+wait 600
+shell New-Item -ItemType Directory C:\Users\runneradmin\Files\Nothing | Out-Null
+key Ctrl+L
+type C:\Users\runneradmin\Files\Nothing
+key Enter
+wait 900
+key Menu
+wait 800
+key Esc
+key Ctrl+L
+type C:\Users\runneradmin\Fi
+wait 700
+key Esc
+key Esc

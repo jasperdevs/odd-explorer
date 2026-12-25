@@ -152,7 +152,17 @@ pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
-    fs::rename(&beside, path)
+    // On Windows a virus scanner opens a file that was just written, and for that moment nobody can replace it.
+    let mut wait = 10;
+    loop {
+        match fs::rename(&beside, path) {
+            Err(error) if cfg!(windows) && wait < 700 && error.kind() == io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+                wait *= 2;
+            }
+            done => return done,
+        }
+    }
 }
 
 /// Why a file is not used. Only for whoever looks for the reason: the engine reads the disk again either way.

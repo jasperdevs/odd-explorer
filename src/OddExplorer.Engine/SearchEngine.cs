@@ -820,7 +820,7 @@ public sealed partial class SearchEngine : IDisposable
             try
             {
                 if (!File.Exists(file)) return settings;
-                using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(file));
+                using JsonDocument document = JsonDocument.Parse(SafeFile.Read(file));
                 JsonElement root = document.RootElement;
                 settings.Roots = Strings(root, "roots") ?? settings.Roots;
                 settings.Excludes = Strings(root, "excludes") ?? settings.Excludes;

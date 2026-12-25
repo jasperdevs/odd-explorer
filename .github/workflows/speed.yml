@@ -92,7 +92,7 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-22.04, name: Linux }
-          - { os: macos-15, name: macOS }
+          - { os: macos-15-intel, name: macOS }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:

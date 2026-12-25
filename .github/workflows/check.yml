@@ -23,7 +23,7 @@ jobs:
         include:
           - { os: windows-latest, name: Windows }
           - { os: ubuntu-22.04, name: Linux }
-          - { os: macos-15, name: macOS }
+          - { os: macos-15-intel, name: macOS }
     runs-on: ${{ matrix.os }}
     # A newer push takes the place of an older one, for each system by itself: machines with macOS can take hours to come.
     concurrency: { group: "check-${{ github.workflow }}-${{ github.ref }}-libraries-${{ matrix.os }}", cancel-in-progress: true }
@@ -100,7 +100,7 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-22.04, name: Linux }
-          - { os: macos-15, name: macOS }
+          - { os: macos-15-intel, name: macOS }
     runs-on: ${{ matrix.os }}
     # A newer push takes the place of an older one, for each system by itself: machines with macOS can take hours to come.
     concurrency: { group: "check-${{ github.workflow }}-${{ github.ref }}-desktop-${{ matrix.os }}", cancel-in-progress: true }

@@ -19,7 +19,7 @@ jobs:
         include:
           - { name: Windows, os: windows-latest, tests: OddExplorer.Tests }
           - { name: Linux, os: ubuntu-22.04, tests: OddExplorer.Desktop.Tests }
-          - { name: macOS, os: macos-15, tests: OddExplorer.Desktop.Tests }
+          - { name: macOS, os: macos-15-intel, tests: OddExplorer.Desktop.Tests }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults: { run: { shell: bash } }

@@ -1,11 +1,13 @@
-20261225-121033
-wait 1500
-shell (Get-ChildItem).Name -join ', '
-move 700 600
-key F5
+20261225-121058
+click 420 425
+key F2
+type Undo
+key Enter
+key Esc
+wait 2500
 key F2
 type a:b
 key Enter
+key Esc
 wait 1500
-key Esc
-key Esc
+click 700 700

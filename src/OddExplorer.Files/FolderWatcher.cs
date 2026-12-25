@@ -9,7 +9,7 @@ public sealed record FolderChanges(bool ReadAgain, IReadOnlyList<string> Removed
 /// </summary>
 public sealed class FolderWatcher : IDisposable
 {
-    private const int Gather = 100, TooMany = 20_000, Burst = 100, Quiet = 500, Again = 1000, MostGrowing = 200;
+    private const int Gather = 100, TooMany = 20_000, Burst = 100, Quiet = 500, Again = 1000, MostGrowing = 200, MostRecent = 50;
     private static readonly HashSet<FolderWatcher> Running = [];
 
     private readonly string _path;
@@ -20,6 +20,8 @@ public sealed class FolderWatcher : IDisposable
     private readonly Timer _gather, _look, _settle, _grow;
     /// <summary>Files that changed just now, how they were told, and how often they have been the same since. Only with _telling.</summary>
     private readonly Dictionary<string, (Entry Told, int Same)> _growing = [];
+    /// <summary>The files with the latest dates, as they were told. null: not looked for yet. Only with _telling.</summary>
+    private Dictionary<string, Entry>? _recent;
     private readonly bool _network, _capitalsCount = true;
     private FileSystemWatcher? _system;
     private Dictionary<string, Entry>? _known;   // only when looking again is all there is
@@ -43,8 +45,11 @@ public sealed class FolderWatcher : IDisposable
         // Servers often report only what this computer did, or nothing.
         if (_system == null || _network) _known = Snapshot();
         lock (Running) Running.Add(this);
-        _look.Change(Pause, Timeout.Infinite);
+        _look.Change(LooksAtRecent ? Again : Pause, Timeout.Infinite);
     }
+
+    /// <summary>Only Linux reports every write.</summary>
+    private bool LooksAtRecent => !OperatingSystem.IsLinux() && !_network && _known == null;
 
     private int Pause => _system == null ? 3000 : _network ? 15_000 : 5000;
 
@@ -174,14 +179,44 @@ public sealed class FolderWatcher : IDisposable
     }
 
     /// <summary>
-    /// Who writes into a file that stays open is not reported: Windows says something at the start and when it is closed. So a file that has just
-    /// changed is looked at each second, until it has been the same for a while.
+    /// Who writes into a file that stays open is not reported: Windows may say nothing until it is closed. So a file that has just
+    /// changed is looked at each second, until it has been the same for a while, and after that with the recent ones.
     /// </summary>
     private void Follow(Entry entry)
     {
+        Remember(entry);
         if (entry.IsFolder || !_growing.ContainsKey(entry.Name) && _growing.Count >= MostGrowing) return;
         _growing[entry.Name] = (entry, 0);
         lock (_gate) if (!_disposed && !_gone) _grow.Change(Again, Timeout.Infinite);
+    }
+
+    private void Remember(Entry entry)
+    {
+        if (_recent == null || entry.IsFolder) return;
+        _recent[entry.Name] = entry;
+        if (_recent.Count > MostRecent) _recent.Remove(_recent.Values.MinBy(e => e.ModifiedTicksUtc).Name);
+    }
+
+    /// <summary>
+    /// A log that some program has had open for days: nothing is ever reported about it, and also the list of the folder has its old size.
+    /// To ask every file would be too much, but such a file is one of the latest.
+    /// </summary>
+    private void LookAtRecent()
+    {
+        if (_recent == null)
+        {
+            var all = new List<Entry>();
+            try { Disk.Real.List(_path, e => { if (!e.IsFolder && !e.IsLink && !Parts.IsLive(e.Name)) all.Add(e); }); } catch (DiskException) { return; }
+            _recent = all.OrderByDescending(e => e.ModifiedTicksUtc).Take(MostRecent).ToDictionary(e => e.Name);
+        }
+        var changed = new List<Entry>();
+        foreach (var (name, told) in _recent.ToList())
+        {
+            if (_growing.ContainsKey(name)) continue;
+            if (See(name) is not { } now || now.Name != name) _recent.Remove(name);
+            else if (now.Size != told.Size || now.ModifiedTicksUtc != told.ModifiedTicksUtc) { changed.Add(now); Follow(now); }
+        }
+        if (changed.Count > 0) Send(new(false, [], changed, [], false));
     }
 
     private void LookAtGrowing()
@@ -195,7 +230,7 @@ public sealed class FolderWatcher : IDisposable
                 // One that is gone or has another name by now is reported by the system.
                 if (See(name) is not { } now || now.Name != name || same == 3) _growing.Remove(name);
                 else if (now == told) _growing[name] = (told, same + 1);
-                else { _growing[name] = (now, 0); changed.Add(now); if (_known != null) _known[name] = now; }
+                else { _growing[name] = (now, 0); Remember(now); changed.Add(now); if (_known != null) _known[name] = now; }
             }
             if (_growing.Count > 0) lock (_gate) if (!_disposed) _grow.Change(Again, Timeout.Infinite);
             if (changed.Count > 0) Send(new(false, [], changed, [], false));
@@ -260,6 +295,7 @@ public sealed class FolderWatcher : IDisposable
                 if (removed.Count + changed.Count > TooMany) Send(new(true, [], [], [], false));
                 else if (removed.Count + changed.Count > 0) Send(new(false, removed, changed, [], false));
             }
+            if (LooksAtRecent) LookAtRecent();
             // A slow folder is looked at less often: at most a twentieth of the time.
             long pause = Math.Max(Pause, (Environment.TickCount64 - began) * 20);
             lock (_gate) if (!_disposed && !_gone) _look.Change(pause, Timeout.Infinite);

@@ -48,9 +48,13 @@ internal sealed class QuickPreview : Window
 
         _large = SearchWindow.IconButton("\uE740", "Full screen", SwitchLarge, "F");
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _name, _facts } };
-        var buttons = WindowParts.Row(8, WindowParts.Answer("Open", OpenIt), _large, SearchWindow.IconButton(Icons.Close, "Close", Close, "Space"));
+        // On Linux and a Mac the window has its own buttons, and they stand in this row.
+        var buttons = TopOfWindow.HasSystemButtons ? WindowParts.Row(8, WindowParts.Answer("Open", OpenIt)) : WindowParts.Row(8, WindowParts.Answer("Open", OpenIt), _large, SearchWindow.IconButton(Icons.Close, "Close", Close, "Space"));
+        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(buttons, true);
+        const double height = 52;
+        TopOfWindow.Join(this, height);
         DockPanel.SetDock(buttons, Dock.Right);
-        var top = new DockPanel { Height = 52, Margin = new Thickness(20, 0, 12, 0), Background = System.Windows.Media.Brushes.Transparent, Children = { buttons, texts } };
+        var top = new DockPanel { Height = height, Margin = TopOfWindow.HasSystemButtons ? new Thickness(Math.Max(20, TopOfWindow.Left), 0, Math.Max(12, TopOfWindow.Right), 0) : new Thickness(20, 0, 12, 0), Background = System.Windows.Media.Brushes.Transparent, Children = { buttons, texts } };
         top.MouseLeftButtonDown += (_, e) => { 
             if (buttons.IsMouseOver)
                 return;

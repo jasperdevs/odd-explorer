@@ -45,5 +45,9 @@ internal static class TopOfWindow
         }
     }
 
+    /// <summary>A window without a title bar has the buttons that it draws itself.</summary>
+    public const bool HasSystemButtons = false;
+    public static void Join(Window window, double height) { }
+
     public static void Scale(Window window) => OddSnapWindowChrome.SetTitleBarHeight(window, Height * UiScale.Current);
 }

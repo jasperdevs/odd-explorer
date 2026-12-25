@@ -28,6 +28,7 @@ setting of the window is not here, and when a command here does not exist.
 | `Group by`, `Together` | `list --json` has the kind, the date, and the size, so a script can group by them |
 | `Open OddExplorer`, `New window` | `open`, `open FOLDER --new-window` |
 | `Open in a new window` | `open FOLDER --new-window` |
+| `Type an address` | every command takes a path, also `~` and `.` |
 | `New tab`, `Open in a new tab` | `open FOLDER` opens a tab in the window that is there |
 | `Close tab`, `Close the other tabs`, `Open a closed tab again`, `Duplicate tab`, `Move to a new window`, `Close this side`, `Open beside`, `Side by side` | not here: they only arrange the window |
 | `Back`, `Forward`, `Up`, `Refresh`, `View`, `More` | not needed: each command reads the folder anew, and starts in the one you name |

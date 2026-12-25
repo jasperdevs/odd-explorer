@@ -47,5 +47,18 @@ internal static class TopOfWindow
         WindowChrome.SetWindowChrome(window, new WindowChrome { CaptionHeight = Height });
     }
 
+    public const bool HasSystemButtons = true;
+
+    /// <summary>The first row of a small window is its title bar too, with the buttons of the system in it.</summary>
+    public static void Join(Window window, double height)
+    {
+        window.ExtendsIntoTitleBar = true;
+        WindowChrome.SetWindowChrome(window, new WindowChrome { CaptionHeight = height });
+        void Follow(double scale) => OddSnapWindowChrome.SetTitleBarHeight(window, height * scale);
+        Follow(UiScale.Current);
+        UiScale.Changed += Follow;
+        window.Closed += (_, _) => UiScale.Changed -= Follow;
+    }
+
     public static void Scale(Window window) => OddSnapWindowChrome.SetTitleBarHeight(window, Height * UiScale.Current);
 }

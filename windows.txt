@@ -1,13 +1,15 @@
-20261225-163308
-click 1135 174
-wait 300
+20261225-163403
+move 1000 500
+move 1238 172
+move 1240 174
 wait 1500
-wait 1
-shell ls -r Job -file -exclude Photo* | % { $_.FullName.Substring(29) + ' ' + (Get-FileHash $_ -a MD5).Hash.Substring(0,6) }; (ls 'Job/Alpha (2)').Count
-click 1100 700
-key Ctrl+Z
-wait 1500
-click 1240 174
+press 1240 174
+wait 60
+release 1240 174
 wait 700
-key Enter
-wait 1500
+click 1240 174
+wait 900
+click 1240 174
+wait 900
+click 1240 174
+wait 900

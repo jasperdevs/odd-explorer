@@ -1,3 +1,5 @@
-20261225-144515
-click 1033 318
-wait 1500
+20261225-144559
+type /home/runner/Files/Job
+wait 500
+key Enter
+wait 2500

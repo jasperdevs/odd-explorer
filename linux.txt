@@ -1,21 +1,28 @@
-20261225-123818
-key Esc
-key Esc
-wait 400
-right 430 392
-wait 300
-click 522 741
-wait 1500
-key Enter
-wait 700
-key Down
-key Ctrl+C
-key Ctrl+L
-type /home/runner/Files/Empty
-key Enter
-wait 500
-key Shift+F10
-wait 400
-key Esc
+20261225-123856
 key Ctrl+V
-wait 700
+wait 500
+key Esc
+wait 400
+key Esc
+wait 400
+key Esc
+wait 800
+key Ctrl+Z
+wait 1200
+key Ctrl+Z
+wait 1200
+key Ctrl+Z
+wait 800
+shell ls Empty Try
+key Ctrl+L
+type /home/runner/Files/Try
+key Enter
+wait 400
+click 430 424
+key Down
+key Enter
+wait 800
+key Down
+wait 300
+key Down
+wait 300

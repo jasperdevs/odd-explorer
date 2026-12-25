@@ -1,47 +1,14 @@
-20261225-163459
-move 1000 500
-move 1200 350
-move 1248 255
-move 1252 250
-wait 900
-press 1253 249
-wait 80
-release 1253 249
-wait 600
-move 1000 500
-move 1200 350
-move 1248 255
-move 1252 250
-wait 900
-press 1253 249
-wait 80
-release 1253 249
-wait 600
-move 1000 500
-move 1200 350
-move 1248 255
-move 1252 250
-wait 900
-press 1253 249
-wait 80
-release 1253 249
-wait 600
-move 1000 500
-move 1200 350
-move 1248 255
-move 1252 250
-wait 900
-press 1253 249
-wait 80
-release 1253 249
-wait 600
-move 700 600
-click 1253 249
-wait 600
-move 700 600
-click 1253 249
-wait 600
-move 700 600
-click 1253 249
-wait 600
-key Alt+F4
+20261225-163605
+shell mkdir C/A/Sub/Deep,C/B/Sub/Deep | Out-Null; foreach($f in 'one.txt','two.txt','three.txt','Sub/s1.txt','Sub/s2.txt','Sub/Deep/d.txt'){ "from A $f" | Set-Content C/A/$f }; foreach($f in 'one.txt','two.txt','Sub/s1.txt','Sub/only-B.txt','Sub/Deep/d.txt'){ "from B, longer $f" | Set-Content C/B/$f }; (ls -r C -file).Count
+key Ctrl+L
+type C:\Users\runneradmin\Files\C\A
+key Enter
+wait 800
+key Ctrl+A
+key Ctrl+C
+key Ctrl+L
+type C:\Users\runneradmin\Files\C\B
+key Enter
+wait 800
+key Ctrl+V
+wait 1000

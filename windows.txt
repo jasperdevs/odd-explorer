@@ -1,12 +1,9 @@
-20261225-122019
-click 1208 130
-key Ctrl+L
-type C:\Users\runneradmin\Files\Try
-key Enter
-click 420 297
-click 420 361 Shift
+20261225-122050
+key Ctrl+Z
 right 420 297
-wait 200
-click 540 625
+click 540 589
 wait 900
-wait 100
+key Enter
+wait 500
+key Enter
+wait 700

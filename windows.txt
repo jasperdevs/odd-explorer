@@ -1,11 +1,12 @@
-20261225-144445
-click 1044 256
-click 1044 330
-click 1044 404
-click 1044 478
-click 1044 552
-click 1044 626
-click 398 386
+20261225-144529
+type C:\Users\runneradmin\Files\Job
+key Enter
+wait 2500
+key Escape
 wait 500
-click 1044 338
+key Ctrl+F
+type inside
 wait 2000
+key Down
+key Ctrl+Enter
+wait 1500

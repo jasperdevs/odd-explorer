@@ -1,19 +1,29 @@
-20261225-191747
-key Ctrl+Z
-wait 1500
+20261225-191933
 key Ctrl+L
-type ~/Files/Mixed
+type ~/Files/Looks
 key Enter
 wait 1000
-key End
-wait 700
-click 470 600
+key Home
 key Space
-wait 2000
-key Up
 wait 1500
-key Up
+key Down
+wait 1200
+key Down
 wait 1500
+key Down
+wait 1500
+key Down
+wait 1200
+key Down
+wait 1500
+key Down
+wait 1500
+key Down
+wait 1200
+key Down
+wait 1200
+key Down
+wait 1200
 key Escape
-wait 700
-shell ls Mixed | sed 's/.*\.//' | sort | uniq -c | sort -rn | head -30; ls Looks; ls Large | head -3; ls Busy Deep Undo | head -20
+key Alt+P
+wait 1500

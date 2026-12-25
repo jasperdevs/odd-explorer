@@ -1,12 +1,28 @@
-20261225-132542
-key Ctrl+L
-type C:\Users\runneradmin\Files\Mixed
-key Enter
-wait 700
-key Down
-key Tab
-key Tab
-key Tab
-key Tab
-key Ctrl+,
+20261225-132717
+key Esc
+wait 600
+move 520 420
 wait 1500
+key Ctrl+,
+wait 1200
+key Esc
+wait 500
+key Menu
+wait 1000
+key Esc
+wait 300
+key Shift+F10
+wait 1000
+key Esc
+wait 300
+key Ctrl+L
+type C:\Users\runneradmin\Files\Nothing
+key Enter
+wait 900
+key Shift+F10
+wait 1000
+key Esc
+wait 300
+key Menu
+wait 1000
+key Esc

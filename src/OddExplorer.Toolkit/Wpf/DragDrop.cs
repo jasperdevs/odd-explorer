@@ -63,6 +63,7 @@ namespace System.Windows
                 return DragDropEffects.None;
             var own = data as DataObject ?? new DataObject(data is string ? DataFormats.UnicodeText : data.GetType().FullName!, data);
             Own = own;
+            System.Windows.Controls.ToolTipService.Close(); // it would stay where the mouse was
             if (source is UIElement element)
                 element.RaiseEvent(new GiveFeedbackEventArgs(allowed) { RoutedEvent = UIElement.GiveFeedbackEvent });
             try

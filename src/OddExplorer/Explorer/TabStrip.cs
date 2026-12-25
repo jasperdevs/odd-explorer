@@ -107,6 +107,7 @@ internal sealed class TabStrip : Grid
         {
             e.Handled = true;
             (_held, _heldAt) = (index, e.GetPosition(_row).X);
+            CaptureMouse(); // showing the other folder takes a moment, and the mouse can have left the row by then
             if (!isCurrent)
                 Chosen?.Invoke(index);
         };
@@ -149,8 +150,6 @@ internal sealed class TabStrip : Grid
         }
 
         var at = e.GetPosition(this);
-        if (!IsMouseCaptured && (Math.Abs(e.GetPosition(_row).X - _heldAt) >= 8 || at.Y < 0 || at.Y > ActualHeight))
-            CaptureMouse(); // so that it is seen when the mouse leaves the row
         if (_titles.Count > 1 && (at.Y < -40 || at.Y > ActualHeight + 40))
         {
             int torn = _held;

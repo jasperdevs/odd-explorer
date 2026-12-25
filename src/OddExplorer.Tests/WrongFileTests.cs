@@ -70,6 +70,46 @@ public class WrongFileTests
         AppThread.Until(() => pane.Chosen is [{ Name: "Second.txt" }], "The new file is not chosen.");
     });
 
+    /// <summary>Many pasted files do not come at once. A key right after hits all of them or nothing.</summary>
+    [Fact]
+    public void AllThatWasPastedIsChosenAlsoWhenItComesInParts() => With("Documents/Taxes", (window, files) =>
+    {
+        var pane = window.Active;
+        void Make(string name) => File.WriteAllText(files.PathOf("Documents/Taxes/" + name), "");
+        string[] names = ["New 1.txt", "New 2.txt", "New 3.txt"];
+        pane.SelectWhenThere(names);
+        for (int i = 0; i < names.Length; i++)
+        {
+            Make(names[i]);
+            AppThread.Until(() => pane.Chosen.Count == i + 1, $"{names[i]} is not chosen.");
+        }
+
+        // Who chooses only one of them meanwhile keeps that.
+        string[] more = ["More 1.txt", "More 2.txt", "More 3.txt"];
+        pane.SelectWhenThere(more);
+        Make(more[0]);
+        Make(more[1]);
+        AppThread.Until(() => pane.Chosen.Count == 2, "The first two are not chosen.");
+        pane.Items.Select([pane.Items.Items.First(item => item.Name == more[0])]);
+        Make(more[2]);
+        AppThread.Until(() => pane.Items.Items.Any(item => item.Name == more[2]), "The last one did not come.");
+        AppThread.Wait(200);
+        Assert.Equal(more[0], Assert.Single(pane.Chosen).Name);
+    });
+
+    [Fact]
+    public void EscapeInTheFilesEndsTheFilter() => With("Documents/Taxes", (window, _) =>
+    {
+        var pane = window.Active;
+        int all = pane.Items.Count;
+        pane.Narrow();
+        pane.NarrowBar.Box.Text = "overview";
+        AppThread.Until(() => pane.Items.Count == 1, "It is not filtered.");
+        pane.FocusItems();
+        AppThread.Press(window, "Escape");
+        AppThread.Until(() => pane.Items.Count == all && !pane.NarrowBar.IsOpen, "The filter is still there.");
+    });
+
     [Fact]
     public void TheNameThatIsBeingTypedStays() => With("Documents/Taxes", (window, files) =>
     {

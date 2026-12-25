@@ -140,6 +140,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         space.Finder.StatusChanged += EngineChanged;
         space.SettingsChanged += LayOutMiddle;
         Places.Changed += PlacesChanged;
+        Shell.Phones.Current.Changed += PlacesChanged;
         UiScale.Changed += Scale;
         Scale(UiScale.Current);
         if (settings.IsMaximized && start is null)
@@ -151,6 +152,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             space.Finder.StatusChanged -= EngineChanged;
             space.SettingsChanged -= LayOutMiddle;
             Places.Changed -= PlacesChanged;
+            Shell.Phones.Current.Changed -= PlacesChanged;
             UiScale.Changed -= Scale;
             _unsay.Stop();
             _jobs.Close();
@@ -668,7 +670,10 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         Marks.Outline(_details, Space.Explorer.ShowPreview);
     }
 
-    private static string GlyphOf(ViewKind view) => view switch { ViewKind.Grid => "\uF0E2", ViewKind.List => "\uE71D", ViewKind.Columns => "\uE784", _ => "\uE8FD" };
+    /// <summary>In the older icons of Windows 10 that one is a calendar.</summary>
+    private static readonly string ColumnsGlyph = OperatingSystem.IsWindows() && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) ? "\uE784" : "\uE8C0";
+
+    private static string GlyphOf(ViewKind view) => view switch { ViewKind.Grid => "\uF0E2", ViewKind.List => "\uE71D", ViewKind.Columns => ColumnsGlyph, _ => "\uE8FD" };
 
     private void SelectionChanged()
     {

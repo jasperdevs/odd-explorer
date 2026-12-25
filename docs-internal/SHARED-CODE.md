@@ -43,6 +43,7 @@ styles in `App.xaml` go the same way.
 | `src/OddExplorer.Toolkit/Fonts/Icons.ttf` | `Fonts/Icons.ttf` | More icons. Made by `build-icons.py` next to it; an icon that is not in there shows nothing on Linux |
 | `src/OddExplorer.Toolkit/Wpf/DragDrop.cs`, `DragEscape.cs` | `Wpf/DragDrop.cs` | What is held over a window also answers for the formats of the system (`text/x-moz-url`, `image/png`, `XdndDirectSave0`): its class `Dropped` is different. Escape stops a drag on X: `DoDragDrop` listens with the new `DragEscape` |
 | `src/OddExplorer.Toolkit/Wpf/Surface.cs`, `Hosting.cs` | the same | The layout is done before each picture, and windows are not black where nothing is drawn yet |
+| `src/OddExplorer.Toolkit/Wpf/Scrolling.cs` | the same | One line: on Linux a scroll bar comes when the mouse goes to the edge, and can be grabbed there |
 | `src/OddExplorer.Toolkit/Wpf/XWindows.cs` | new | What Avalonia 12.2.2 keeps to itself about windows on X, by name. A test fails when an update changes those names |
 | `src/OddExplorer.Desktop/Own/SystemParts.cs` | `Services/SystemParts.cs` | Only the parts that the shared code asks for |
 | `src/OddExplorer.Desktop/Services/HotkeyService.cs` | `Services/HotkeyService.cs` | One shortcut |

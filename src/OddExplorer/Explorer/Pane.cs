@@ -32,6 +32,8 @@ internal sealed class Pane : Grid, IDisposable
     private IReadOnlyCollection<string>? _selectWhenThere;
     private long _selectUntil;
     private HashSet<Item> _chosenBefore = [];
+    /// <summary>What of the waited for ones was there and is chosen already.</summary>
+    private HashSet<string>? _chosenHere;
     private SearchResults? _found;
     private int _searches;
     private bool _renameWhenThere, _openFirst;
@@ -41,6 +43,11 @@ internal sealed class Pane : Grid, IDisposable
     private DateTime _zipChanged;
     private string? _zipProblem;
     private bool _readsZip;
+    private bool _readsPhone;
+    private Shell.PhoneTrouble? _phoneProblem;
+    private CancellationTokenSource? _phoneReading;
+    private readonly DispatcherTimer _phoneAgain = new() { Interval = TimeSpan.FromSeconds(3) };
+    private int _phoneTries;
 
     /// <summary>A place with what was seen there, so that going back shows exactly that.</summary>
     private sealed class Visit(Location place)
@@ -82,7 +89,7 @@ internal sealed class Pane : Grid, IDisposable
         {
             _slow.Stop();
             // The files of the folder before must not stand under the name of this one.
-            if (IsLate && Place.Kind is PageKind.Folder or PageKind.Zip && _columns is null)
+            if (IsLate && Place.Kind is PageKind.Folder or PageKind.Zip or PageKind.Phone && _columns is null)
             {
                 _items.Show(Arranged.Nothing, _items.View, fromTop: true);
                 Arrived();
@@ -93,6 +100,14 @@ internal sealed class Pane : Grid, IDisposable
         space.SettingsChanged += FollowSettings;
         space.Finder.Changed += FilesChanged;
         Places.Changed += PlacesChanged;
+        Shell.Phones.Current.Changed += PhonesChanged;
+        // Somebody unlocks it while this is on the screen, and a phone does not say that.
+        _phoneAgain.Tick += (_, _) =>
+        {
+            _phoneAgain.Stop();
+            if (Place.Kind == PageKind.Phone && _phoneProblem is not null)
+                ShowPhone(isNew: false);
+        };
         Go(start);
     }
 
@@ -179,12 +194,12 @@ internal sealed class Pane : Grid, IDisposable
         items.ViewChanged += Use;
         items.Renamed += (item, name) => Renamed?.Invoke(items, item, name);
         items.Seen = AskForSize;
-        items.WhatWouldHappen = (target, files, wish) => target is { IsProgram: true } ? files is Loose ? null : DropWish.Copy : (target?.Path ?? folder()) is { } to && Place.Kind is not (PageKind.Trash or PageKind.Zip) ? Commands.WishFor(to, files, wish, ItemsView.IsLent) : null;
+        items.WhatWouldHappen = (target, files, wish) => target is { IsProgram: true } ? files is Loose ? null : DropWish.Copy : target?.OnPhone is null && (target?.Path ?? folder()) is { } to && Place.Kind is not (PageKind.Trash or PageKind.Zip) ? Commands.WishFor(to, files, wish, ItemsView.IsLent) : null;
         items.Dropped += (target, files, wish) =>
         {
             if (target is { IsProgram: true })
                 OpenWithRequested?.Invoke(target.Path, files);
-            else if ((target?.Path ?? folder()) is { } to && Place.Kind is not (PageKind.Trash or PageKind.Zip))
+            else if (target?.OnPhone is null && (target?.Path ?? folder()) is { } to && Place.Kind is not (PageKind.Trash or PageKind.Zip))
                 Dropped?.Invoke(to, files, wish);
         };
         items.SpringOpened += target => Go(PlaceOf(target));
@@ -246,7 +261,7 @@ internal sealed class Pane : Grid, IDisposable
     public void Up()
     {
         if (Place.Parent is { } parent)
-            Go(parent, Place.Kind == PageKind.Zip ? [Place.Title] : Place.Kind == PageKind.Folder ? [Path.GetFileName(Path.TrimEndingDirectorySeparator(Place.Path)) is { Length: > 0 } name ? name : Place.Path] : null);
+            Go(parent, Place.Kind is PageKind.Zip or PageKind.Phone ? [Place.Title] : Place.Kind == PageKind.Folder ? [Path.GetFileName(Path.TrimEndingDirectorySeparator(Place.Path)) is { Length: > 0 } name ? name : Place.Path] : null);
     }
 
     internal void Remember()
@@ -267,6 +282,8 @@ internal sealed class Pane : Grid, IDisposable
         _zipBar.Visibility = Place.Kind == PageKind.Zip ? Visibility.Visible : Visibility.Collapsed;
         if (Place.Kind != PageKind.Zip)
             _zip = null;
+        _phoneReading?.Cancel();
+        _phoneAgain.Stop();
         _items.OnlyLends = Place.Kind == PageKind.Home;
         _items.ShowsExtensions = Space.Explorer.ShowExtensions;
         _items.ShowsFolders = Place.Kind is PageKind.Search or PageKind.Trash;
@@ -299,6 +316,11 @@ internal sealed class Pane : Grid, IDisposable
                 break;
             case PageKind.Zip:
                 ShowZip(isNew: true);
+                _slow.Start();
+                break;
+            case PageKind.Phone:
+                (_phoneProblem, _phoneTries) = (null, 0);
+                ShowPhone(isNew: true);
                 _slow.Start();
                 break;
             case PageKind.Search:
@@ -395,6 +417,7 @@ internal sealed class Pane : Grid, IDisposable
             return;
         (_selectWhenThere, _selectUntil, _renameWhenThere) = (names, Environment.TickCount64 + 5000, rename);
         _chosenBefore = [.. Chosen];
+        _chosenHere = null;
         // What was just made has to be seen, also when it does not fit to what was typed.
         if (_narrow.IsOpen && names.Any(name => !Arranger.Fits(name, _narrow.Text)))
             _narrow.Close();
@@ -419,10 +442,21 @@ internal sealed class Pane : Grid, IDisposable
             return;
         }
 
-        if (!items.SelectNames(names))
+        // The same when some of those that were chosen here are not chosen any more.
+        if (_chosenHere is { } here && !here.IsSubsetOf(items.Chosen.Select(item => item.Name)))
+        {
+            _selectWhenThere = null;
             return;
-        if (items.Chosen.Count < names.Count && _model.State == FolderState.Loading)
+        }
+
+        if (!items.SelectNames(names, scroll: _chosenHere is null))
+            return;
+        if (items.Chosen.Count < names.Count)
+        {
+            _chosenHere = [.. items.Chosen.Select(item => item.Name)];
             return; // the others are still on their way
+        }
+
         _selectWhenThere = null;
         if (_renameWhenThere && items.Current is { } item)
             items.StartRename(item);
@@ -535,8 +569,46 @@ internal sealed class Pane : Grid, IDisposable
         }), TaskScheduler.Default);
     }
 
-    /// <summary>Where a folder of a list leads. One in a ZIP file is no folder of the disk.</summary>
-    private static Location PlaceOf(Item item) => item.InZip is { } inside ? Location.Zip(inside.Zip, inside.Inside) : item.IsZip ? Location.Zip(item.Path) : Location.Folder(item.Path);
+    /// <summary>What is in a folder of a phone. It can take as long as it wants, or never answer: the window does not wait for it.</summary>
+    private void ShowPhone(bool isNew)
+    {
+        int turn = ++_searches;
+        var place = Place;
+        _phoneReading?.Cancel();
+        _phoneAgain.Stop();
+        var reading = _phoneReading = new CancellationTokenSource();
+        _readsPhone = true;
+        var view = Space.Memory.For("phone:");
+        if (view.View == ViewKind.Columns)
+            view = view with { View = ViewKind.Details };
+        Task.Factory.StartNew(() => PhonePage.Build(place.Path, place.Query, Shell.Phones.Current.Read(place.Path, place.Query, reading.Token), view, Space.Explorer, DateTime.UtcNow),
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).ContinueWith(made => Dispatcher.BeginInvoke(() =>
+        {
+            var problem = made.Exception?.GetBaseException(); // looked at, also when nobody waits for it any more
+            if (turn != _searches)
+                return;
+            _slow.Stop();
+            _readsPhone = false;
+            _phoneProblem = problem is null ? null : (problem as Shell.PhoneException)?.Why ?? Shell.PhoneTrouble.BrokeOff;
+            _items.Show(problem is null ? made.Result : Arranged.Nothing, view, isNew);
+            Arrived();
+            ComeBack();
+            SelectWaiting(_items);
+            ShowMessage();
+            StateChanged?.Invoke();
+            if (_phoneProblem == Shell.PhoneTrouble.Locked && _phoneTries++ < 100) // five minutes, and not all day
+                _phoneAgain.Start();
+        }), TaskScheduler.Default);
+    }
+
+    private void PhonesChanged() => Dispatcher.BeginInvoke(() =>
+    {
+        if (Place.Kind is PageKind.Home or PageKind.Phone)
+            Refresh();
+    });
+
+    /// <summary>Where a folder of a list leads. One in a ZIP file or on a phone is no folder of the disk.</summary>
+    private static Location PlaceOf(Item item) => item.OnPhone is { } phone ? Location.Phone(phone.Phone, phone.Inside) : item.InZip is { } inside ? Location.Zip(inside.Zip, inside.Inside) : item.IsZip ? Location.Zip(item.Path) : Location.Folder(item.Path);
 
     private ViewSettings _searchView = new() { Sort = SortKey.Folder, Columns = [SortKey.Modified, SortKey.Size] };
     private bool _searchSorted;
@@ -769,6 +841,10 @@ internal sealed class Pane : Grid, IDisposable
                 Space.Memory.Keep("zip:", view);
                 ShowZip(isNew: false);
                 break;
+            case PageKind.Phone:
+                Space.Memory.Keep("phone:", view);
+                ShowPhone(isNew: false);
+                break;
         }
 
         StateChanged?.Invoke();
@@ -793,6 +869,10 @@ internal sealed class Pane : Grid, IDisposable
             case PageKind.Zip:
                 ShowZip(isNew: false);
                 break;
+            case PageKind.Phone:
+                ShowPhone(isNew: false);
+                ShowMessage();
+                break;
             case PageKind.Search:
                 _ = SearchAsync(isNew: false);
                 break;
@@ -814,7 +894,7 @@ internal sealed class Pane : Grid, IDisposable
     /// <summary>The search knows how much is in a folder. Explorers that do not have a list like that have to count it again each time.</summary>
     private void AskForSize(Item item)
     {
-        if (!item.IsFolder || item.FolderSize is not null || !Space.Explorer.ShowFolderSizes || _items.View.View != ViewKind.Details || Place.Kind == PageKind.Trash)
+        if (!item.IsFolder || item.FolderSize is not null || !Space.Explorer.ShowFolderSizes || _items.View.View != ViewKind.Details || Place.Kind is PageKind.Trash or PageKind.Phone)
             return;
         item.FolderSize = -1; // asked for
         Task.Run(() => Space.Finder.Engine.FolderSize(item.Path)).ContinueWith(size =>
@@ -833,7 +913,7 @@ internal sealed class Pane : Grid, IDisposable
         if (Place.Kind == PageKind.Trash || IsLate)
             return;
         // A ZIP file is looked into like a folder, unless it is one of many files that are opened.
-        var folders = items.Where(item => item.Opens || item.IsZip && item.InZip is null && items.Count == 1).ToList();
+        var folders = items.Where(item => item.Opens || item.IsZip && !item.IsElsewhere && items.Count == 1).ToList();
         if (folders.Count == 1 && items.Count == 1 && !elsewhere)
         {
             Go(PlaceOf(folders[0]));
@@ -853,6 +933,18 @@ internal sealed class Pane : Grid, IDisposable
     {
         try
         {
+            if (file.OnPhone is { } phone)
+            {
+                if (file.Size > Unpacked.MostInPassing)
+                    Dispatcher.BeginInvoke(() => Failed?.Invoke(phone.Doing));
+                string real = OnPhone.One(phone);
+                if (file.IsZip)
+                    Dispatcher.BeginInvoke(() => Go(Location.Zip(real)));
+                else
+                    FileActions.Open(real);
+                return;
+            }
+
             if (file.InZip is { } packed)
             {
                 string unpacked = Unpacked.One(packed.Zip, packed.Inside);
@@ -875,7 +967,7 @@ internal sealed class Pane : Grid, IDisposable
         }
         catch (Exception ex)
         {
-            Dispatcher.BeginInvoke(() => Failed?.Invoke(file.InZip is { } packed ? JobsPanel.Why(ZipFolder.WhyNot(ex, packed.Zip)) : ex.Message));
+            Dispatcher.BeginInvoke(() => Failed?.Invoke(ex is Shell.PhoneException { Why: var why } ? PhonePage.Why(why) : file.InZip is { } packed ? JobsPanel.Why(ZipFolder.WhyNot(ex, packed.Zip)) : ex.Message));
         }
     });
 
@@ -907,8 +999,21 @@ internal sealed class Pane : Grid, IDisposable
             case PageKind.Folder when _model.Shown.Items.Length == 0 && _model.Filter.Length > 0:
                 Say(Words.T("Nothing here is called that"), "");
                 break;
+            case PageKind.Folder when _model.Shown.Items.Length == 0 && Shell.Phones.AtFolder(Place.Path) is not null:
+                Say(PhonePage.Why(Shell.PhoneTrouble.Locked), PhonePage.WhatHelps(Shell.PhoneTrouble.Locked), ("Try again", Refresh));
+                break;
             case PageKind.Folder when _model.Shown.Items.Length == 0 && _items.Count == 0 && !_items.HasGroups:
                 Say(Words.T("This folder is empty"), _model.Hidden > 0 ? Words.Count(_model.Hidden, "There is one hidden file.", "There are {0} hidden files.") : Words.T("Drop files here, or paste them."));
+                break;
+            case PageKind.Phone when _phoneProblem is { } trouble:
+                Say(PhonePage.Why(trouble), PhonePage.WhatHelps(trouble), ("Try again", Refresh));
+                break;
+            case PageKind.Phone when _readsPhone:
+                if (!_slow.IsEnabled && _items.Count == 0)
+                    Say(Words.T("Asking {0}", Location.NameOfPhone(Place.Path)), Words.T("A phone can take a moment for a large folder."));
+                break;
+            case PageKind.Phone when _items.Count == 0:
+                Say(Words.T("There is nothing in it"), Words.T("If something is missing, unlock the phone and allow access."));
                 break;
             case PageKind.Zip when _readsZip:
                 if (!_slow.IsEnabled && _items.Count == 0)
@@ -968,10 +1073,19 @@ internal sealed class Pane : Grid, IDisposable
     protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
-        if (_columns is null || Keyboard.Modifiers != ModifierKeys.None || Items.IsRenaming)
+        if (Keyboard.Modifiers != ModifierKeys.None || Items.IsRenaming)
             return;
-        if (e.Key is Key.Left or Key.Right)
-            e.Handled = _columns.Step(e.Key == Key.Right ? 1 : -1);
+        if (e.Key == Key.Escape && _narrow.IsOpen && Items.IsKeyboardFocusWithin)
+        {
+            _narrow.Close();
+            e.Handled = true;
+        }
+
+        if (_columns is null || e.Key is not (Key.Left or Key.Right))
+            return;
+        // Also at the first and the last column: otherwise the keys would go on to the buttons above.
+        _columns.Step(e.Key == Key.Right ? 1 : -1);
+        e.Handled = true;
     }
 
     public void FocusItems() => Items.Focus();
@@ -981,6 +1095,9 @@ internal sealed class Pane : Grid, IDisposable
         Space.SettingsChanged -= FollowSettings;
         Space.Finder.Changed -= FilesChanged;
         Places.Changed -= PlacesChanged;
+        Shell.Phones.Current.Changed -= PhonesChanged;
+        _phoneReading?.Cancel();
+        _phoneAgain.Stop();
         _slow.Stop();
         _columns?.Close();
         _model.Dispose();

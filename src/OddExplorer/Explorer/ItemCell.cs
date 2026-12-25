@@ -382,7 +382,16 @@ internal sealed class RowCell : ItemCell
         Canvas.SetTop(part, Math.Round((height - own) / 2));
     }
 
-    private double NameEnd => Canvas.GetLeft(NameText) + 2 + Math.Min(NameText.ActualWidth, NameText.DesiredSize.Width);
+    private double NameEnd => Canvas.GetLeft(NameText) + 2 + Math.Min(NameText.ActualWidth, WidthOfName());
+
+    /// <summary>The text on the screen is as wide as its column. Only a press asks for this.</summary>
+    private double WidthOfName()
+    {
+        var alone = new TextBlock { Text = Item?.ShownName ?? "", FontSize = NameText.FontSize, FontFamily = NameText.FontFamily, FontWeight = NameText.FontWeight };
+        alone.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        return alone.DesiredSize.Width;
+    }
+
     public override bool IsOnContent(Point point) => point.X < NameEnd || _kind != ViewKind.Details;
     public override bool IsOnName(Point point) => point.X >= Canvas.GetLeft(NameText) - 2 && point.X < NameEnd;
 }

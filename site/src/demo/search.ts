@@ -1,4 +1,4 @@
-import { changed, files, type File, type Kind } from "./files";
+import { below, changed, type File, type Kind } from "./files";
 
 /**
  * A small copy of how OddExplorer searches, for the made-up files: words in any order, typing mistakes, "phrases",
@@ -11,7 +11,6 @@ export type Row = { file: File; matches: [number, number][] };
 export type Results = { rows: Row[]; close: boolean };
 
 export const noFilters: Filters = { when: "any", big: "any" };
-export const isPlain = (f: Filters) => !f.kind && f.when === "any" && f.big === "any";
 
 const MB = 1024 * 1024, DAY = 86_400_000;
 const fold = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -110,10 +109,11 @@ function score(name: string, terms: Term[], file: File) {
   return match * 1000 - Math.min(900, file.hours / 24);
 }
 
-export function search(typed: string, filters: Filters): Results {
+/** Below a folder, or everywhere. */
+export function search(typed: string, filters: Filters, folder?: string): Results {
   const { terms, tests, content } = read(typed);
   const inside = filters.inside ? fold(typed).trim() : content;
-  const pool = files.filter((file) => (!filters.kind || file.kind === filters.kind) && whenTests[filters.when](file)
+  const pool = below(folder).filter((file) => (!filters.kind || file.kind === filters.kind) && whenTests[filters.when](file)
     && (filters.big === "any" || (file.kind !== "folder" && bigTests[filters.big](file))) && (filters.inside || tests.every((test) => test(file))));
 
   if (inside) {

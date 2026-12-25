@@ -1,3 +1,5 @@
+import { t, type Key } from "../i18n";
+
 /** What a file is, as the app sorts them. */
 export type Kind = "folder" | "document" | "picture" | "video" | "audio" | "archive" | "code" | "app";
 export type Picture = "lake" | "sunset" | "receipt" | "sign" | "meadow" | "boat" | "night";
@@ -9,6 +11,8 @@ export type File = {
   text?: string; picture?: Picture;
   /** The words that can be read in a picture. */
   words?: string;
+  /** On the page Home: the heading it is under, what is said below it, and where it leads. */
+  group?: Key; note?: string; to?: string;
 };
 
 const KB = 1024, MB = 1024 * KB;
@@ -18,7 +22,7 @@ const file = (path: string, kind: Kind, size: number, hours: number, more: Parti
 };
 const text = (path: string, hours: number, content: string, kind: Kind = "document") => file(path, kind, content.length, hours, { text: content });
 
-/** The files of a computer that nobody has. "Backup" is another drive, "Studio" is on the network and "Cloud" is a cloud app's folder. */
+/** The files of a computer that nobody has. What has no folder is in Ada's own; the roots below are places of their own. */
 export const files: File[] = [
   text("Documents/Taxes/Invoice 2026-03 Lindner.txt", 0, "Invoice 2026-03\nLindner & Sons, Harbour Street 12\n\n14 oak boards, planed   420.00\nDelivery                 35.00\nTotal                   455.00\n\nPayable within 14 days. Thank you for your order.\n"),
   text("Documents/Taxes/Invoice 2026-02 Lindner.txt", 24, "Invoice 2026-02\nLindner & Sons, Harbour Street 12\n\n6 pine boards           177.50\nDelivery                 35.00\nTotal                   212.50\n"),
@@ -56,9 +60,18 @@ export const files: File[] = [
   text("Backup/Read me first.txt", 24 * 350, "Copies from the old computer. Checked in January.\n"),
   file("Studio/Price list.xlsx", "document", 48 * KB, 24 * 6, { text: "Oak board, planed    30.00\nPine board           29.58\nDelivery             35.00\n" }),
   file("Studio/Plans/Kitchen shelf.pdf", "document", 1.2 * MB, 24 * 6, { text: "Kitchen shelf\n\nThree boards, oak, 120 by 24 cm.\n" }),
-  file("Cloud/Shared photos/Harbour.jpg", "picture", 2.4 * MB, 24 * 33, { picture: "boat" }),
-  text("Cloud/Shopping list.md", 26, "- Bread flour\n- Light bulbs\n- Stamps\n"),
+  file("Nextcloud/Shared photos/Harbour.jpg", "picture", 2.4 * MB, 24 * 33, { picture: "boat" }),
+  file("Camera card/DCIM/IMG_4830.jpg", "picture", 3.4 * MB, 44, { picture: "meadow" }),
+  file("Camera card/DCIM/IMG_4831.jpg", "picture", 3.2 * MB, 44, { picture: "sunset" }),
+  text("Desktop/To do.txt", 2, "Call Lindner about the boards\nSend the report\nBuy stamps\n"),
+  file("Desktop/Garden from above.jpg", "picture", 2.6 * MB, 24 * 150, { picture: "meadow" }),
+  file("Trash/Old invoice.docx", "document", 38 * KB, 24 * 60, { text: "Invoice 2025-11\n\nReplaced by a new one.\n" }),
+  file("Trash/Blurry lake.jpg", "picture", 2.7 * MB, 24 * 20, { picture: "lake" }),
+  text("Nextcloud/Shopping list.md", 26, "- Bread flour\n- Light bulbs\n- Stamps\n"),
 ];
+
+/** The page with all places, and Ada's own folder. */
+export const HOME = "home:", OWN = "";
 
 export const pathOf = (file: File) => (file.folder ? `${file.folder}/${file.name}` : file.name);
 
@@ -66,8 +79,10 @@ const morning = new Date();
 morning.setHours(9, 41, 0, 0);
 export const changed = (file: File) => new Date(morning.getTime() - file.hours * 3_600_000);
 
-/** The drives, which are not in somebody's own folder. */
-const drives = ["Backup", "Studio", "Cloud"];
+/** What is not in Ada's own folder. Nobody searches the bin. */
+export const BIN = "Trash";
+export const roots = ["Backup", "Camera card", "Studio", "Nextcloud", BIN, "System"];
+const rootOf = (path: string) => roots.find((root) => path === root || path.startsWith(`${root}/`));
 
 /** Every folder that has something in it is there too, as new as the newest thing in it. */
 const known = new Set(files.filter((file) => file.kind === "folder").map(pathOf));
@@ -84,6 +99,34 @@ for (const { folder } of [...files]) {
 
 export const sizeIn = (folder: string) => files.reduce((sum, file) => sum + (`${file.folder}/`.startsWith(`${folder}/`) ? file.size : 0), 0);
 
-/** What is in a folder, the folders first. The drives have places of their own. */
-export const inFolder = (folder: string) => files.filter((file) => file.folder === folder && !(folder === "" && drives.includes(file.name)))
-  .sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder") || a.name.localeCompare(b.name));
+/** The drives, with how full they are. */
+export const drives = [["System", 0.59, 194], ["Backup", 0.95, 89], ["Camera card", 0.36, 38]] as const;
+export const standard = [OWN, "Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"];
+
+const lead = (group: Key, to: string, note?: string): File => ({ name: nameOf(to), folder: "", kind: "folder", size: 0, hours: 0, group, note, to });
+
+/** What is in a folder. The drive of the system leads to Ada's own folder, like on every computer. */
+export function inFolder(folder: string): File[] {
+  if (folder === HOME) return [...standard.map((place) => lead("a.folder", place)), ...drives.map(([place, , free]) => lead("a.drives", place, t("a.free", { size: `${free} GB` }))), lead("a.cloud", "Nextcloud"), lead("a.network", "Studio")];
+  if (folder === "System") return [{ name: "Users", folder, kind: "folder", size: 0, hours: 24 * 400 }];
+  if (folder === "System/Users") return [{ name: nameOf(OWN), folder, kind: "folder", size: 0, hours: 0, to: OWN }];
+  return files.filter((file) => file.folder === folder && (folder || !roots.includes(file.name)));
+}
+
+/** Everything below a folder, for the search. Without a folder it is everything but the bin. */
+export function below(folder?: string) {
+  const own = folder === OWN || !!folder && rootOf(folder) === "System";
+  return files.filter((file) => {
+    const root = rootOf(pathOf(file));
+    if (folder === undefined || folder === HOME) return root !== BIN && !roots.includes(pathOf(file));
+    return own ? !root : `${file.folder}/`.startsWith(`${folder}/`);
+  });
+}
+
+/** What a place is called. Its systems do not agree about two of them. */
+export function nameOf(place: string, look = "") {
+  if (place === HOME) return t("a.home");
+  if (place === OWN) return "Ada";
+  if (look.startsWith("windows")) { if (place === "System") return "System (C:)"; if (place === BIN) return t("a.bin"); }
+  return place === BIN ? t("a.trash") : place.split("/").pop()!;
+}

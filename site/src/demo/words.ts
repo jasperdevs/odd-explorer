@@ -13,9 +13,12 @@ export function dateText(file: File) {
   const date = changed(file), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 86_400_000);
   if (days <= 0) return date.toLocaleTimeString(language, { hour: "numeric", minute: "2-digit" });
   if (days === 1) return t("a.yesterday");
-  return date.toLocaleDateString(language, { day: "numeric", month: "short", year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  const year = date.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  // The app says 23 Dec in English.
+  if (language === "en") return [date.getDate(), date.toLocaleDateString("en", { month: "short" }), year && date.getFullYear()].filter(Boolean).join(" ");
+  return date.toLocaleDateString(language, { day: "numeric", month: "short", year });
 }
 
-export const wholeDate = (file: File) => changed(file).toLocaleString(language, { dateStyle: "long", timeStyle: "short" });
+export const wholeDate = (file: File) => changed(file).toLocaleString(language, { day: "numeric", month: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).replace(",", "");
 const endOf = ({ name, kind }: File) => (kind !== "folder" && /\.([^.]+)$/.exec(name)?.[1].toUpperCase()) || "";
 export const kindText = (file: File) => [endOf(file), t(`a.kind.${file.kind}` as Key)].filter(Boolean).join(" · ");

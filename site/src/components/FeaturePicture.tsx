@@ -5,7 +5,7 @@ import { featureText, type Feature } from "../data/features";
 import { scenes } from "../demo/scenes";
 
 /** Where a small picture shows a part of the window that it leaves out otherwise. */
-const keeps: Record<string, string | undefined> = { sidebar: "keeps-side", inside: "keeps-preview" };
+const keeps: Record<string, string | undefined> = { sidebar: "keeps-side", inside: "keeps-preview", address: "keeps-address" };
 
 /** The app at work: a picture from site.config.mjs if there is one, or the app drawn by src/demo. */
 export default function FeaturePicture({ feature, playback }: { feature: Feature; playback?: ReturnType<typeof usePlayback> }) {

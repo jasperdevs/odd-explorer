@@ -6,11 +6,11 @@ export type Feature = { id: string; ms: number };
 const show = (id: string, ms = 5000): Feature => ({ id, ms });
 
 export const featureGroups: { name: Key; features: Feature[] }[] = [
-  { name: "g.browse", features: [show("panes"), show("tabs"), show("address", 6800), show("sidebar", 7200), show("views", 6600), show("quick", 6000)] },
-  { name: "g.find", features: [show("typing", 5200), show("typos", 6500), show("filters", 6800), show("inside", 6300)] },
-  { name: "g.copy", features: [show("queue", 6000), show("exists"), show("checked"), show("undo")] },
-  { name: "g.tidy", features: [show("rename", 6700), show("sizes", 4400), show("duplicates")] },
-  { name: "g.yours", features: [show("looks", 4500), show("menu", 4300), show("commands", 6500)] },
+  { name: "g.browse", features: [show("panes", 4900), show("tabs"), show("address", 7295), show("sidebar", 7100), show("views", 6600), show("quick", 5500)] },
+  { name: "g.find", features: [show("typing", 5318), show("typos", 6798), show("filters", 7160), show("inside", 8475)] },
+  { name: "g.copy", features: [show("queue", 5530), show("exists", 4290), show("checked", 5370), show("undo", 5400)] },
+  { name: "g.tidy", features: [show("rename", 6748), show("sizes", 4350), show("duplicates")] },
+  { name: "g.yours", features: [show("looks", 4500), show("menu"), show("commands", 7615)] },
 ];
 
 /** All of them, by name. */

@@ -1,2 +1,13 @@
-20261225-122640
-wait 1
+20261225-123251
+click 900 714
+wait 1000
+key Win+Shift+F
+key Esc
+click 900 714
+wait 1500
+key Ctrl+L
+type /home/runner/Files/Fi
+key Enter
+wait 800
+key Alt+Up
+wait 500

@@ -63,3 +63,6 @@ From `odd-suite/design`, and why. Rules that are missing there are marked, so th
 - What is new or moved is drawn once before it has its place, in the corner and on top of each other. `Surface.Post` puts the
   layout beside the pictures of Avalonia, and which comes first is chance. Now `SurfaceView.ArrangeOverride` does it, which
   Avalonia always calls before a picture.
+- On X without a compositor a menu opens as a black box, and a window that gets larger has black stripes: the server fills what
+  is not drawn yet with the background of the window, and Avalonia sets none. `HostApp.FillEmpty` sets it. Here
+  `Own/EmptyWindows.cs` does it with a connection of its own; in OddSnap it can be a method of `IDesktop`.

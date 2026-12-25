@@ -34,6 +34,12 @@ internal sealed class HostApp : Avalonia.Application
     /// <summary>Menus and lists inside of their window. Windows that are only in memory can't have others over them.</summary>
     internal static bool PopupsStayInside { get; set; }
 
+    /// <summary>
+    /// What a window shows where nothing is drawn yet: before its first picture, and at its edge while it gets larger. Set where
+    /// that would be black, which is X without a compositor.
+    /// </summary>
+    internal static Action<nint, Media.Color>? FillEmpty { get; set; }
+
     internal static Avalonia.Controls.Control WithPopups(Avalonia.Controls.Control view)
     {
         var layers = new Avalonia.Controls.Primitives.VisualLayerManager { Child = view };
@@ -501,6 +507,8 @@ internal sealed class WindowHost : AvaloniaWindow
         Topmost = _window.Topmost;
         ShowInTaskbar = _window.ShowInTaskbar;
         Background = _window.AllowsTransparency ? null : _window.Background is System.Windows.Media.SolidColorBrush { Color: var color } ? new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromArgb(color.A, color.R, color.G, color.B)) : null;
+        if (!_window.AllowsTransparency && _window.Background is System.Windows.Media.SolidColorBrush { Color: { A: 255 } empty })
+            HostApp.FillEmpty?.Invoke(Handle, empty);
         // The title bar goes with the window: light text on dark.
         if (_window.Background is System.Windows.Media.SolidColorBrush { Color: { A: > 0 } back })
             RequestedThemeVariant = back.R * 0.299 + back.G * 0.587 + back.B * 0.114 < 128 ? ThemeVariant.Dark : ThemeVariant.Light;
@@ -651,6 +659,8 @@ internal sealed class PopupSurface : ViewSurface
         {
             var inside = new Avalonia.Rect(finalSize).Deflate(surface._shadow);
             surface.Root.Arrange(new Rect(0, 0, inside.Width, inside.Height));
+            if (HostApp.FillEmpty is { } fill && PanelOf(surface.Root)?.Background is Media.SolidColorBrush { Color: { A: 255 } color } && color != _empty && Avalonia.Controls.TopLevel.GetTopLevel(this)?.TryGetPlatformHandle()?.Handle is { } window)
+                fill(window, (_empty = color).Value);
             Child?.Arrange(inside);
             return finalSize;
         }
@@ -658,16 +668,13 @@ internal sealed class PopupSurface : ViewSurface
         public override void Render(Avalonia.Media.DrawingContext context)
         {
             if (surface._shadow > 0)
-                context.DrawRectangle(null, null, new Avalonia.RoundedRect(new Avalonia.Rect(Bounds.Size).Deflate(surface._shadow), RadiusOf(surface.Root)), Shadow);
+                context.DrawRectangle(null, null, new Avalonia.RoundedRect(new Avalonia.Rect(Bounds.Size).Deflate(surface._shadow), PanelOf(surface.Root)?.CornerRadius.TopLeft ?? 0), Shadow);
         }
 
-        /// <summary>The corners of the panel that everything else is on.</summary>
-        private static double RadiusOf(Media.Visual visual)
-        {
-            if (visual is Controls.Border { Background: not null } panel)
-                return panel.CornerRadius.TopLeft;
-            return visual.VisualChildrenCountCore > 0 ? RadiusOf(visual.GetVisualChildCore(0)) : 0;
-        }
+        private Media.Color? _empty;
+
+        /// <summary>The panel that everything else is on.</summary>
+        private static Controls.Border? PanelOf(Media.Visual visual) => visual is Controls.Border { Background: not null } panel ? panel : visual.VisualChildrenCountCore > 0 ? PanelOf(visual.GetVisualChildCore(0)) : null;
 
         /// <summary>As libadwaita has it around what opens over a window.</summary>
         private static readonly Avalonia.Media.BoxShadows Shadow = Avalonia.Media.BoxShadows.Parse("0 1 5 1 #17000000, 0 2 14 3 #17000000");

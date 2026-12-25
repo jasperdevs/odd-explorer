@@ -18,6 +18,8 @@ public partial class App
             Desktop.Current = OddSnap.Platform.Systems.Open();
             if (OperatingSystem.IsMacOS())
                 OddSnap.Platform.MacApp.UseDock();
+            if (OperatingSystem.IsLinux())
+                OddSnap.Platform.Linux.EmptyWindows.Start();
         }
         catch (InvalidOperationException ex)
         {

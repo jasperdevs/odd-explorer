@@ -1,6 +1,17 @@
-20261225-150721
-click 965 715
-wait 9000
-shell gci Target -force | select Name,Length; (get-filehash big.bin,Target/big.bin -algorithm md5).Hash
-key Ctrl+T
-wait 900
+20261225-150905
+shell (gci Target).Name; sp HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize AppsUseLightTheme 0
+wait 2500
+key Tab
+wait 200
+key Tab
+wait 200
+key Tab
+wait 200
+key Down
+wait 200
+key Enter
+wait 700
+key Ctrl+W
+wait 400
+shell sp HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize AppsUseLightTheme 1
+wait 2500

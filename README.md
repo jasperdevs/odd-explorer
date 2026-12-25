@@ -18,7 +18,7 @@
 - **Tabs, two folders side by side**, and list, details, grid and column views. Each folder remembers its own.
 - **Copies you can trust.** One queue with pause. It goes on after a problem, says what did not work, and checks that each copy is right.
 - **Undo for everything**, also for files that were replaced.
-- **Quick preview** with the space bar: pictures, video, sound, PDF, text and code.
+- **Quick preview.** Press the space bar on a picture, video, song, PDF, text, archive or folder. The arrows go on to the next one, and F fills the screen.
 - **Rename many at once** and see the new names first.
 - **The menu and the keys of your system.** On Windows also the entries that other apps added.
 - **Space:** your largest files and folders, and files that are there more than once.
@@ -29,6 +29,8 @@ It does not replace the explorer of your system unless you turn that on, and you
 ## Private
 
 The list of your files is on your computer, and only your account can read it. OddExplorer uses the network for one thing: it asks GitHub whether there is a newer version. You can turn that off.
+
+On Windows, uninstalling it removes that list, the settings and the logs too. On a Mac they are in `~/Library/Application Support/OddExplorer` and on Linux in `~/.config/OddExplorer` and `~/.local/share/OddExplorer`, and you can delete them.
 
 ## Build it
 

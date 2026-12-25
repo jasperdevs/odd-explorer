@@ -110,6 +110,8 @@ if ($errors) { $errors | ForEach-Object { $_.Line }; throw 'There are errors in 
 $run = Start-Process (Join-Path $app 'Update.exe') -ArgumentList '--silent', 'uninstall' -Wait -PassThru
 Start-Sleep 5
 if (Test-Path $program) { throw 'The program is still there after removing it.' }
+# The list of the files, the settings and the logs say a lot about a person, so they go too.
+foreach ($left in $data, (Join-Path $env:LOCALAPPDATA 'OddExplorer')) { if (Test-Path $left) { throw "Removing it left $left behind: $(Get-ChildItem $left -Recurse -Name)" } }
 $start = (Get-ItemProperty 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -ErrorAction Ignore).OddExplorer
 if ($start) { throw "Windows would still start it: $start" }
 if (-not (Test-Path (Join-Path $files 'Documents\A brandnew note.txt'))) { throw 'Removing it took files along.' }

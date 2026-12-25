@@ -21,7 +21,7 @@ toolkit and XAML generator, because those show their insides only to programs th
 ## Compiled with our name in it
 
 `Renamed` in the same two files. `src/Renamed.targets` writes a copy with "OddExplorer" for "OddSnap" into `obj`, so nothing
-is copied into the repository: the log, updates, What's new, and how the app introduces itself to Linux and macOS. The
+is copied into the repository: updates, What's new, and how the app introduces itself to Linux and macOS. The
 styles in `App.xaml` go the same way.
 
 ## Our own version instead of theirs
@@ -31,6 +31,7 @@ styles in `App.xaml` go the same way.
 | `src/OddExplorer/Own/AppSettings.cs` | `Models/AppSettings.cs` | Theirs is about captures. Ours keeps the names the shared code asks for |
 | `src/OddExplorer/Own/SettingsService.cs` | `Services/SettingsService.cs` | The same safe writing, without the moves from old versions and without secrets |
 | `src/OddExplorer/Own/AppStoragePaths.cs` | `Services/AppStoragePaths.cs` | Our folders, and one that is only on this computer for the list of files |
+| `src/OddExplorer/Own/AppDiagnostics.cs` | `Services/AppDiagnostics.cs` | The same log, but names of files never get into it: what the system says about a file has its name |
 | `src/OddExplorer/Own/AppLogo.cs` | `UI/AppLogo.cs` | Our logo |
 | `src/OddExplorer/Own/PanelWindow.cs` | `UI/CaptureToolbarWindow.cs` | The search needs only a window without a frame that stays off the taskbar |
 | `src/OddExplorer/Own/OddSnapUiCaptureVisibility.cs` | the same | Hiding from recordings makes no sense here. It does nothing |

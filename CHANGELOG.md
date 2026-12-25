@@ -5,7 +5,7 @@
 - **List, details, grid and columns.** Each folder remembers its view.
 - **Copies you can trust.** One queue with pause. It goes on after a problem, tells you what did not work, and checks that each copy is right.
 - **Undo for everything**, also for files that were replaced, and also after a restart.
-- **Quick preview** with the space bar: pictures, video, sound, PDF, text and code.
+- **Quick preview.** Press the space bar on a picture, video, song, PDF, text, archive or folder. The arrows go on to the next one, and F fills the screen.
 - **Rename many at once** and see the new names first.
 - **The menu of your system**, with the entries other apps added on Windows, and "Open with".
 - **Space.** Your largest files and folders, and files that are there more than once. You decide what goes.

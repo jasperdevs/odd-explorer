@@ -10,11 +10,12 @@ like OddSnap, never loses a file, only true claims. It never replaces the explor
 | Research | Done: [RESEARCH.md](RESEARCH.md) |
 | Logo and wordmark | Done: `assets/logo`, drawn by `draw.py`. A folder in the burst of the family, `#0B2FB8` and white |
 | Explorer window | Works: tabs, two sides, four views, search, preview, jobs, undo, renaming many, settings |
-| Copying, moving, deleting, undo | Works. The tests that kill it at every step still find cases on Linux, see [FILES-SPEC.md](FILES-SPEC.md) |
+| Copying, moving, deleting, undo | Works, also when it is stopped at any step. How: [FILES-NOTES.md](FILES-NOTES.md) |
+| Quick preview | Works on Windows. Playing on Linux and a Mac is tested in Actions |
 | Search engine and `oddex` | Works, measured in [ENGINE-NOTES.md](ENGINE-NOTES.md) |
 | Menus, icons, "Open with", default for folders | Work on Windows, [SHELL-NOTES.md](SHELL-NOTES.md) says what has not run |
 | Checks in Actions | `check.yml` runs on every push |
-| Packages | Scripts and `packages.yml` are written, not run yet |
+| Packages | Windows and Linux are made, installed, used, updated and removed by `packages.yml`. The Mac ones are waiting for a machine |
 | Website | Live and says that the app is coming |
 
 ## Before the first release
@@ -24,10 +25,12 @@ like OddSnap, never loses a file, only true claims. It never replaces the explor
 - [ ] Six packages made, and installed, used, updated and removed by `packages.yml`
 - [ ] Download size, memory, start time and search measured and written into the README and the website
 - [ ] README with pictures, every claim on the website checked against the app
-- [ ] Somebody who did not build it looked for faults
+- [x] Somebody who did not build it looked for faults: 30 found, those that matter are fixed
 
 ## After it
 
-- A tree of folders, looking into archives, other languages
+- A tree of folders, going into archives like into folders, other languages
+- Dropping attachments from Outlook and pictures from a browser, which come without a file
+- "Get Info" of a Mac, deleting a single thing from the bin
 - A program of its own for the menu entries of others, so that one that crashes does not take the window along
 - Signing, winget, Homebrew, Flathub and the Microsoft Store: these need the owner

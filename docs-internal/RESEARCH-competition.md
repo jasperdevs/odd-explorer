@@ -1,13 +1,6 @@
-# OddSearch: competition and technical research (2026-12-24)
+# Search: competition and technical research (2026-12-24)
 
 Confidence marks: **[doc]** = read on the primary/vendor page; **[2nd]** = from a search summary of secondary sources; **[unverified]** = could not confirm, treat as a lead.
-
-## 1. Name check
-
-**No: "OddSearch" / "Odd Search" is not a known app, and nothing found is a file search tool.**
-- GitHub repository search for `oddsearch` returns 0 repositories [doc] ([GitHub search](https://github.com/search?q=oddsearch&type=repositories)).
-- Web searches for "OddSearch" / "Odd Search" app, software, extension returned no product of that name; hits are generic file finders and sports-betting "odds" tools (Oddschecker+, OddsClicker, OddsHarvester) [2nd] ([Oddschecker+](https://apps.apple.com/us/app/id6459478704), [OddsClicker](https://addons.mozilla.org/firefox/addon/oddsclicker/), [OddsHarvester](https://pypi.org/project/oddsharvester/)).
-- Risk: search engines autocorrect to "odds search" (betting), so discoverability is weak. Not checked: trademark registers, domain availability, Microsoft Store / Mac App Store / Flathub direct searches.
 
 ## 2. Competition
 

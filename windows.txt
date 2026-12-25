@@ -1,13 +1,7 @@
-20261225-121058
-click 420 425
+20261225-121123
+double 420 393
+wheel 700 500 -22
+click 420 600
+click 420 728 Shift
 key F2
-type Undo
-key Enter
-key Esc
-wait 2500
-key F2
-type a:b
-key Enter
-key Esc
-wait 1500
-click 700 700
+type Holiday

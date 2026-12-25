@@ -1,20 +1,6 @@
-20261225-151103
-key Ctrl+L
-type C:\Users\runneradmin\Files\Looks
-key Enter
-wait 600
-drag 1299 783 420 330
-wait 900
-key Ctrl+Comma
-wait 900
-key Escape
-wait 400
-double 600 82
+20261225-151208
+start
+wait 2500
+shell gps OddExplorer | select Id,StartTime
+double 420 80
 wait 1200
-key F9
-wait 800
-key F9
-key Alt+P
-key Home
-key Down
-wait 900

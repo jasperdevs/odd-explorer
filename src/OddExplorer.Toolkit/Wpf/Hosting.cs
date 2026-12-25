@@ -432,6 +432,7 @@ internal sealed class WindowHost : AvaloniaWindow
         }
 
         _scale = Scale;
+        XWindows.IsNew(Handle);
         ApplyLook();
         SizeWasSet();
         Activated += (_, _) =>

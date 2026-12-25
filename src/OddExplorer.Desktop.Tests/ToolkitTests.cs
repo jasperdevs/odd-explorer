@@ -56,4 +56,18 @@ public class ToolkitTests
         names.Kind.SetValue(moved, Enum.ToObject(names.Kind.FieldType, 6));
         Assert.Equal(false, hear.Invoke(listener, BindingFlags.DoNotWrapExceptions, null, [moved], null));
     }
+
+    /// <summary>The same for a window that gets the number of the one that was active last.</summary>
+    [Fact]
+    public void AvaloniaForgetsTheActiveWindowThatHadTheSameNumber()
+    {
+        Assert.NotNull(XWindows.Tracker);
+        Assert.NotNull(XWindows.Active);
+        object tracker = RuntimeHelpers.GetUninitializedObject(XWindows.Active.DeclaringType!);
+        XWindows.Active.SetValue(tracker, (nint)7);
+        XWindows.Forget(tracker, 8);
+        Assert.Equal((nint)7, XWindows.Active.GetValue(tracker));
+        XWindows.Forget(tracker, 7);
+        Assert.Equal((nint)0, XWindows.Active.GetValue(tracker));
+    }
 }

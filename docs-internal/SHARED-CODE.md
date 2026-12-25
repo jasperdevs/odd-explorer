@@ -41,7 +41,7 @@ styles in `App.xaml` go the same way.
 | `src/OddExplorer.Desktop/Own/MacIcons.cs` | `UI/MacIcons.cs` | More icons have a counterpart from macOS |
 | `src/OddExplorer.Desktop/Own/MacApp.cs` | none | We are in the Dock, with a menu. OddSnap is only in the menu bar |
 | `src/OddExplorer.Toolkit/Fonts/Icons.ttf` | `Fonts/Icons.ttf` | More icons. Made by `build-icons.py` next to it; an icon that is not in there shows nothing on Linux |
-| `src/OddExplorer.Toolkit/Wpf/DragDrop.cs`, `DragEscape.cs` | `Wpf/DragDrop.cs` | Escape stops a drag on X. `DoDragDrop` listens with the new `DragEscape`, which reaches into Avalonia 12.2.2 by name; a test fails when an update changes those names |
+| `src/OddExplorer.Toolkit/Wpf/DragDrop.cs`, `DragEscape.cs`, `XWindows.cs` | `Wpf/DragDrop.cs` | Escape stops a drag on X. `DoDragDrop` listens with the new `DragEscape`, which reaches into Avalonia 12.2.2 by name; a test fails when an update changes those names |
 | `src/OddExplorer.Toolkit/Wpf/Surface.cs`, `Hosting.cs` | the same | The layout is done before each picture, and windows are not black where nothing is drawn yet |
 | `src/OddExplorer.Desktop/Own/SystemParts.cs` | `Services/SystemParts.cs` | Only the parts that the shared code asks for |
 | `src/OddExplorer.Desktop/Services/HotkeyService.cs` | `Services/HotkeyService.cs` | One shortcut |
@@ -66,3 +66,6 @@ From `odd-suite/design`, and why. Rules that are missing there are marked, so th
 - On X without a compositor a menu opens as a black box, and a window that gets larger has black stripes: the server fills what
   is not drawn yet with the background of the window, and Avalonia sets none. `HostApp.FillEmpty` sets it. Here
   `Own/EmptyWindows.cs` does it with a connection of its own; in OddSnap it can be a method of `IDesktop`.
+- On X a window sometimes never hears that it is active: dim buttons, and keys do nothing until the first click. It has the
+  number of the window that was active last, and Avalonia only tells about another number. `XWindows.IsNew`, called for each
+  new `WindowHost`.

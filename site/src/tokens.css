@@ -1,0 +1,355 @@
+/* Made from tokens.json by build.py. Do not change it here.
+
+   Say which app the site is for: <html data-app="OddZip">. Without it you get OddSnap. It works on a part of a page too. */
+:root {
+  color-scheme: light dark;
+  --brand-white: #ffffff;
+  --brand-ink: #14171a;
+  --brand-detail: #ff5a4f;
+  --paper: #ffffff;
+  --ink: #14171a;
+  --quiet: #59616b;
+  --line: #dfe3e8;
+  --font-text: "Onest Variable", system-ui, "Segoe UI", sans-serif;
+  --font-heading: Oddface, "Onest Variable", system-ui, sans-serif;
+  --font-name: Oddface, "Onest Variable", system-ui, sans-serif;
+  --font-code: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --weight-text: 400;
+  --weight-button: 550;
+  --weight-strong: 600;
+  --weight-heading: 400;
+  --weight-number: 400;
+  --size-text: 1.0625rem;
+  --size-small: 0.875rem;
+  --size-quiet: 0.9375rem;
+  --size-nav: 0.9688rem;
+  --size-lead: 1.1875rem;
+  --size-h1: clamp(2.5rem, 6.4vw, 4.75rem);
+  --size-h1-hero: clamp(2.25rem, 5.2vw, 3.875rem);
+  --size-h1-page: clamp(2.25rem, 5vw, 3.5rem);
+  --size-h2: clamp(1.75rem, 3.6vw, 2.5rem);
+  --size-h2-last: clamp(2.25rem, 5.4vw, 4rem);
+  --size-h3: 1.375rem;
+  --size-number: clamp(2.5rem, 4.6vw, 4rem);
+  --space-gap: clamp(72px, 7.8vw, 112px);
+  --space-side: 20px;
+  --space-wide: 1440px;
+  --space-column: 43rem;
+  --space-button: 48px;
+  --space-header: 64px;
+  --radius-key: 6px;
+  --radius-nav: 8px;
+  --radius-button: 10px;
+  --radius: 12px;
+  --radius-card: 16px;
+  --motion-slow: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --motion-spring: cubic-bezier(0.3, 1.7, 0.5, 1);
+  --motion-hover: 150ms;
+  --motion-pop: 600ms;
+  --motion-draw: 900ms;
+  --motion-loop: 9s;
+}
+
+:root, [data-app="OddSnap"] {
+  --brand-color: #0b2fb8;
+  --brand-solid: #0b2fb8;
+  --brand-over: #08228a;
+  --brand-dark: #08228a;
+  --brand-light: #1b44d2;
+  --brand-pale: #5b7cf2;
+  --brand-soft: #8ea6ff;
+  --brand-faint: #c3d0ff;
+  --brand-on-soft: #08228a;
+  --main: #0b2fb8;
+  --main-over: #08228a;
+  --on-main: #ffffff;
+  --name: #0b2fb8;
+  --band: #eff3fe;
+  --raised: #f3f5fb;
+  --raised-on-band: #dce4fb;
+  --behind: color-mix(in srgb, #0b2fb8 7.5%, transparent);
+}
+
+[data-app="OddConverter"] {
+  --brand-color: #d9480f;
+  --brand-solid: #c83f02;
+  --brand-over: #942c02;
+  --brand-dark: #942c02;
+  --brand-light: #d54407;
+  --brand-pale: #f96e41;
+  --brand-soft: #fd8e6c;
+  --brand-faint: #fcc6b5;
+  --brand-on-soft: #6b1d00;
+  --main: #c83f02;
+  --main-over: #942c02;
+  --on-main: #ffffff;
+  --name: #c83f02;
+  --band: #fbf1ee;
+  --raised: #f9f4f3;
+  --raised-on-band: #f6dfd8;
+  --behind: color-mix(in srgb, #c83f02 7.5%, transparent);
+}
+
+[data-app="OddPDFs"] {
+  --brand-color: #c2141b;
+  --brand-solid: #c2141b;
+  --brand-over: #91020d;
+  --brand-dark: #91020d;
+  --brand-light: #d6302e;
+  --brand-pale: #f1564d;
+  --brand-soft: #ff8b7f;
+  --brand-faint: #fec4bc;
+  --brand-on-soft: #77080d;
+  --main: #c2141b;
+  --main-over: #91020d;
+  --on-main: #ffffff;
+  --name: #c2141b;
+  --band: #fcf1ef;
+  --raised: #faf4f3;
+  --raised-on-band: #f7deda;
+  --behind: color-mix(in srgb, #c2141b 7.5%, transparent);
+}
+
+[data-app="OddClipboard"] {
+  --brand-color: #0a7d45;
+  --brand-solid: #0a7d45;
+  --brand-over: #015b30;
+  --brand-dark: #015b30;
+  --brand-light: #1e874f;
+  --brand-pale: #4da870;
+  --brand-soft: #7fc395;
+  --brand-faint: #bfddc7;
+  --brand-on-soft: #004825;
+  --main: #0a7d45;
+  --main-over: #015b30;
+  --on-main: #ffffff;
+  --name: #0a7d45;
+  --band: #f0f5f1;
+  --raised: #f4f6f5;
+  --raised-on-band: #dce8df;
+  --behind: color-mix(in srgb, #0a7d45 7.5%, transparent);
+}
+
+[data-app="OddZip"] {
+  --brand-color: #b87900;
+  --brand-solid: #996403;
+  --brand-over: #704802;
+  --brand-dark: #704802;
+  --brand-light: #a26a06;
+  --brand-pale: #d79940;
+  --brand-soft: #daa969;
+  --brand-faint: #e8d0b3;
+  --brand-on-soft: #563600;
+  --main: #996403;
+  --main-over: #704802;
+  --on-main: #ffffff;
+  --name: #996403;
+  --band: #f7f3ee;
+  --raised: #f7f5f3;
+  --raised-on-band: #ece3d7;
+  --behind: color-mix(in srgb, #996403 7.5%, transparent);
+}
+
+[data-app="OddUninstaller"] {
+  --brand-color: #4b5563;
+  --brand-solid: #4b5563;
+  --brand-over: #343d49;
+  --brand-dark: #343d49;
+  --brand-light: #5a6473;
+  --brand-pale: #8993a2;
+  --brand-soft: #a9b2be;
+  --brand-faint: #d0d5da;
+  --brand-on-soft: #343d49;
+  --main: #4b5563;
+  --main-over: #343d49;
+  --on-main: #ffffff;
+  --name: #4b5563;
+  --band: #f3f3f4;
+  --raised: #f5f6f6;
+  --raised-on-band: #e3e5e7;
+  --behind: color-mix(in srgb, #4b5563 7.5%, transparent);
+}
+
+[data-app="OddVoice"] {
+  --brand-color: #6d28c9;
+  --brand-solid: #6d28c9;
+  --brand-over: #51079f;
+  --brand-dark: #51079f;
+  --brand-light: #7c3ddc;
+  --brand-pale: #9f70fd;
+  --brand-soft: #b99eff;
+  --brand-faint: #d8ccfe;
+  --brand-on-soft: #4a2287;
+  --main: #6d28c9;
+  --main-over: #51079f;
+  --on-main: #ffffff;
+  --name: #6d28c9;
+  --band: #f4f2fc;
+  --raised: #f6f5fa;
+  --raised-on-band: #e6e1f8;
+  --behind: color-mix(in srgb, #6d28c9 7.5%, transparent);
+}
+
+[data-app="OddExplorer"] {
+  --brand-color: #067a94;
+  --brand-solid: #067a94;
+  --brand-over: #02586c;
+  --brand-dark: #02586c;
+  --brand-light: #18819c;
+  --brand-pale: #479fb9;
+  --brand-soft: #7bbcd1;
+  --brand-faint: #bddae4;
+  --brand-on-soft: #004453;
+  --main: #067a94;
+  --main-over: #02586c;
+  --on-main: #ffffff;
+  --name: #067a94;
+  --band: #f1f6f8;
+  --raised: #f4f6f7;
+  --raised-on-band: #dbe7eb;
+  --behind: color-mix(in srgb, #067a94 7.5%, transparent);
+}
+
+[data-app="OddDownloader"] {
+  --brand-color: #c81e78;
+  --brand-solid: #c81e78;
+  --brand-over: #980058;
+  --brand-dark: #980058;
+  --brand-light: #d63084;
+  --brand-pale: #ea4f97;
+  --brand-soft: #fd83b5;
+  --brand-faint: #fbc2d6;
+  --brand-on-soft: #730141;
+  --main: #c81e78;
+  --main-over: #980058;
+  --on-main: #ffffff;
+  --name: #c81e78;
+  --band: #fbf0f4;
+  --raised: #faf4f6;
+  --raised-on-band: #f6dde5;
+  --behind: color-mix(in srgb, #c81e78 7.5%, transparent);
+}
+
+[data-app="OddSuite"] {
+  --brand-color: #15161a;
+  --brand-solid: #15161a;
+  --brand-over: #3b3e48;
+  --brand-dark: #000000;
+  --brand-light: #272930;
+  --brand-pale: #8b90a0;
+  --brand-soft: #dfe2ea;
+  --brand-faint: #ffffff;
+  --brand-on-soft: #15161a;
+  --main: #15161a;
+  --main-over: #3b3e48;
+  --on-main: #ffffff;
+  --name: #15161a;
+  --band: #f2f3f5;
+  --raised: #f4f5f7;
+  --raised-on-band: #e2e4e9;
+  --behind: color-mix(in srgb, #15161a 7.5%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #101214;
+    --ink: #f1f3f5;
+    --quiet: #a2abb5;
+    --line: #2c3137;
+  }
+  :root, [data-app="OddSnap"] {
+    --main: #8ea6ff;
+    --main-over: #c3d0ff;
+    --on-main: #08228a;
+    --name: #ffffff;
+    --behind: color-mix(in srgb, #5b7cf2 12%, transparent);
+  }
+  [data-app="OddConverter"] {
+    --main: #fd8e6c;
+    --main-over: #fcc6b5;
+    --on-main: #6b1d00;
+    --name: #ffffff;
+    --behind: color-mix(in srgb, #f96e41 12%, transparent);
+  }
+  [data-app="OddPDFs"] {
+    --main: #ff8b7f;
+    --main-over: #fec4bc;
+    --on-main: #77080d;
+    --name: #ffffff;
+    --behind: color-mix(in srgb, #f1564d 12%, transparent);
+  }
+  [data-app="OddClipboard"] {
+    --main: #7fc395;
+    --main-over: #bfddc7;
+    --on-main: #004825;
+    --name: #ffffff;
+    --behind: color-mix(in srgb, #4da870 12%, transparent);
+  }
+  [data-app="OddZip"] {
+    --main: #daa969;
+    --main-over: #e8d0b3;
+    --on-main: #563600;
+    --name: #ffffff;
+    --behind: color-mix(in srgb, #d79940 12%, transparent);
+  }
+  [data-app="OddUninstaller"] {
+    --main: #a9b2be;
+    --main-over: #d0d5da;
+    --on-main: #343d49;
+    --name: #ffffff;
+    --behind: color-mix(in srgb, #8993a2 12%, transparent);
+  }
+  [data-app="OddVoice"] {
+    --main: #b99eff;
+    --main-over: #d8ccfe;
+    --on-main: #4a2287;
+    --name: #ffffff;
+    --behind: color-mix(in srgb, #9f70fd 12%, transparent);
+  }
+  [data-app="OddExplorer"] {
+    --main: #7bbcd1;
+    --main-over: #bddae4;
+    --on-main: #004453;
+    --name: #ffffff;
+    --behind: color-mix(in srgb, #479fb9 12%, transparent);
+  }
+  [data-app="OddDownloader"] {
+    --main: #fd83b5;
+    --main-over: #fbc2d6;
+    --on-main: #730141;
+    --name: #ffffff;
+    --behind: color-mix(in srgb, #ea4f97 12%, transparent);
+  }
+  [data-app="OddSuite"] {
+    --main: #dfe2ea;
+    --main-over: #ffffff;
+    --on-main: #15161a;
+    --name: #ffffff;
+    --behind: color-mix(in srgb, #8b90a0 12%, transparent);
+  }
+  :root, [data-app] {
+    --band: #171b20;
+    --raised: #1a1d21;
+    --raised-on-band: #252c35;
+  }
+}
+
+/* The names in OddSnap's index.css. */
+:root, [data-app] {
+  --blue: var(--main);
+  --blue-over: var(--main-over);
+  --on-blue: var(--on-main);
+  --brand: var(--name);
+  --faint: var(--behind);
+  --brand-blue: var(--brand-solid);
+  --brand-blue-dark: var(--brand-dark);
+  --brand-blue-light: var(--brand-light);
+  --brand-blue-pale: var(--brand-pale);
+  --brand-blue-soft: var(--brand-soft);
+  --brand-blue-faint: var(--brand-faint);
+}
+:root {
+  --gap: var(--space-gap);
+  --slow: var(--motion-slow);
+  --spring: var(--motion-spring);
+}

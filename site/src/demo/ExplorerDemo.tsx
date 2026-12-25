@@ -1,23 +1,18 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { here } from "../data/systems";
 import { t } from "../i18n";
 import AppWindow, { type Hands, type Look } from "./AppWindow";
 import { HOME, type File } from "./files";
 import { film, useFilm } from "./film";
 import { above, folderOf, goTo, isSearch, modeOf, noSearch, placeOf, rowsOf, start, type View } from "./view";
 
-const lake = "Pictures/2026 Lake trip";
-/** Somebody looks for an invoice in a folder, then everywhere, looks into it, and goes through the photos of a trip. */
+/** Somebody looks for an invoice: in a folder, then everywhere, and looks into the one that was a photo. About 10 seconds. */
 const story = film<View>(start, [
-  { wait: 1500 }, { type: "invoice", into: "query" }, { wait: 1300 }, { set: { hot: "everywhere" } }, { wait: 450 }, { set: { wide: true, hot: undefined } }, { wait: 1100 },
-  { set: { hot: "pane" } }, { wait: 450 }, { set: { preview: true, hot: undefined, at: 0 } }, { wait: 900 }, { set: { at: 3 } }, { still: true }, { wait: 1300 }, { set: { quick: true } }, { wait: 1900 }, { set: { quick: false } }, { wait: 500 },
-  { set: { hot: HOME } }, { wait: 450 }, { change: (now) => ({ ...goTo(now, HOME), hot: undefined }) }, { wait: 900 }, { type: "lake", into: "query" }, { wait: 900 },
-  { change: (now) => ({ at: rowsOf(now).rows.findIndex(({ file }) => placeOf(file) === lake) }) }, { wait: 700 }, { change: (now) => goTo(now, lake) }, { wait: 900 }, { set: { at: 1 } }, { wait: 900 },
-  { set: { menu: "view" } }, { wait: 500 }, { set: { hot: "columns" } }, { wait: 500 }, { set: { modes: { [HOME]: "grid", [lake]: "columns" }, menu: undefined, hot: undefined } }, { wait: 1700 },
-  { set: { hot: "Documents" } }, { wait: 450 }, { change: (now) => ({ ...goTo(now, "Documents"), hot: undefined }) }, { wait: 700 },
+  { wait: 1200 }, { type: "invoice", into: "query" }, { wait: 1100 }, { set: { hot: "everywhere" } }, { wait: 450 }, { set: { wide: true, hot: undefined } }, { wait: 1100 },
+  { set: { at: 0 } }, { wait: 260 }, { set: { at: 1 } }, { wait: 220 }, { set: { at: 2 } }, { wait: 220 }, { set: { at: 3 } }, { wait: 700 }, { set: { quick: true } }, { still: true }, { wait: 3600 },
 ]);
 
-export const look: Look = here === "Mac" ? "mac" : here === "Linux" ? "linux" : "windows";
+/** Every picture of the family shows the app on a Mac. */
+export const look: Look = "mac";
 
 /** The app at work, until a visitor takes over: then everything in it can be used. */
 export default function ExplorerDemo({ playing, onTaken }: { playing: boolean; onTaken: () => void }) {

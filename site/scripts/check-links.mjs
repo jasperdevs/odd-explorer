@@ -3,7 +3,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { base, origin, released, site } from "../site.config.mjs";
+import { base, origin, pictures, released, site } from "../site.config.mjs";
 import { readPosts } from "./blog.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url)), dist = path.resolve(here, "../dist");
@@ -47,17 +47,32 @@ for (const file of files) {
   // Addresses that the script puts together itself: written out as base + path.
   if (name.endsWith(".js")) for (const [, address] of text.matchAll(new RegExp(`["\`](${base}assets/[\\w./-]+\\.\\w+)["\`]`, "g"))) await check(address, file);
   const at = path.relative(dist, file);
+  if (/#(0b2fb8|08228a|1b44d2|5b7cf2|8ea6ff|c3d0ff|3a63f0|dfe7ff)\b/i.test(text.replace(/\[data-app[^\]]*\]\s*\{[^}]*\}/g, "").replace(/:root[^{]*\{[^}]*\}/g, ""))) wrong.push(`${at} has the blue of OddSnap`);
+  if (/\boddex\b/.test(text)) wrong.push(`${at} has the old name of the command`);
   if (/odd-?(search|find|morph|page|clip|gone|talk|grab)\b/i.test(text)) wrong.push(`${at} has an old name in it`);
   if (/\u2014/.test(text) && !name.endsWith(".js")) wrong.push(`${at} has a long dash`);
   if (!released && !name.endsWith(".js") && text.includes("releases/latest")) wrong.push(`${at} links to a release, but there is none yet`);
 }
 if (/\u2014/.test(await readFile(path.resolve(here, "../src/i18n/en.json"), "utf8"))) wrong.push("en.json has a long dash");
+const used = new Set(Object.values(pictures));
 for (const { about } of await readPosts()) {
   if (about.description.length > 160) wrong.push(`${about.slug} has a description of ${about.description.length} characters`);
-  if (!files.some((file) => path.basename(file) === `${about.picture}.webp`)) wrong.push(`${about.slug} has no picture ${about.picture}.webp`);
+  used.add(about.picture);
 }
 
-if (released) for (const [file, html] of pages) if (/not out yet|still being built/i.test(html)) wrong.push(`${path.relative(dist, file)} still says that it is not out`);
+// The pictures of the app: all there, as large as the pages say, and none that nobody sees.
+const shown = new Set();
+for (const name of used) {
+  const data = await readFile(path.join(dist, "assets/site", `${name}.webp`)).catch(() => undefined);
+  if (!data) { wrong.push(`assets/site/${name}.webp is missing`); continue; }
+  shown.add(`${name}.webp`);
+  const kind = data.toString("latin1", 12, 16), size = kind === "VP8X" ? [data.readUIntLE(24, 3) + 1, data.readUIntLE(27, 3) + 1]
+    : kind === "VP8L" ? [(data.readUInt32LE(21) & 0x3fff) + 1, ((data.readUInt32LE(21) >> 14) & 0x3fff) + 1] : [data.readUInt16LE(26) & 0x3fff, data.readUInt16LE(28) & 0x3fff];
+  if (size.join("x") !== (name === "all-three" ? "1600x827" : "1200x800")) wrong.push(`assets/site/${name}.webp is ${size.join(" x ")}`);
+}
+for (const file of files) if (file.endsWith(".webp") && !shown.has(path.basename(file))) wrong.push(`${path.relative(dist, file)} is used nowhere`);
+
+if (released) for (const [file, html] of pages) if (/not out yet|in the works/i.test(html)) wrong.push(`${path.relative(dist, file)} still says that it is not out`);
 
 if (wrong.length) {
   console.error([...new Set(wrong)].join("\n"));

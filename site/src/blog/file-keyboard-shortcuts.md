@@ -1,10 +1,10 @@
 ---
 title: Keyboard shortcuts for files on Windows, Mac, and Linux
-description: The keys that save the most time in File Explorer, Finder, and GNOME Files, side by side in one table.
+description: The keys that save the most time in File Explorer, Finder, and GNOME Files, in one table.
 date: 2026-12-24
 order: 4
 group: Guides
-picture: blog-quick
+picture: preview
 ---
 If you only learn three, take these: rename, up one folder, and quick preview. You need them all day, and each one saves a trip with the mouse.
 
@@ -42,7 +42,7 @@ Be careful with the letter D if you use more than one system. [[Ctrl+D]] deletes
 
 ## With OddExplorer
 
-![Quick preview in OddExplorer](blog-quick)
+![Quick preview in OddExplorer](preview)
 
 OddExplorer uses the keys of the system it runs on, so you don't have to learn new ones. It is [not out yet](/downloads/).
 

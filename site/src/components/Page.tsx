@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
+import { Out } from "./Get";
 import { Backdrop, HeaderPicture, type HeaderPattern } from "./Patterns";
-import { t } from "../i18n";
+import { linked, t, type Key } from "../i18n";
 
 const backdrops = { downloads: "low", compare: "peek", donate: "left", privacy: "peek", missing: "roll" } as const;
 
@@ -18,6 +19,9 @@ export function PageHeader({ title, pattern, action, children }: { title: string
   );
 }
 
+/** A text with links in it, and where they go, in the same order. */
+export const Linked = ({ of, to }: { of: Key; to: string[] }) => linked(of).map((part, i) => (i % 2 ? <Out key={i} to={to[(i - 1) / 2]}>{part}</Out> : <Fragment key={i}>{part}</Fragment>));
+
 /** A command to run, with a button that copies it. */
 export function CopyCommand({ label, command }: { label: string; command: string }) {
   const [copied, setCopied] = useState(false);
@@ -26,7 +30,7 @@ export function CopyCommand({ label, command }: { label: string; command: string
     try {
       await navigator.clipboard.writeText(command);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setTimeout(() => setCopied(false), 1400);
     } catch {
       setCopied(false); // the command is selectable text, so it can still be copied by hand
     }

@@ -1,0 +1,22 @@
+[
+  {
+    "what": "Find a file by a part of its name",
+    "line": "oddexplorer find invoice"
+  },
+  {
+    "what": "See this week's pictures, newest first",
+    "line": "oddexplorer find kind:picture date:week --sort date"
+  },
+  {
+    "what": "Copy a folder and check every file",
+    "line": "oddexplorer copy Photos Backup"
+  },
+  {
+    "what": "See the 10 largest files in a folder",
+    "line": "oddexplorer largest Downloads --limit 10"
+  },
+  {
+    "what": "List duplicates as JSON, for a script",
+    "line": "oddexplorer duplicates Photos --json"
+  }
+]

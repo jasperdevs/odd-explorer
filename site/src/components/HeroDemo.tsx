@@ -14,12 +14,12 @@ export default function HeroDemo({ children }: { children: ReactNode }) {
 
   return (
     <section className={`desktop ${playing && !taken ? "" : "paused"}`}>
-      <div className="desktop-scene selected">
+      <div className="desktop-scene">
         <HeroBursts />
-        <div className="desktop-text on-blue">{children}</div>
+        <div className="desktop-text on-color">{children}</div>
         <div ref={ref} className="demo">
           <ExplorerDemo playing={playing && seen} onTaken={() => setTaken(true)} />
-          <div className="demo-line on-blue">
+          <div className="demo-line on-color">
             <p>{t("d.hint")}</p>
             {!taken && <PlaybackButton playing={playing} toggle={toggle} about={t("d.label")} />}
           </div>

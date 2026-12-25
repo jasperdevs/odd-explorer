@@ -27,7 +27,7 @@ const marked = new Marked({
       const text = this.parser.parseInline(tokens);
       return `<h${depth} id="${idOf(text)}">${text}</h${depth}>\n`;
     },
-    // ![What it shows](blog-rename) is one of the site's pictures.
+    // ![What it shows](rename) is one of the site's pictures.
     image: ({ href, text }) => `<picture><img src="${base}assets/site/${href}.webp" alt="${escape(text)}" width="1200" height="800" loading="lazy" decoding="async" /></picture>`,
     link({ href, tokens }) {
       const outside = /^https?:/.test(href) ? ' target="_blank" rel="noopener noreferrer"' : "";

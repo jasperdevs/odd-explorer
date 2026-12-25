@@ -8,8 +8,14 @@ export const site = origin + base;
 
 export const repo = "https://github.com/jasperdevs/odd-explorer";
 export const oddSnap = "https://getoddsnap.com/";
+export const oddSuite = "https://jasperdevs.github.io/odd-suite/";
+/** One server for all apps of the family. Bugs still go to the issues on GitHub. */
+export const discord = "https://discord.gg/SbqR2C2wBC";
+export const issues = `${repo}/issues`;
+/** The commands on the home page are in src/data/commands.json. */
+export const allCommands = `${repo}/blob/main/docs/COMMANDS.md`;
 
-/** false: "coming soon", with links to the source code. true: real downloads everywhere. */
+/** false: a button "Coming soon" that does nothing. true: real downloads everywhere. */
 export const released = false;
 
 /** The files of a release. The names stay the same in every version, so these links always give the newest one. */
@@ -39,10 +45,31 @@ export const numbers = {
 };
 
 /**
- * FINAL PICTURES GO HERE. Put the file in public/assets/site and its name after the feature, like
- * rename: "rename.webp" (3 by 2, such as 1200 x 800). It then takes the place of the drawn copy of the app. The names
- * of the features are in src/data/features.ts. "all-three" is a wide picture (2400 x 1240) for the downloads page.
+ * MEASURED TIMES GO HERE, from between the two marks in docs-internal/SPEED.md, the most important one first. As soon as
+ * there is one, the home page says "Fast" in its first sentence and in its first fact, and has a race for each of them.
+ *
+ * {
+ *   what: "Finding a name among 1,000,000 files",
+ *   runs: [{ name: "OddExplorer 1.0.0", ms: 8 }, { name: "Other App 3.2", ms: 1400 }],  // OddExplorer first
+ *   how: "Measured on December 24, 2026, on an Intel Core Ultra 7 265K with an SSD and Windows 11. The middle of 5 runs.",
+ *   source: `${repo}/blob/main/docs-internal/SPEED.md`,
+ *   fact: "Finds a name among a million files in 8 ms.",  // only in the first one
+ * }
+ */
+export const speed = [];
+
+/** "Good to know": six of them, in this order. Their texts are fact.<name> in src/i18n/en.json. */
+export const facts = [...(speed.length ? ["fast"] : []), "free", "open", "modern", "local", "account", "portable"].slice(0, 6);
+
+/**
+ * The pictures of the real app, by feature: public/assets/site/<name>.webp, 1200 x 800, and "all-three" 1600 x 827. They
+ * have their ground and shadow in them. What each shows is alt.<name> in src/i18n/en.json. A feature without one is drawn
+ * by src/demo/scenes.tsx. The build stops when a picture is missing, has another size, or is used nowhere.
  */
 export const pictures = {
-  "all-three": null,
+  panes: "two-sides", tabs: "folders", sidebar: "folders", views: "columns", quick: "preview",
+  typing: "search",
+  checked: "copying",
+  rename: "rename", duplicates: "duplicates",
+  looks: "all-three", settings: "settings",
 };

@@ -1,25 +1,25 @@
 ---
 title: Did my files copy correctly? How to check
-description: Why a copy can be incomplete without anybody noticing, and how to compare it with the original on Windows, Mac, and Linux.
+description: A copy can be incomplete, and nobody notices. How to compare it with the original on Windows, Mac, and Linux.
 date: 2026-12-24
 order: 3
 group: Guides
-picture: blog-copy
+picture: copying
 ---
-Most copies are fine. But a copy can stop halfway, skip a file that is open in another app, or end up on a stick that is failing. So before you delete the originals, compare the two folders. One command does it.
+Most copies are fine. But a copy can stop halfway or skip a file that is open in another app. Or the stick is about to break. So before you delete the originals, compare the two folders. One command does it.
 
 ## What goes wrong
 
-- **One file stops the rest.** A file that can't be read ends the copy, and the ones after it are never tried.
+- **One file stops the rest.** A file that can't be read ends the copy. The ones after it are never tried.
 - **A file is skipped.** You click Skip once, and a week later nobody remembers which file it was.
-- **The stick was pulled out too early.** Your system may still be writing when the window says it is done. Eject it first.
-- **The disk is failing.** The file is there and has the right size, but not everything in it is right.
+- **The stick was pulled out too early.** The window can say it is done while your system still writes. Eject it first.
+- **The disk is breaking.** The file is there and has the right size. But not everything in it is right.
 
 Counting files and comparing sizes finds the first two. For the last one, you have to compare what is in the files.
 
 ## Windows
 
-Robocopy comes with Windows. It goes on after an error, counts what failed, and writes down which files those were. Open Command Prompt and type:
+Robocopy comes with Windows. It goes on when a file doesn't work, and counts and lists those files. Open Command Prompt and type:
 
 ```
 robocopy "D:\Photos" "E:\Backup\Photos" /e /r:2 /w:5 /log:"%TEMP%\copy.txt"
@@ -27,7 +27,7 @@ robocopy "D:\Photos" "E:\Backup\Photos" /e /r:2 /w:5 /log:"%TEMP%\copy.txt"
 
 `/e` takes all folders inside too. `/r:2 /w:5` tries a file twice more, with five seconds in between. Without them, robocopy tries a million times. Be careful with `/mir`: it also deletes files in the destination that are not in the original.
 
-To compare a single file, open PowerShell and let it calculate its number, once for the original and once for the copy:
+To compare a single file, open PowerShell and let it calculate a number for both. First the original, then the copy:
 
 ```
 Get-FileHash "D:\Photos\lake.jpg"
@@ -60,9 +60,9 @@ Right after copying, your computer may still have the file in memory. Then a com
 
 ## With OddExplorer
 
-![OddExplorer after a copy, with one file that is missing](blog-copy)
+![OddExplorer after a copy, with one file that did not work](copying)
 
-OddExplorer goes on after an error, compares every copy with its original, and shows you what is missing and why. It is [not out yet](/downloads/).
+OddExplorer goes on when a file doesn't work, and compares every copy with its original. It shows you what is missing and why. It is [not out yet](/downloads/).
 
 ## Questions
 

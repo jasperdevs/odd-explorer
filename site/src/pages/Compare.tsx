@@ -1,11 +1,10 @@
-import { released, repo } from "../../site.config.mjs";
+import { discord, issues, released } from "../../site.config.mjs";
 import Comparison from "../components/Comparison";
-import { PageHeader } from "../components/Page";
+import { Linked, PageHeader } from "../components/Page";
 import data from "../data/comparison.json";
-import { linked, t, type Key } from "../i18n";
+import { t, type Key } from "../i18n";
 
 export default function Compare() {
-  const [before, link, after] = linked("cp.wrong");
   return (
     <div className="wrap compare">
       <PageHeader pattern="compare" title={t("nav.compare")}>{t("cp.intro")}</PageHeader>
@@ -29,7 +28,7 @@ export default function Compare() {
           </section>
         ))}
       </div>
-      <p>{before}<a href={`${repo}/issues`} target="_blank" rel="noopener noreferrer">{link}</a>{after}</p>
+      <p><Linked of="cp.wrong" to={[issues, discord]} /></p>
     </div>
   );
 }

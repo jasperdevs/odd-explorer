@@ -5,7 +5,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { base, files, newest, oddSnap, released, repo, site } from "../site.config.mjs";
+import { base, discord, facts as shownFacts, files, newest, oddSnap, oddSuite, released, repo, site, speed } from "../site.config.mjs";
 import { dateText, questionsIn, readPosts } from "./blog.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -17,6 +17,7 @@ const en = await readJson("en.json"), languages = await readJson("languages.json
 for (const { code } of languages) if (code !== "en") strings[code] = await readJson(`locales/${code}.json`);
 
 const { apps, rows, home, windows, others, about: described } = await readJson("../data/comparison.json");
+const commands = await readJson("../data/commands.json");
 const posts = await readPosts();
 const escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const attribute = (text) => escape(text).replace(/"/g, "&quot;");
@@ -25,7 +26,9 @@ const paragraphs = (texts) => texts.map((text) => `<p>${escape(text.replace(/[[\
 /** What the home page says, in the order it says it. */
 function contents(s) {
   const pairs = (start, first, second) => Object.keys(en).filter((key) => key.startsWith(start) && key.endsWith(first)).map((key) => [s[key], s[key.slice(0, -first.length) + second]]);
-  return { features: pairs("f.", ".t", ".d"), facts: pairs("fact.", ".t", ".d"), questions: pairs("q.", ".q", ".a") };
+  const plain = (list) => list.map((texts) => texts.map((text) => text.replace(/[[\]]/g, "")));
+  const facts = shownFacts.map((name) => [s[`fact.${name}.t`], name === "fast" ? speed[0].fact : s[`fact.${name}.d`]]);
+  return { features: pairs("f.", ".t", ".d"), facts: plain(facts), questions: plain(pairs("q.", ".q", ".a")) };
 }
 const compared = (s, shown) => [["", ...shown.map((app) => apps[app])], ...rows.map(([feature, ...cells]) => [s[feature], ...shown.map((app) => cells[app]).map(([mark, note]) => [mark && s[`c.${mark}`], note && (s[note] ?? note)].filter(Boolean).join(": "))])];
 const table = (lines) => `<table>${lines.map((cells, i) => `<tr>${cells.map((cell) => `<${i ? "td" : "th"}>${escape(cell)}</${i ? "td" : "th"}>`).join("")}</tr>`).join("")}</table>`;
@@ -34,9 +37,10 @@ const note = (s) => paragraphs([`${s["home.compareNote"]}${released ? "" : ` ${s
 function homeText(s) {
   const { features, facts, questions } = contents(s);
   const list = (items) => `<dl>${items.map(([a, b]) => `<dt>${escape(a)}</dt><dd>${escape(b)}</dd>`).join("")}</dl>`;
-  return `<h1>OddExplorer: ${escape(s["home.tagline"])}</h1><p>${escape(s["home.desc"])}</p>`
-    + `<p><a href="${base}downloads/">${escape(s[released ? "home.download" : "home.soon"])}</a> <a href="${repo}">GitHub</a></p>`
+  return `<h1>OddExplorer: ${escape(s["home.tagline"])}</h1><p>${escape(s["home.desc"])} ${escape(s[speed.length ? "home.wordsFast" : "home.words"])}</p>`
+    + `<p><a href="${base}downloads/">${escape(s["nav.downloads"])}</a> <a href="${repo}">GitHub</a> <a href="${discord}">Discord</a></p>${released ? "" : paragraphs([s["home.works"]])}`
     + `<h2>${escape(s["home.everything"])}</h2>${released ? "" : paragraphs([s["home.planned"]])}${list(features)}<h2>${escape(s["home.good"])}</h2>${list(facts)}`
+    + `<h2>${escape(s["term.t"])}</h2>${paragraphs([`${s["term.d"]}${released ? "" : ` ${s["term.soon"]}`}`])}<dl>${commands.map(({ what, line }) => `<dt>${escape(what)}</dt><dd><code>${escape(line)}</code></dd>`).join("")}</dl>`
     + `<h2>${escape(s["home.compare"])}</h2>${table(compared(s, home))}${note(s)}<h2>${escape(s["home.questions"])}</h2>${list(questions)}`;
 }
 
@@ -56,7 +60,7 @@ const pages = [
   },
   {
     path: "donate/", title: (s) => `${s["nav.donate"]} - OddExplorer`, about: (s) => s["dn.intro"],
-    text: (s) => `<h1>${escape(s["nav.donate"])}</h1>${paragraphs([s["dn.intro"], s["dn.kofi.d"], s["dn.paypal.d"], s["dn.star.d"]])}`,
+    text: (s) => `<h1>${escape(s["nav.donate"])}</h1>${paragraphs([s["dn.intro"], s["dn.kofi.d"], s["dn.paypal.d"], s["dn.star.d"], s["dn.discord.d"]])}<p><a href="${repo}">GitHub</a> <a href="${discord}">Discord</a></p>`,
   },
   {
     path: "privacy/", title: (s) => `${s["foot.privacy"]} - OddExplorer`, about: (s) => s["pv.intro"],
@@ -93,13 +97,14 @@ const root = '<div id="root"></div>', canonical = `<link rel="canonical" href="$
 
 // The files of the font and of the language are asked for right away, not after the script has found out it needs them.
 const built = await readdir(path.join(dist, "assets"));
-const font = built.find((name) => /^onest-latin-wght-normal-.*\.woff2$/.test(name));
+const fonts = [/^onest-latin-wght-normal-.*\.woff2$/, /^Oddface-Regular-.*\.woff2$/].map((name) => built.find((file) => name.test(file)));
+if (fonts.includes(undefined)) throw new Error("The site has no Onest or no Oddface.");
 const systemFont = /const systemFont = \[([^\]]*)\]/.exec(await readFile(path.join(i18nDir, "index.ts"), "utf8"))[1];
 function early(code) {
   const words = built.find((name) => name.startsWith(`${code}-`) && /^-[\w-]{8}\.js$/.test(name.slice(code.length)));
   if (code !== "en" && !words) throw new Error(`The site has no file for ${code}`);
   return [
-    systemFont.includes(`"${code}"`) || !font ? "" : `<link rel="preload" href="${base}assets/${font}" as="font" type="font/woff2" crossorigin />`,
+    ...(systemFont.includes(`"${code}"`) ? [] : fonts.map((font) => `<link rel="preload" href="${base}assets/${font}" as="font" type="font/woff2" crossorigin />`)),
     words && code !== "en" ? `<link rel="modulepreload" crossorigin href="${base}assets/${words}" />` : "",
   ].filter(Boolean);
 }
@@ -120,7 +125,7 @@ function write(code, { path: page, title, about, text }) {
     ...languages.map((language) => `<link rel="alternate" hreflang="${language.code}" href="${address(language.code, page)}" />`),
   ];
   const out = head(address(code, page), title(s), about(s), [...alternates, ...early(code)], page ? undefined : structured(code));
-  return swap(swap(out, '<html lang="en">', `<html lang="${code}"${rightToLeft.includes(code) ? ' dir="rtl"' : ""}>`), root, `${root}\n    <noscript>${text(s)}</noscript>`);
+  return swap(swap(out, '<html lang="en"', `<html lang="${code}"${rightToLeft.includes(code) ? ' dir="rtl"' : ""}`), root, `${root}\n    <noscript>${text(s)}</noscript>`);
 }
 
 const save = async (folder, text) => {
@@ -173,6 +178,8 @@ await writeFile(path.join(dist, "llms.txt"), `# OddExplorer
 - [Privacy](${site}privacy/)
 - [Blog](${site}blog/)
 - [Source code, GPL-3.0](${repo})
+- [Discord, one server for all apps of the family](${discord})
+- [OddSuite, all apps of the family](${oddSuite})
 - [OddSnap, the screenshot app from the same maker](${oddSnap})
 ${released ? `\nNewest version:\n\n${files.map((name) => `- [${name}](${newest}${name})`).join("\n")}\n` : ""}
 ## Features
@@ -182,6 +189,12 @@ ${items(features)}
 ## Good to know
 
 ${items(facts)}
+
+## In the terminal
+
+${en["term.d"]}${released ? "" : ` ${en["term.soon"]}`}
+
+${commands.map(({ what, line }) => `- ${what}: \`${line}\``).join("\n")}
 
 ## Compared with other file managers (December 2026)
 

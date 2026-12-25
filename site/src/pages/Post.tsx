@@ -1,12 +1,11 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { DownloadIcon } from "../components/Icons";
+import { GetButton } from "../components/Get";
 import Logo from "../components/Logo";
 import { dateText, nextTo, posts, textOf, type Text } from "../data/blog";
 import { PostCard } from "./Blog";
 import NotFound from "./NotFound";
-import { t } from "../i18n";
-import { base, released } from "../../site.config.mjs";
+import { base } from "../../site.config.mjs";
 
 export default function Post() {
   const { slug } = useParams();
@@ -46,12 +45,12 @@ export default function Post() {
         <p className="by"><Logo />OddExplorer<span>{dateText(post.updated)}</span><span>{post.minutes} min read</span></p>
       </header>
       {text?.slug === post.slug && <div className="post-text" onClick={follow} dangerouslySetInnerHTML={{ __html: text.html }} />}
-      <aside className="post-get on-blue">
+      <aside className="post-get on-color">
         <div>
           <h2>OddExplorer is free and open source</h2>
-          <p>A calm file explorer with tabs, two folders side by side, checked copies, and instant search, for Windows, Mac, and Linux.</p>
+          <p>A calm file explorer for Windows, Mac, and Linux, with tabs, two folders side by side, and checked copies.</p>
         </div>
-        <Link to="/downloads/" className="button primary">{released && <DownloadIcon />}{t(released ? "home.download" : "home.soon")}</Link>
+        <GetButton />
       </aside>
       <section className="post-next">
         <h2>Read next</h2>

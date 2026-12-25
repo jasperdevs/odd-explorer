@@ -58,11 +58,8 @@ export function t(key: Key, values?: Record<string, string | number>) {
   return values ? text.replace(/\{(\w+)\}/g, (whole, name) => String(values[name] ?? whole)) : text;
 }
 
-/** For a sentence with a link in it, written as "before [the link] after". */
-export function linked(key: Key): [string, string, string] {
-  const [, before, link, after] = /^(.*)\[(.*)\](.*)$/s.exec(t(key)) ?? ["", t(key), "", ""];
-  return [before, link, after];
-}
+/** For a text with links in it, written as "before [the link] after". Every second part is a link. */
+export const linked = (key: Key) => t(key).split(/[[\]]/);
 
 /** The same page in another language. */
 export function addressIn(code: string) {

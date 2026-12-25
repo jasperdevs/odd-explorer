@@ -10,9 +10,9 @@ const folder = <><path fill="#e9a50f" d="M1 4.500C1 3.700 1.700 3 2.500 3h4.200l
 /** What Windows shows for a file, in its colors. The other systems show the plain icons. */
 const colored: Record<Kind, ReactNode> = {
   folder, document: <>{sheet}{lines}</>, picture: sheet,
-  code: <>{sheet}<path fill="none" stroke="#1b44d2" strokeWidth="1.1" d="M8.500 9 6.300 11.200l2.200 2.200M11.500 9l2.200 2.200-2.200 2.200" /></>,
+  code: <>{sheet}<path fill="none" stroke="#067a94" strokeWidth="1.1" d="M8.500 9 6.300 11.200l2.200 2.200M11.500 9l2.200 2.200-2.200 2.200" /></>,
   archive: <>{folder}<path stroke="#8b6206" strokeWidth="1.400" strokeDasharray="1.400 1" d="M10 5v12" /></>,
-  app: <><path fill="#fff" stroke="#9aa0a6" strokeWidth=".8" d="M1.500 3h17v14h-17z" /><path fill="#1b44d2" d="M5.500 5.500h9v9h-9z" /></>,
+  app: <><path fill="#fff" stroke="#9aa0a6" strokeWidth=".8" d="M1.500 3h17v14h-17z" /><path fill="#067a94" d="M5.500 5.500h9v9h-9z" /></>,
   video: <><rect x="1" y="4" width="18" height="12" rx="1.500" fill="#39424e" /><path fill="#fff" d="M8 7v6l5-3z" /></>,
   audio: <>{sheet}<path fill="none" stroke="#d1477a" strokeWidth="1.200" d="M8.500 14V8.500L13 7.500V13" /><circle cx="7.500" cy="14" r="1.400" fill="#d1477a" /><circle cx="12" cy="13" r="1.400" fill="#d1477a" /></>,
 };

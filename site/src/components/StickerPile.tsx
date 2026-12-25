@@ -1,16 +1,18 @@
 import { useEffect, useRef } from "react";
+import { FolderBack, FolderFront } from "./Patterns";
 import { Pile } from "./pile";
 import { makeStickers } from "./stickers";
+import { t } from "../i18n";
 
 /** How much bigger a sticker is than the circle it rolls as, so they lie over each other. */
 const OVERLAP = 1.3;
 
-/** Stickers that fall onto the bottom of the section around it once it is seen. They can be grabbed, thrown and clicked. */
+/** A folder at the bottom of the section around it, which opens once it is seen and lets stickers out. They can be grabbed, thrown and clicked, and the folder has more. */
 export default function StickerPile() {
-  const ref = useRef<HTMLCanvasElement>(null);
+  const ref = useRef<HTMLCanvasElement>(null), folder = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const canvas = ref.current!, section = canvas.parentElement!, g = canvas.getContext("2d")!;
+    const canvas = ref.current!, section = canvas.parentElement!, button = folder.current!, text = section.lastElementChild as HTMLElement, g = canvas.getContext("2d")!;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const pile = new Pile();
     let art: CanvasImageSource[] = [], waiting = 0, r = 0, frame = 0, last = 0, quiet = 0, next = 0, seen = false, down = { x: 0, y: 0 };
@@ -29,11 +31,15 @@ export default function StickerPile() {
     };
 
     const add = () => {
-      // More in the middle than at the sides, and never into one that is still there: it would be shot away.
-      const x = pile.width * (0.5 + (Math.random() + Math.random() + Math.random() - 1.5) * 0.36), y = -r * 2;
+      // Out of the folder, but not so high that they are behind the title. When the folder is full they come from above, at
+      // the sides, and where nothing moves too, but more in the middle. Never into one that is still there, because it would be shot away.
+      const up = !still && Math.random() > 0.02, side = Math.random() - 0.5;
+      const x = pile.width * 0.5 + (up ? Math.sign(side) * button.offsetWidth * 0.2 : still ? pile.width * (Math.random() + Math.random() + Math.random() - 1.5) * 0.5 : Math.sign(side) * pile.width * (0.32 + Math.random() * 0.14));
+      const y = up ? pile.height - button.offsetHeight * 0.75 : -r * 2;
       if (pile.bodies.some((body) => Math.hypot(body.x - x, body.y - y) < r * 2.4)) return;
       waiting--;
       pile.drop(x, y, r * (0.86 + Math.random() * 0.3), next++);
+      if (up) Object.assign(pile.bodies[pile.bodies.length - 1], { vx: Math.sign(side) * (0.25 + Math.random() * 0.75) * Math.min(1900, pile.width * 1.1), vy: -Math.sqrt(4800 * Math.max(60, y - text.offsetTop - text.offsetHeight - r)) * (0.85 + Math.random() * 0.15) });
     };
 
     const run = (now: number) => {
@@ -64,7 +70,7 @@ export default function StickerPile() {
       if (first) {
         r = width < 700 ? 25 : 38;
         art = makeStickers(Math.round(r * 1.2 * OVERLAP * 2 * sharp));
-        waiting = Math.min(130, Math.round((width * (width < 700 ? 170 : 215)) / (4 * r * r)));
+        waiting = Math.min(130, Math.round((width * (width < 700 ? 150 : 215)) / (4 * r * r)));
         if (still) {
           while (waiting) {
             add();
@@ -107,6 +113,16 @@ export default function StickerPile() {
       wake();
     };
 
+    const more = () => {
+      waiting = Math.min(14, 190 - pile.bodies.length);
+      if (still) for (let n = 0; n < 400; n++) {
+        if (waiting > 0) add();
+        pile.step(0.016);
+      }
+      draw();
+      wake();
+    };
+
     const watcher = new IntersectionObserver(([entry]) => {
       seen = entry.isIntersecting;
       section.classList.toggle("seen", seen || section.classList.contains("seen"));
@@ -120,12 +136,20 @@ export default function StickerPile() {
     canvas.addEventListener("pointermove", move);
     canvas.addEventListener("pointerup", release);
     canvas.addEventListener("pointercancel", release);
+    button.addEventListener("click", more);
     return () => {
       cancelAnimationFrame(frame);
       watcher.disconnect();
       sizes.disconnect();
+      button.removeEventListener("click", more);
     };
   }, []);
 
-  return <canvas ref={ref} className="pile" aria-hidden="true" />;
+  return (
+    <>
+      <FolderBack />
+      <canvas ref={ref} className="pile" aria-hidden="true" />
+      <button ref={folder} type="button" className="big-folder" aria-label={t("last.more")} title={t("last.more")}><FolderFront /></button>
+    </>
+  );
 }

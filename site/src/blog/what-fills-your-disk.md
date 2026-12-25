@@ -1,10 +1,10 @@
 ---
 title: What is filling up my disk?
-description: How to find the folders and files that take the most room on Windows, Mac, and Linux, and what you can safely delete.
+description: Find the largest folders and files on Windows, Mac, and Linux, and see what you can safely delete.
 date: 2026-12-24
 order: 1
 group: Guides
-picture: blog-sizes
+picture: duplicates
 ---
 Start with the overview your system has: **Settings**, **System**, **Storage** on Windows, or **System Settings**, **General**, **Storage** on a Mac. It tells you which kind of thing takes the room. Then look for the large files yourself, because a handful of them is often most of the problem.
 
@@ -54,7 +54,7 @@ Not sure about a file? Move it to another disk for a month. If nobody misses it,
 
 ## With OddExplorer
 
-![The largest files and folders in OddExplorer](blog-sizes)
+![Files that are there more than once, in OddExplorer](duplicates)
 
 OddExplorer shows the size of every folder and all of your large files in one list. It also finds files that are there twice. It is [not out yet](/downloads/).
 
@@ -62,7 +62,7 @@ OddExplorer shows the size of every folder and all of your large files in one li
 
 ### Why is my disk full again after a week?
 
-Something keeps writing. Usual suspects are a Downloads folder, a chat app that saves every video, phone backups, and a game that updates itself. Sort by size again and look at what is new.
+Something keeps writing. Look at your Downloads folder, phone backups, and chat apps that save every video. Games that update themselves grow too. Sort by size again and look at what is new.
 
 ### Does moving files to the cloud free up room?
 

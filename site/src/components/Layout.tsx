@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
-import { base, oddSnap, released, repo } from "../../site.config.mjs";
-import { GitHubIcon } from "./Icons";
+import { base, discord, oddSuite, released, repo } from "../../site.config.mjs";
+import { Out } from "./Get";
+import { DiscordIcon, GitHubIcon } from "./Icons";
 import Logo, { Name } from "./Logo";
 import { addressIn, language, languages, start, t, type Key } from "../i18n";
 
@@ -37,14 +38,14 @@ export default function Layout() {
     <>
       <button type="button" className="skip" onClick={() => main.current?.focus()}>{t("nav.skip")}</button>
 
-      {/* The home page starts with blue that goes all the way up. */}
+      {/* The home page starts with a color that goes all the way up. */}
       <header className={`nav ${pathname === "/" ? "over" : ""} ${scrolled ? "scrolled" : ""}`}>
         <div className="wrap">
           <Brand />
           <nav aria-label={t("nav.primary")}>
             <NavLink to="/downloads/">{t("nav.downloads")}</NavLink>
-            <NavLink to="/compare/">{t("nav.compare")}</NavLink>
             <NavLink to="/donate/">{t("nav.donate")}</NavLink>
+            <a href={discord} target="_blank" rel="noopener noreferrer" aria-label="Discord"><DiscordIcon /></a>
             <a href={repo} target="_blank" rel="noopener noreferrer" aria-label={t("nav.github")}><GitHubIcon /></a>
           </nav>
         </div>
@@ -61,12 +62,14 @@ export default function Layout() {
             <span>{t("foot.license")}</span>
           </div>
           <div>
-            <a href={repo} target="_blank" rel="noopener noreferrer">GitHub</a>
+            <Out to={repo}>GitHub</Out>
+            <Out to={discord}>Discord</Out>
+            <Link to="/compare/">{t("nav.compare")}</Link>
             {/* The blog is only in English, at one address. */}
             {start === base ? <Link to="/blog/">{t("nav.blog")}</Link> : <a href={`${base}blog/`}>{t("nav.blog")}</a>}
-            {released && <a href={`${repo}/releases`} target="_blank" rel="noopener noreferrer">{t("foot.changelog")}</a>}
+            {released && <Out to={`${repo}/releases`}>{t("foot.changelog")}</Out>}
             <Link to="/privacy/">{t("foot.privacy")}</Link>
-            <a href={oddSnap} target="_blank" rel="noopener noreferrer">{t("foot.oddsnap")}</a>
+            <Out to={oddSuite}>{t("foot.suite")}</Out>
             {languages.length > 1 && !/^\/blog(\/|$)/.test(pathname) && (
               <select aria-label={t("nav.language")} value={language} onChange={(e) => window.location.assign(addressIn(e.target.value))}>
                 {languages.map((item) => <option key={item.code} value={item.code} lang={item.code}>{item.name}</option>)}

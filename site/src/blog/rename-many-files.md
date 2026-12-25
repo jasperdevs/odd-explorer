@@ -1,10 +1,10 @@
 ---
 title: How to rename many files at once
-description: Rename a whole folder of photos or papers on Windows, Mac, and Linux, with a preview, and without installing much.
+description: Rename a whole folder of photos or papers on Windows, Mac, and Linux, and see the new names first.
 date: 2026-12-24
 order: 2
 group: Guides
-picture: blog-rename
+picture: rename
 ---
 A Mac, GNOME, and KDE can all do this by themselves: select the files and rename them together. On Windows, the best way is PowerRename, which is part of Microsoft's free PowerToys.
 
@@ -37,13 +37,13 @@ Without PowerToys there is a simple way: select the files, press [[F2]], type a 
 ## Names that stay in order
 
 - **Write dates as 2026-12-24.** Then sorting by name is also sorting by date.
-- **Put zeros in front of numbers.** Some programs sort 10 before 2, but 010 always comes after 002.
+- **Put zeros in front of numbers.** Some apps sort 10 before 2, but 010 always comes after 002.
 - **Leave out** `\ / : * ? " < > |`. Windows does not allow them, so such a file cannot be copied to a Windows computer as it is.
 - **Keep the ending,** such as .jpg. Without it, your computer no longer knows which app opens the file.
 
 ## With OddExplorer
 
-![Renaming the photos of a trip in OddExplorer](blog-rename)
+![Renaming files together in OddExplorer](rename)
 
 OddExplorer renames many files the same way on all three systems. You replace words, add numbers or dates, and see every new name first. It is [not out yet](/downloads/).
 
@@ -57,7 +57,7 @@ Yes, right after it. Press [[Ctrl+Z]], or [[Cmd+Z]] on a Mac.
 
 No. Only its name changes. What is in it stays the same.
 
-### Will other programs still find the files?
+### Will other apps still find the files?
 
 Not always. A photo app or a playlist that remembers where a file is may lose it. Rename files inside such an app if it can do that.
 

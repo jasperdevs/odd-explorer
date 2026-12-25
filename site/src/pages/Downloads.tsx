@@ -1,33 +1,31 @@
-import { base, files, newest, pictures, released, repo } from "../../site.config.mjs";
+import { discord, files, newest, released, repo } from "../../site.config.mjs";
+import AppPicture from "../components/AppPicture";
+import { JoinDiscord, Out } from "../components/Get";
 import { GitHubIcon, systemIcons } from "../components/Icons";
-import { CopyCommand, PageHeader } from "../components/Page";
+import { CopyCommand, Linked, PageHeader } from "../components/Page";
 import { here, isForThisComputer, isPortable, kindOf, systemOf, systems } from "../data/systems";
-import { ThreeLooks } from "../demo/scenes";
-import { linked, t, type Key } from "../i18n";
+import { t } from "../i18n";
 
 const hints = { Windows: "dl.windows", Mac: "dl.mac", Linux: "dl.linux" } as const;
 /** The visitor's system comes first. */
 const inOrder = [...systems].sort((a, b) => Number(b === here) - Number(a === here));
 const nameOf = (file: string) => (systemOf(file) === "Windows" ? t(isPortable(file) ? "dl.portable" : "dl.installer", { windows: kindOf(file) }) : kindOf(file));
 
-const Outside = ({ to, of }: { to: string; of: Key }) => {
-  const [before, link, after] = linked(of);
-  return <>{before}<a href={to} target="_blank" rel="noopener noreferrer">{link}</a>{after}</>;
-};
-
 export default function Downloads() {
   return (
     <div className="wrap">
       <PageHeader pattern="downloads" title={t("nav.downloads")}>{t(released ? "dl.intro" : "dl.introSoon")}</PageHeader>
-      {pictures["all-three"] ? <img className="all-three" src={`${base}assets/site/${pictures["all-three"]}`} alt={t("dl.three")} width={2400} height={1240} fetchPriority="high" decoding="async" />
-        : <div className="picture all-three"><div className="scene" role="img" aria-label={t("dl.three")}><ThreeLooks /></div></div>}
+      <AppPicture name="all-three" first />
 
       {!released && (
         <section className="soon">
           <h2>{t("dl.soon.t")}</h2>
           <p>{t("dl.soon.1")}</p>
           <p>{t("dl.soon.2")}</p>
-          <a href={repo} target="_blank" rel="noopener noreferrer" className="button primary"><GitHubIcon />{t("home.source")}</a>
+          <div className="get">
+            <Out to={repo} className="button primary"><GitHubIcon />GitHub</Out>
+            <JoinDiscord />
+          </div>
         </section>
       )}
 
@@ -46,7 +44,7 @@ export default function Downloads() {
             </ul>
           </section>
         ))}
-        {released && <p className="more"><a href={`${repo}/releases/latest`} target="_blank" rel="noopener noreferrer">{t("dl.changes")}</a></p>}
+        {released && <p className="more"><Out to={`${repo}/releases/latest`}>{t("dl.changes")}</Out> <Out to={discord}>Discord</Out></p>}
       </article>
 
       <div className="prose">
@@ -56,7 +54,7 @@ export default function Downloads() {
           <p>{t("dl.warn.2")}</p>
           <ul>
             <li>{t("dl.warn.windows")}</li>
-            <li><Outside of="dl.warn.mac" to="https://support.apple.com/en-us/102445" /></li>
+            <li><Linked of="dl.warn.mac" to={["https://support.apple.com/en-us/102445"]} /></li>
             <li>{t("dl.warn.linux")}</li>
           </ul>
         </section>

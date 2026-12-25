@@ -39,7 +39,7 @@ internal sealed class QuestionDialog : Window
             QuestionKind.Exists => (Words.T("{0} is already in {1}", name, where), question.SameContent == true ? Words.T("Both have the same content.") : ""),
             QuestionKind.FolderExists => (Words.T("There is already a folder {0} in {1}", name, where), Words.T("Putting them together keeps everything that is in both. When a file is in both, you are asked again.")),
             QuestionKind.DeleteForever => (Words.Count(question.MoreLikeThis + 1, "Delete this forever?", "Delete these {0} forever?"), name + "\n\n" + Words.T("This can't be undone.")),
-            QuestionKind.CannotTrash => (Words.T(OperatingSystem.IsWindows() ? "{0} can't go to the Recycle Bin" : "{0} can't go to the Trash", name), Words.T("This drive has none, or the file is too large for it. It can only be deleted forever, and that can't be undone.")),
+            QuestionKind.CannotTrash => (Words.T(Words.OnWindows ? "{0} can't go to the Recycle Bin" : "{0} can't go to the Trash", name), Words.T("This drive has none, or the file is too large for it. It can only be deleted forever, and that can't be undone.")),
             QuestionKind.NoSpace => (Words.T("There is not enough room"), Words.T("{0} more is needed. Make some room on that drive and go on, or leave out {1}.", Words.Size(Math.Max(0, question.Bytes)), name)),
             QuestionKind.OnlineOnly => (Words.T("{0} is only online", name), Words.T("It has to be downloaded for this: {0}.", Words.Size(Math.Max(0, question.Bytes)))),
             _ => (name, "")
@@ -114,7 +114,7 @@ internal sealed class QuestionDialog : Window
         if (does)
             Loaded += (_, _) => button.Focus();
         if (choice == Choice.Replace)
-            button.ToolTip = Words.T(OperatingSystem.IsWindows() ? "The one that is there goes to the Recycle Bin." : "The one that is there goes to the Trash.");
+            button.ToolTip = Words.T(Words.OnWindows ? "The one that is there goes to the Recycle Bin." : "The one that is there goes to the Trash.");
         return button;
     }
 

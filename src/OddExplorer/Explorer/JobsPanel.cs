@@ -200,11 +200,11 @@ internal sealed class JobsPanel : Border
         ProblemKind.Changed => Words.T("It was changed meanwhile"),
         ProblemKind.IntoItself => Words.T("A folder can't go into itself"),
         ProblemKind.KindDiffers => Words.T("There is a folder where a file should go, or the other way round"),
-        ProblemKind.CannotTrash => Words.T(OperatingSystem.IsWindows() ? "This drive has no Recycle Bin" : "This drive has no Trash"),
+        ProblemKind.CannotTrash => Words.T(Words.OnWindows ? "This drive has no Recycle Bin" : "This drive has no Trash"),
         ProblemKind.NeedsRights => Words.T("The system wants more rights for this"),
         ProblemKind.LostParts => Words.T("It was copied, but that drive can't keep everything that belongs to it"),
         ProblemKind.Special => Words.T("It is not a normal file"),
-        ProblemKind.NotInTrash => Words.T(OperatingSystem.IsWindows() ? "It is not in the Recycle Bin anymore" : "It is not in the Trash anymore"),
+        ProblemKind.NotInTrash => Words.T(Words.OnWindows ? "It is not in the Recycle Bin anymore" : "It is not in the Trash anymore"),
         ProblemKind.PlaceUnknown => Words.T("Nobody knows where it was"),
         ProblemKind.OnlineOnly => Words.T("It is only online"),
         _ => problem.Detail is { Length: > 0 } detail ? detail : Words.T("It did not work")

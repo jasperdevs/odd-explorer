@@ -190,7 +190,7 @@ internal sealed class SpaceWindow : Window
         _groupArea.Visibility = Visibility.Collapsed;
         _start.Visibility = Visibility.Visible;
         var title = new TextBlock { Text = Words.T("Find files that are there more than once"), FontSize = Sizes.Text, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
-        var about = new TextBlock { Text = Words.T("Every byte is compared, so it takes a while with large files. You decide what goes, and it goes to the {0}.", Words.T(OperatingSystem.IsWindows() ? "Recycle Bin" : "Trash")), FontSize = Sizes.SmallText, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 16) };
+        var about = new TextBlock { Text = Words.T("Every byte is compared, so it takes a while with large files. You decide what goes, and it goes to the {0}.", Words.T(Words.OnWindows ? "Recycle Bin" : "Trash")), FontSize = Sizes.SmallText, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 16) };
         about.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         var go = WindowParts.Answer("Look for duplicates", () => _ = FindDuplicatesAsync(), does: true);
         go.HorizontalAlignment = HorizontalAlignment.Center;
@@ -291,7 +291,7 @@ internal sealed class SpaceWindow : Window
         if (paths.Count == 0)
             return;
         string what = paths.Count == 1 ? Path.GetFileName(paths[0]) : Words.T("{0} files and folders", Words.Number(paths.Count));
-        string where = Words.T(OperatingSystem.IsWindows() ? "You can get it back from the Recycle Bin." : "You can get it back from the Trash.");
+        string where = Words.T(Words.OnWindows ? "You can get it back from the Recycle Bin." : "You can get it back from the Trash.");
         if (!ThemedConfirmDialog.Confirm(this, paths.Count == 1 ? "Delete this?" : "Delete these?", what + "\n\n" + where, "Delete", "Cancel"))
             return;
         string? problem = null;

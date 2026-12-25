@@ -27,7 +27,7 @@ internal sealed record Location(PageKind Kind, string Path = "", string Query = 
         _ => System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(Path)) is { Length: > 0 } name ? name : Drives.FirstOrDefault(drive => Finder.Same(drive.Path, Path))?.Name ?? Path
     };
 
-    public static string TrashName => Words.T(OperatingSystem.IsWindows() ? "Recycle Bin" : "Trash");
+    public static string TrashName => Words.T(Words.OnWindows ? "Recycle Bin" : "Trash");
     public Location? Parent => Kind == PageKind.Folder && System.IO.Path.GetDirectoryName(System.IO.Path.TrimEndingDirectorySeparator(Path)) is { Length: > 0 } parent ? Folder(parent) : Kind == PageKind.Home ? null : Home;
 
     /// <summary>The words for tabs that are opened again next time.</summary>

@@ -157,7 +157,7 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         if (chosen.Any(item => item.Trashed?.From is not null))
             menu.Items.Add(Entry("Put back", () => window.RestoreTrashed(pane, chosen), glyph: "\uE7A7"));
         if (pane.Items.Count > 0)
-            menu.Items.Add(Entry(OperatingSystem.IsWindows() ? "Empty the Recycle Bin" : "Empty the Trash", () => window.EmptyTrash(pane), glyph: Icons.Delete));
+            menu.Items.Add(Entry(Words.OnWindows ? "Empty the Recycle Bin" : "Empty the Trash", () => window.EmptyTrash(pane), glyph: Icons.Delete));
     }
 
     /// <summary>The programs that open files like this one. They are looked for when someone goes there.</summary>

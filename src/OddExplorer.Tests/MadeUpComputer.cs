@@ -14,7 +14,7 @@ internal sealed class MadeUpComputer(MadeUpFiles files) : KnownPlaces
 
     public override IReadOnlyList<Drive> Drives() =>
     [
-        new(OperatingSystem.IsWindows() ? "System (C:)" : "System", files.PathOf("Drives/System"), DriveKind.Fixed, 512_000_000_000, 208_000_000_000, true, false, "NTFS"),
+        new(OddExplorer.Services.Words.OnWindows ? "System (C:)" : OddExplorer.Services.Words.OnMac ? "Macintosh HD" : "System", files.PathOf("Drives/System"), DriveKind.Fixed, 512_000_000_000, 208_000_000_000, true, false, "NTFS"),
         new("Archive", files.PathOf("Drives/Archive"), DriveKind.Fixed, 2_000_000_000_000, 96_000_000_000, true, false, "NTFS"),
         new("Camera card", files.PathOf("Drives/Camera"), DriveKind.Removable, 64_000_000_000, 41_000_000_000, true, true, "exFAT")
     ];

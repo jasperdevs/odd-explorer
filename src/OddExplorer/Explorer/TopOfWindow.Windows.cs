@@ -14,6 +14,7 @@ internal static class TopOfWindow
 
     /// <summary>The sidebar is below the tabs, on the same ground as everything.</summary>
     public const bool HasTallSidebar = false;
+    public static bool HasBrightPlace => false;
     public static void Ground(Sidebar sidebar, Splitter edge) { }
 
     /// <summary>Three buttons of 46.</summary>

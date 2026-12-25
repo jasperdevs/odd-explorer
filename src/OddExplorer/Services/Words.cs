@@ -10,7 +10,11 @@ internal static class Words
     internal static string Home { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
     /// <summary>What someone calls the thing in front of them on this system.</summary>
-    public static string Here => OperatingSystem.IsWindows() ? "this PC" : OperatingSystem.IsMacOS() ? "this Mac" : "this computer";
+    public static string Here => OnWindows ? "this PC" : OnMac ? "this Mac" : "this computer";
+
+    /// <summary>Whose words are used. Only a picture that is drawn somewhere else changes them.</summary>
+    internal static bool OnWindows { get; set; } = OperatingSystem.IsWindows();
+    internal static bool OnMac { get; set; } = OperatingSystem.IsMacOS();
 
     public static string T(string text) => LocalizationService.Translate(text);
     public static string T(string template, params object?[] values) => LocalizationService.Format(template, values);

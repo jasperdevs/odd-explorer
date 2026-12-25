@@ -88,6 +88,8 @@ internal static class AppThread
     public static void UseLook(string look, bool dark)
     {
         bool mac = look == "mac", isNew = System.Windows.Application.Current is null || SystemLook.IsMac != mac;
+        if (Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_GLASS") == "1")
+            (OddExplorer.Services.Words.OnWindows, OddExplorer.Services.Words.OnMac) = (false, mac);
         SystemLook.IsMac = HotkeyFormatter.IsMacStyle = mac;
         LocalizationService.ForgetLanguages();
         LocalizationService.ApplyCurrentCulture("en");

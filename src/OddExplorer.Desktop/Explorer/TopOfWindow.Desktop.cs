@@ -17,6 +17,9 @@ internal static class TopOfWindow
     /// <summary>As in Finder and in Files of GNOME: the sidebar is the left side of the window, with the buttons of the window on it.</summary>
     public const bool HasTallSidebar = true;
 
+    /// <summary>The place that is open has the color of the system on a Mac, as in OddSnap.</summary>
+    public static bool HasBrightPlace => SystemLook.IsMac;
+
     /// <summary>In macOS 26 the sidebar is a panel with some room around it. Before and after, it is the side of the window.</summary>
     internal static bool HasSidebarPanel { get; set; } = !OperatingSystem.IsMacOSVersionAtLeast(27);
 

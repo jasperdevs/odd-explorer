@@ -182,7 +182,7 @@ internal sealed class Sidebar : Border
             var back = new Border { CornerRadius = new CornerRadius(1.5) };
             back.SetResourceReference(BackgroundProperty, "ControlStrongStrokeColorDisabledBrush");
             var used = new Border { CornerRadius = new CornerRadius(1.5) };
-            used.SetResourceReference(BackgroundProperty, full > 0.92 ? "SystemFillColorCriticalBrush" : "AccentFillColorDefaultBrush");
+            used.Tag = full > 0.92 ? "SystemFillColorCriticalBrush" : "AccentFillColorDefaultBrush";
             Grid.SetColumnSpan(back, 2);
             bar.Children.Add(back);
             bar.Children.Add(used);
@@ -290,6 +290,18 @@ internal sealed class Sidebar : Border
         Paint();
     }
 
+    /// <summary>What stands on the color of the system is white.</summary>
+    private static void Color(object part, bool bright)
+    {
+        if (part is TextBlock text)
+            text.SetResourceReference(TextBlock.ForegroundProperty, bright ? "TextOnAccentFillColorPrimaryBrush" : text.Width == 20 ? "TextFillColorSecondaryBrush" : "TextFillColorPrimaryBrush");
+        else if (part is StackPanel { Children: [TextBlock name, Grid { Children: [_, Border { Tag: string color } used] }] })
+        {
+            Color(name, bright);
+            used.SetResourceReference(BackgroundProperty, bright ? "TextOnAccentFillColorPrimaryBrush" : color);
+        }
+    }
+
     private bool IsCurrent(Location place) => place.Kind == _current.Kind && (place.Kind != PageKind.Folder || Finder.Same(place.Path, _current.Path));
 
     private void Paint()
@@ -299,8 +311,11 @@ internal sealed class Sidebar : Border
         {
             bool isCurrent = !found && IsCurrent(place);
             found |= isCurrent;
+            bool bright = isCurrent && TopOfWindow.HasBrightPlace;
+            foreach (var part in ((DockPanel)line.Child!).Children)
+                Color(part, bright);
             if (isCurrent)
-                line.SetResourceReference(BackgroundProperty, "SubtleFillColorSecondaryBrush");
+                line.SetResourceReference(BackgroundProperty, bright ? "AccentFillColorDefaultBrush" : "SubtleFillColorSecondaryBrush");
             else
                 line.Background = System.Windows.Media.Brushes.Transparent;
             Marks.Outline(line, isCurrent);

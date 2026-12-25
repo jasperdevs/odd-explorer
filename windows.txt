@@ -1,23 +1,28 @@
-20261225-151551
+20261225-151650
 key Escape
 key Ctrl+L
-type C:\Users\runneradmin\Files\Job
+type C:\Users\runneradmin\Files\Mixed
 key Enter
-wait 300
-type note6
-key Ctrl+C
-key Alt+Up
-wait 300
-type Emp
-wait 900
-key Ctrl+V
-wait 900
-shell (gci *.txt,Empty/*).FullName -join ','
-key Ctrl+Z
-wait 500
-type Emp
 wait 600
-key Ctrl+Shift+N
-wait 900
+right 300 23
+wait 400
 key Escape
-shell (gci New*,Empty/*).FullName -join ','
+right 1000 23
+wait 400
+key Escape
+right 70 650
+wait 400
+key Escape
+right 70 172
+wait 400
+key Escape
+right 600 104
+wait 400
+key Escape
+right 800 830
+wait 400
+key Escape
+right 480 64
+wait 400
+key Escape
+key Escape

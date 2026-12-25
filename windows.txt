@@ -1,18 +1,24 @@
-20261225-165449
+20261225-165959
+click 900 666
+click 900 666
+wait 1500
+click 1241 131
+wait 900
+move 700 600
+click 1241 131
+wait 900
+move 700 600
+click 1241 131
+wait 900
+move 700 600
+click 1207 131
+wait 900
+move 700 600
+click 1207 131
+wait 900
+move 700 600
+click 1275 131
+wait 900
 key Escape
-click 1257 169
-wait 500
-click 1257 169
-wait 500
-click 937 169
-wait 800
-click 400 169
-wait 800
-shell $h=@(); foreach($p in 'src','dst'){ $f=[IO.File]::OpenRead("$pwd/Big/$p/movie.bin"); $f.Position=0*1GB; $s=[Security.Cryptography.IncrementalHash]::CreateHash('SHA1'); $x=[byte[]]::new(16MB); foreach($i in 1..128){ $n=$f.Read($x,0,16MB); $s.AppendData($x,0,$n) }; $h+=[Convert]::ToHexString($s.GetHashAndReset()); $f.Close() }; $h -join ' '; $h[0] -eq $h[1]
-shell $h=@(); foreach($p in 'src','dst'){ $f=[IO.File]::OpenRead("$pwd/Big/$p/movie.bin"); $f.Position=2*1GB; $s=[Security.Cryptography.IncrementalHash]::CreateHash('SHA1'); $x=[byte[]]::new(16MB); foreach($i in 1..128){ $n=$f.Read($x,0,16MB); $s.AppendData($x,0,$n) }; $h+=[Convert]::ToHexString($s.GetHashAndReset()); $f.Close() }; $h -join ' '; $h[0] -eq $h[1]
-shell $h=@(); foreach($p in 'src','dst'){ $f=[IO.File]::OpenRead("$pwd/Big/$p/movie.bin"); $f.Position=4*1GB; $s=[Security.Cryptography.IncrementalHash]::CreateHash('SHA1'); $x=[byte[]]::new(16MB); foreach($i in 1..128){ $n=$f.Read($x,0,16MB); $s.AppendData($x,0,$n) }; $h+=[Convert]::ToHexString($s.GetHashAndReset()); $f.Close() }; $h -join ' '; $h[0] -eq $h[1]
-shell 1..300 | % { "n" | Set-Content "Huge/AAA $_.txt" }; Rename-Item 'Huge/item 00001.txt' 'Huge first.txt'; Remove-Item 'Huge/item 00003.txt'
-wait 1200
-wait 1
-key Ctrl+Home
-wait 300
+click 294 99
+wait 900

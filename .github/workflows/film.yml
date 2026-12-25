@@ -1,0 +1,99 @@
+name: Film
+
+# Films the real app while a real mouse and real keys use it, and says how long everything took and what flashed.
+# Started by hand, or by pushing to the branch `film`. Then look at the sheets.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Only these scenes, as in tools/film/Scenes.cs (07-search,14-tabs). Empty for all.
+        default: ''
+  # In the message of a commit, [only 07-search,14-tabs] and [linux] do the same.
+  push:
+    branches: [film]
+
+permissions:
+  contents: read
+
+concurrency: { group: film, cancel-in-progress: true }
+
+jobs:
+  windows:
+    name: Windows at ${{ matrix.percent }} %
+    if: ${{ !contains(github.event.head_commit.message, '[linux]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        percent: [100, 150]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - name: Get Rust
+        shell: bash
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
+      # As in scripts/pack.ps1.
+      - name: Build the app
+        run: dotnet publish src/OddExplorer -c Release -r win-x64 --no-self-contained -p:PublishSingleFile=true -o app
+      - name: Build the camera
+        run: dotnet build tools/film -c Release -o camera
+      - name: Film
+        shell: pwsh
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          $only = $env:ONLY
+          if (!$only -and (git log -1 --format=%B | Out-String) -match '\[only ([0-9a-z,-]*)\]') { $only = $Matches[1] }
+          camera/film.exe app/OddExplorer.exe film --size 1920x1080 --percent ${{ matrix.percent }} --only "$only"
+          if (Test-Path film/times.md) { Get-Content film/times.md -Encoding utf8 | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: film-windows-${{ matrix.percent }}
+          path: film/
+          if-no-files-found: warn
+
+  linux:
+    name: Linux${{ matrix.compositor && ' with a compositor' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        compositor: [false, true]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - name: Get Rust
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
+      # As in scripts/pack.sh.
+      - name: Build the app
+        run: dotnet publish src/OddExplorer.Desktop -c Release -r linux-x64 --self-contained -o app
+      - name: Build the camera
+        run: dotnet build tools/film -c Release -o camera
+      - name: Get what Linux needs
+        run: bash scripts/apt.sh x11-utils xvfb openbox picom xdotool dbus-x11 x11-xserver-utils python3-dbus python3-gi libxext6 adwaita-icon-theme libgdk-pixbuf-2.0-0 librsvg2-common shared-mime-info libpoppler-glib8 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav fonts-cantarell fonts-noto-core
+      - name: Film
+        env:
+          ONLY: ${{ inputs.only }}
+          COMPOSITOR: ${{ matrix.compositor }}
+        run: |
+          export ONLY="${ONLY:-$(git log -1 --format=%B | sed -n 's/.*\[only \([0-9a-z,-]*\)\].*/\1/p')}"
+          echo 1 > /tmp/film-scheme
+          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -c 'openbox & /usr/bin/python3 tools/film/portal.py & sleep 2; xsetroot -solid "#4a6fa5"; if [ "$COMPOSITOR" = true ]; then picom --backend xrender & sleep 2; fi; camera/film app/OddExplorer film --only "$ONLY"'
+          cat film/times.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: film-linux${{ matrix.compositor && '-compositor' || '' }}
+          path: film/
+          if-no-files-found: warn

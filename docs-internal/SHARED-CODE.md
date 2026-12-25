@@ -41,7 +41,9 @@ styles in `App.xaml` go the same way.
 | `src/OddExplorer.Desktop/Own/MacIcons.cs` | `UI/MacIcons.cs` | More icons have a counterpart from macOS |
 | `src/OddExplorer.Desktop/Own/MacApp.cs` | none | We are in the Dock, with a menu. OddSnap is only in the menu bar |
 | `src/OddExplorer.Toolkit/Fonts/Icons.ttf` | `Fonts/Icons.ttf` | More icons. Made by `build-icons.py` next to it; an icon that is not in there shows nothing on Linux |
-| `src/OddExplorer.Toolkit/Wpf/DragDrop.cs` | `Wpf/DragDrop.cs` | What is held over a window also answers for the formats of the system (`text/x-moz-url`, `image/png`, `XdndDirectSave0`). Only its class `Dropped` is different |
+| `src/OddExplorer.Toolkit/Wpf/DragDrop.cs`, `DragEscape.cs` | `Wpf/DragDrop.cs` | What is held over a window also answers for the formats of the system (`text/x-moz-url`, `image/png`, `XdndDirectSave0`): its class `Dropped` is different. Escape stops a drag on X: `DoDragDrop` listens with the new `DragEscape` |
+| `src/OddExplorer.Toolkit/Wpf/Surface.cs`, `Hosting.cs` | the same | The layout is done before each picture, and windows are not black where nothing is drawn yet |
+| `src/OddExplorer.Toolkit/Wpf/XWindows.cs` | new | What Avalonia 12.2.2 keeps to itself about windows on X, by name. A test fails when an update changes those names |
 | `src/OddExplorer.Desktop/Own/SystemParts.cs` | `Services/SystemParts.cs` | Only the parts that the shared code asks for |
 | `src/OddExplorer.Desktop/Services/HotkeyService.cs` | `Services/HotkeyService.cs` | One shortcut |
 | `src/OddExplorer/UI/SettingsWindow.xaml`, `.xaml.cs` | the same | Frame, sidebar and cards are theirs. The pages are ours and are built in code |
@@ -64,3 +66,22 @@ Found here, and to be fixed there, because the toolkit is theirs:
 
 - On a Linux desktop that does not blend windows (X11 without a compositor) the round corners of menus and lists are black.
   `HostApp` asks for a see-through window without looking at `Desktop.Current.BlendsWindows`, as `WindowHost` does.
+- On Linux Escape does not stop a drag: letting go of the mouse afterwards still moves the files. Avalonia's X11 drag swallows
+  the key. Take `DragEscape.cs`, and the one line in `DragDrop.DoDragDrop`.
+- What is new or moved is drawn once before it has its place, in the corner and on top of each other. `Surface.Post` puts the
+  layout beside the pictures of Avalonia, and which comes first is chance. Now `SurfaceView.ArrangeOverride` does it, which
+  Avalonia always calls before a picture.
+- On X without a compositor a menu opens as a black box, and a window that gets larger has black stripes: the server fills what
+  is not drawn yet with the background of the window, and Avalonia sets none. `HostApp.FillEmpty` sets it. Here
+  `Own/EmptyWindows.cs` does it with a connection of its own; in OddSnap it can be a method of `IDesktop`.
+  What stays: when a window or a list has just grown, Avalonia first draws its old picture, and black beside it (`Clear` in
+  `ServerCompositionTarget`), for up to 20 ms.
+- On X a window sometimes never hears that it is active: dim buttons, and keys do nothing until the first click. It has the
+  number of the window that was active last, and Avalonia only tells about another number. `XWindows.IsNew`, called for each
+  new `WindowHost`.
+- On Linux the desktop is told the smallest size of a window without the edge or shadow around it, so making a window as small
+  as possible has the desktop and Avalonia undo each other. `XWindows.SetSmallest`, called when the frame or the size changes.
+- On Linux with a compositor, as every desktop has one, what opens at the mouse is 24 pixels too far to the left and too high:
+  Avalonia's `PlacementMode.Pointer` counts the shadow around the window. A menu has an entry under the mouse at once, and a tip
+  lies under it: the window hears that the mouse left, closes the tip, and so on, so tips are never seen and the row blinks.
+  `PopupSurface` now takes the place from `Mouse.GetPosition`.

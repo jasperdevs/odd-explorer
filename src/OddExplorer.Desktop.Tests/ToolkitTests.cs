@@ -1,0 +1,105 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Xunit;
+
+namespace OddExplorer.Tests;
+
+/// <summary>Our own versions of files of the toolkit.</summary>
+public class ToolkitTests
+{
+    /// <summary>Remembers how large it was in each picture.</summary>
+    private sealed class Seen : FrameworkElement
+    {
+        public List<(Size Size, Point At)> Pictures { get; } = [];
+        public Window? In { get; init; }
+        protected override void OnRender(DrawingContext context) => Pictures.Add((RenderSize, TransformToAncestor(In!).Transform(new Point())));
+    }
+
+    [Fact]
+    public void NothingIsDrawnBeforeItHasItsPlace() => AppThread.Run(() =>
+    {
+        AppThread.UseLook("linux", dark: true);
+        var panel = new StackPanel { Children = { new Border { Height = 40 } } };
+        var window = new Window { Width = 300, Height = 200, Content = panel };
+        window.Show();
+        try
+        {
+            AppThread.Settle();
+            var seen = new Seen { Height = 30, In = window };
+            // The picture is asked for first, as when something else moves at that moment.
+            window.Surface!.Redraw();
+            panel.Children.Add(seen);
+            AppThread.Settle();
+            Assert.NotEmpty(seen.Pictures);
+            Assert.All(seen.Pictures, picture => Assert.Equal((new Size(300, 30), new Point(0, 40)), picture));
+        }
+        finally
+        {
+            window.Close();
+            AppThread.Settle();
+        }
+    });
+
+    /// <summary>A menu opens right where the mouse is, and a tip below it: under the mouse it would close itself, again and again.</summary>
+    [Theory]
+    [InlineData(System.Windows.Controls.Primitives.PlacementMode.MousePoint, 0)]
+    [InlineData(System.Windows.Controls.Primitives.PlacementMode.Mouse, 18)]
+    public void WhatOpensAtTheMouseIsNotUnderIt(System.Windows.Controls.Primitives.PlacementMode placement, double below) => AppThread.Run(() =>
+    {
+        AppThread.UseLook("linux", dark: true);
+        var window = new Window { Width = 400, Height = 300, Content = new Border { Background = Brushes.Black } };
+        window.Show();
+        var popup = new System.Windows.Controls.Primitives.Popup { PlacementTarget = (Border)window.Content, Placement = placement, Child = new Border { Width = 60, Height = 40 } };
+        try
+        {
+            AppThread.Settle();
+            // Only we are told. Avalonia keeps its own place of the mouse, which is off by the shadow around a window.
+            System.Windows.Input.Mouse.Moved(window.Surface!, new Point(120, 90));
+            popup.IsOpen = true;
+            AppThread.Settle();
+            var view = PopupSurface.All.Single().View;
+            var at = Avalonia.VisualExtensions.TranslatePoint(view, new Avalonia.Point(), ((ViewSurface)window.Surface!).View);
+            Assert.Equal(new Avalonia.Point(120, 91 + below), at);
+        }
+        finally
+        {
+            popup.IsOpen = false;
+            window.Close();
+            AppThread.Settle();
+        }
+    });
+
+    /// <summary>Escape during a drag on X reaches into Avalonia by name. Look at DragEscape.cs when this fails after an update of it.</summary>
+    [Fact]
+    public void AvaloniaStillHasWhatEscapeNeedsDuringADrag()
+    {
+        var names = DragEscape.Names.Find();
+        Assert.NotNull(names);
+        // Everything but Escape goes on to Avalonia's own drag. This one has not begun, so it wants nothing.
+        var hear = names.Hook.PropertyType.GetMethod("TryHandleEvent")!;
+        object listener = DragEscape.Around(RuntimeHelpers.GetUninitializedObject(names.Drag), names, new TaskCompletionSource().Task);
+        object moved = Activator.CreateInstance(names.Kind.DeclaringType!)!;
+        names.Kind.SetValue(moved, Enum.ToObject(names.Kind.FieldType, 6));
+        Assert.Equal(false, hear.Invoke(listener, BindingFlags.DoNotWrapExceptions, null, [moved], null));
+    }
+
+    /// <summary>The same for a window that gets the number of the one that was active last, and for the smallest size.</summary>
+    [Fact]
+    public void AvaloniaForgetsTheActiveWindowThatHadTheSameNumber()
+    {
+        Assert.NotNull(XWindows.Tracker);
+        Assert.NotNull(XWindows.Active);
+        object tracker = RuntimeHelpers.GetUninitializedObject(XWindows.Active.DeclaringType!);
+        XWindows.Active.SetValue(tracker, (nint)7);
+        XWindows.Forget(tracker, 8);
+        Assert.Equal((nint)7, XWindows.Active.GetValue(tracker));
+        XWindows.Forget(tracker, 7);
+        Assert.Equal((nint)0, XWindows.Active.GetValue(tracker));
+        Assert.NotNull(XWindows.Window);
+        Assert.Equal(typeof(Avalonia.Thickness), XWindows.Edge?.PropertyType);
+        Assert.Equal([typeof(Avalonia.Size), typeof(Avalonia.Size)], XWindows.Limits?.GetParameters().Select(one => one.ParameterType));
+    }
+}

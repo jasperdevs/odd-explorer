@@ -67,7 +67,7 @@ namespace System.Windows
                 element.RaiseEvent(new GiveFeedbackEventArgs(allowed) { RoutedEvent = UIElement.GiveFeedbackEvent });
             try
             {
-                var effect = Clipboards.Wait(async () => await AvaloniaDrag.DoDragDropAsync(press, await ToTransfer(own), (Avalonia.Input.DragDropEffects)((int)allowed & 7)));
+                var effect = Clipboards.Wait(async () => await DragEscape.Listen(AvaloniaDrag.DoDragDropAsync(press, await ToTransfer(own), (Avalonia.Input.DragDropEffects)((int)allowed & 7))));
                 return (DragDropEffects)effect;
             }
             finally

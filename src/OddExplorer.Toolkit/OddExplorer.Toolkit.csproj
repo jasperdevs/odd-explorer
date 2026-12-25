@@ -15,7 +15,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="$(Toolkit)**\*.cs" Exclude="$(Toolkit)bin\**;$(Toolkit)obj\**" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="$(Toolkit)**\*.cs" Exclude="$(Toolkit)bin\**;$(Toolkit)obj\**;$(Toolkit)Wpf\DragDrop.cs" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- Ours: see docs-internal/SHARED-CODE.md. -->
+    <Compile Include="Wpf\DragDrop.cs;Wpf\DragEscape.cs" />
     <InternalsVisibleTo Include="OddExplorer" />
     <InternalsVisibleTo Include="OddExplorer.Desktop.Tests" />
   </ItemGroup>

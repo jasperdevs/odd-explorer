@@ -41,6 +41,7 @@ styles in `App.xaml` go the same way.
 | `src/OddExplorer.Desktop/Own/MacIcons.cs` | `UI/MacIcons.cs` | More icons have a counterpart from macOS |
 | `src/OddExplorer.Desktop/Own/MacApp.cs` | none | We are in the Dock, with a menu. OddSnap is only in the menu bar |
 | `src/OddExplorer.Toolkit/Fonts/Icons.ttf` | `Fonts/Icons.ttf` | More icons. Made by `build-icons.py` next to it; an icon that is not in there shows nothing on Linux |
+| `src/OddExplorer.Toolkit/Wpf/DragDrop.cs`, `DragEscape.cs` | `Wpf/DragDrop.cs` | Escape stops a drag on X. `DoDragDrop` listens with the new `DragEscape`, which reaches into Avalonia 12.2.2 by name; a test fails when an update changes those names |
 | `src/OddExplorer.Desktop/Own/SystemParts.cs` | `Services/SystemParts.cs` | Only the parts that the shared code asks for |
 | `src/OddExplorer.Desktop/Services/HotkeyService.cs` | `Services/HotkeyService.cs` | One shortcut |
 | `src/OddExplorer/UI/SettingsWindow.xaml`, `.xaml.cs` | the same | Frame, sidebar and cards are theirs. The pages are ours and are built in code |
@@ -56,3 +57,5 @@ From `odd-suite/design`, and why. Rules that are missing there are marked, so th
 | Missing: contrast themes | Every surface has the same color there, so what is chosen could not be told apart. It gets an outline of 2 in the highlight color: file, tab, place, filter, switched-on button (`UI/Marks.cs`) |
 | Missing: things chosen in a list | 24 % of the accent, 12 % when the list does not have the keyboard |
 | On a Mac 46 above the first line of the sidebar | The same in Settings. In the main window the sidebar goes from top to bottom, beside the tabs |
+- On Linux Escape does not stop a drag: letting go of the mouse afterwards still moves the files. Avalonia's X11 drag swallows
+  the key. Take `DragEscape.cs`, and the one line in `DragDrop.DoDragDrop`.

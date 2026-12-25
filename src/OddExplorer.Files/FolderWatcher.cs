@@ -9,7 +9,7 @@ public sealed record FolderChanges(bool ReadAgain, IReadOnlyList<string> Removed
 /// </summary>
 public sealed class FolderWatcher : IDisposable
 {
-    private const int Gather = 100, TooMany = 20_000, Burst = 100, Quiet = 500;
+    private const int Gather = 100, TooMany = 20_000, Burst = 100, Quiet = 500, Again = 1000, MostGrowing = 200;
     private static readonly HashSet<FolderWatcher> Running = [];
 
     private readonly string _path;
@@ -17,7 +17,9 @@ public sealed class FolderWatcher : IDisposable
     private readonly object _gate = new(), _telling = new();
     private readonly HashSet<string> _touched = [];
     private readonly List<(string Old, string New)> _renamed = [];
-    private readonly Timer _gather, _look, _settle;
+    private readonly Timer _gather, _look, _settle, _grow;
+    /// <summary>Files that changed just now, how they were told, and how often they have been the same since. Only with _telling.</summary>
+    private readonly Dictionary<string, (Entry Told, int Same)> _growing = [];
     private readonly bool _network, _capitalsCount = true;
     private FileSystemWatcher? _system;
     private Dictionary<string, Entry>? _known;   // only when looking again is all there is
@@ -33,6 +35,7 @@ public sealed class FolderWatcher : IDisposable
         _gather = new Timer(_ => Tell());
         _look = new Timer(_ => Look());
         _settle = new Timer(_ => Settled());
+        _grow = new Timer(_ => LookAtGrowing());
         _network = Disk.Real.IsNetwork(_path);
         if (!OperatingSystem.IsWindows()) try { _capitalsCount = Disk.Real.Facts(_path).CapitalsCount; } catch (DiskException) { }
         _self = Self();
@@ -121,7 +124,7 @@ public sealed class FolderWatcher : IDisposable
             Entry? Now(string name)
             {
                 if (now.TryGetValue(name, out var entry)) return entry;
-                try { entry = Disk.Real.Get(Paths.Join(_path, name)); } catch (DiskException) { entry = null; }
+                entry = See(name);
                 // With capitals ignored, "a.txt" would be found under its new name "A.txt".
                 if (entry is { } found)
                 {
@@ -150,7 +153,52 @@ public sealed class FolderWatcher : IDisposable
                 foreach (var (old, entry) in moved) { known.Remove(old); known[entry.Name] = entry; }
                 foreach (var entry in changed) known[entry.Name] = entry;
             }
+            foreach (var entry in changed) Follow(entry);
+            foreach (var (_, entry) in moved) Follow(entry);
             if (removed.Count + changed.Count + moved.Count > 0) Send(new(false, removed, changed, moved, false));
+        }
+    }
+
+    private Entry? See(string name)
+    {
+        string path = Paths.Join(_path, name);
+        try
+        {
+            if (Disk.Real.Get(path) is not { } entry) return null;
+            // While a program has a file open, the folder of NTFS still says the old size. Only the file itself knows.
+            if (OperatingSystem.IsWindows() && !entry.IsFolder && (entry.Flags & (EntryFlags.Link | EntryFlags.OnlineOnly)) == 0 && Disk.Real.Look(path) is { } info)
+                entry = entry with { Size = info.Entry.Size, ModifiedTicksUtc = info.Entry.ModifiedTicksUtc };
+            return entry;
+        }
+        catch (DiskException) { return null; }
+    }
+
+    /// <summary>
+    /// Who writes into a file that stays open is not reported: Windows says something at the start and when it is closed. So a file that has just
+    /// changed is looked at each second, until it has been the same for a while.
+    /// </summary>
+    private void Follow(Entry entry)
+    {
+        if (entry.IsFolder || !_growing.ContainsKey(entry.Name) && _growing.Count >= MostGrowing) return;
+        _growing[entry.Name] = (entry, 0);
+        lock (_gate) if (!_disposed && !_gone) _grow.Change(Again, Timeout.Infinite);
+    }
+
+    private void LookAtGrowing()
+    {
+        lock (_telling)
+        {
+            if (_disposed || _gone) return;
+            var changed = new List<Entry>();
+            foreach (var (name, (told, same)) in _growing.ToList())
+            {
+                // One that is gone or has another name by now is reported by the system.
+                if (See(name) is not { } now || now.Name != name || same == 3) _growing.Remove(name);
+                else if (now == told) _growing[name] = (told, same + 1);
+                else { _growing[name] = (now, 0); changed.Add(now); if (_known != null) _known[name] = now; }
+            }
+            if (_growing.Count > 0) lock (_gate) if (!_disposed) _grow.Change(Again, Timeout.Infinite);
+            if (changed.Count > 0) Send(new(false, [], changed, [], false));
         }
     }
 
@@ -228,7 +276,7 @@ public sealed class FolderWatcher : IDisposable
     private void Stop()
     {
         lock (Running) Running.Remove(this);
-        lock (_gate) { _gather.Dispose(); _look.Dispose(); _settle.Dispose(); }
+        lock (_gate) { _gather.Dispose(); _look.Dispose(); _settle.Dispose(); _grow.Dispose(); }
         _system?.Dispose();
         _system = null;
     }

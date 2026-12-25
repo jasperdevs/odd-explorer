@@ -483,9 +483,9 @@ public class CopyTests
         while (asks.Question == null) Thread.Sleep(1);
         third.Cancel();
         third.Completion.Wait();
-        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var clock = Fair.Start();
         bench.Jobs.DisposeAsync().AsTask().Wait();
-        Assert.InRange(clock.Elapsed.TotalSeconds, 0, 3);
+        Assert.InRange(clock.Seconds, 0, 3);
         Assert.All(new[] { first, second, third, asks }, j => Assert.Equal(JobState.Canceled, j.State));
         temp.NoLeftovers();
         bench.Disk.OnRead = null;

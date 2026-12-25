@@ -57,7 +57,17 @@ public sealed class FileJobs : IAsyncDisposable
     private readonly Shelf _shelf;
     /// <summary>Held by whoever compares the lists with the folder or changes both. Never waited for with _gate in hand.</summary>
     private readonly object _files = new();
-    private volatile bool _saving, _onlyLooks;
+    private volatile bool _isRead;
+    /// <summary>What whoever holds _files is doing.</summary>
+    private volatile Busy _busy;
+    private enum Busy
+    {
+        No,
+        /// <summary>Looks at the others, or sorts out what they left. That is over in a moment, and what it finds is news.</summary>
+        WithOthers,
+        /// <summary>Saves something of our own. Changed comes right after.</summary>
+        Saving,
+    }
     // What the folder says, only the heads; and complete ones that could not be saved. The last one is the next.
     private List<StoredStep> _undo = [], _redo = [];
     private List<InterruptedJob> _interrupted = [];
@@ -81,7 +91,9 @@ public sealed class FileJobs : IAsyncDisposable
         _shelf = new Shelf(options.JournalFolder, options.BeforeShelf);
         _tell = new Timer(_ => TellNow());
         _lookAtOthers = new Timer(_ => LookAtOthers());
-        Ready = Task.Factory.StartNew(ReadJournal, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        // Started when everything is in its place: its thread and the clocks can be faster than this one.
+        Ready = new Task(ReadJournal, TaskCreationOptions.LongRunning);
+        Ready.Start(TaskScheduler.Default);
     }
 
     internal FileJobsOptions Options { get; }
@@ -351,30 +363,29 @@ public sealed class FileJobs : IAsyncDisposable
     // ---- The folder that all apps share ----
 
     /// <summary>Changes the lists and the folder together. Nobody else does it at the same time, in this app or another, and what others did is known.</summary>
-    private T Changing<T>(Func<T> change)
+    private T Changing<T>(Func<T> change, bool aboutOthers = false)
     {
         lock (_files)
         {
-            if (_saving) return change();   // called from within
-            _saving = true;
+            if (_busy != Busy.No) return change();   // called from within
+            _busy = aboutOthers ? Busy.WithOthers : Busy.Saving;
             try
             {
                 using var alone = _shelf.Lock();
+                if (_shelf.Owes) _shelf.PayDebts();
                 Refresh(true, true);
                 return change();
             }
-            finally { _stamp = 0; _saving = false; }
+            finally { _stamp = 0; _busy = Busy.No; if (_shelf.Owes) LookSoon(_shelf.Patience); }
         }
     }
 
     /// <summary>For the window's own thread: one question to the system when nothing has changed, and never a wait for a slow disk.</summary>
     private void LookAgain()
     {
-        if (!Ready.IsCompleted) return;
-        // When we are saving something ourselves, Changed comes right after.
-        // Only a look at the others is over in a moment.
-        for (int i = 0; !Monitor.TryEnter(_files, 5); i++) if (_saving && (!_onlyLooks || i > 20)) return;
-        try { if (!_saving) Refresh(false, false); } finally { Monitor.Exit(_files); }
+        if (!_isRead) return;
+        for (int i = 0; !Monitor.TryEnter(_files, 5); i++) if (_busy is var busy && (busy == Busy.Saving || busy == Busy.WithOthers && i > 20)) return;
+        try { if (_busy == Busy.No) Refresh(false, false); } finally { Monitor.Exit(_files); }
     }
 
     /// <summary>Makes the lists what the folder says. Only with _files.</summary>
@@ -399,7 +410,7 @@ public sealed class FileJobs : IAsyncDisposable
         bool later = false;
         foreach (var paper in papers)
         {
-            if (paper.Owner != null || unfinished.Contains(paper.Token)) continue;
+            if (paper.Owner != null || unfinished.Contains(paper.Token) || _shelf.IsGoing(paper.File)) continue;
             bool isSame = _seen.TryGetValue(paper.Name, out var look) && look == (paper.Modified, paper.Length);
             if (paper.Kind == ".step")
             {
@@ -464,27 +475,23 @@ public sealed class FileJobs : IAsyncDisposable
 
     private bool SomebodyDied()
     {
-        lock (_files)
-        {
-            _onlyLooks = true;
-            try { return Changing(() => _hasOthers && _shelf.List() is { } papers && papers.Any(p => IsOthers(p) && !(p.Kind == ".job" ? IsRunning(p) : _shelf.IsAlive(p.Owner!)))); }
-            finally { _onlyLooks = false; }
-        }
+        return Changing(() => _hasOthers && _shelf.List() is { } papers && papers.Any(p => IsOthers(p) && !(p.Kind == ".job" ? IsRunning(p) : _shelf.IsAlive(p.Owner!))), true);
     }
 
-    /// <summary>A diary is held open by its job.</summary>
+    /// <summary>A diary is held open by its job. One that has just gone away had ended well, and there is nothing to sort out.</summary>
     private static bool IsRunning(Shelf.Paper paper)
     {
         using var held = Shelf.Hold(paper.File);
-        return held == null && File.Exists(paper.File);
+        return held == null;
     }
 
     private void Watch()
     {
         FolderWatcher? watcher = null;
         try { watcher = new FolderWatcher(Options.JournalFolder, _ => { if (!_disposed) LookAgain(); }); } catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { }
-        lock (_gate) if (!_disposed) { _watcher = watcher; return; }
+        lock (_gate) if (!_disposed) { _watcher = watcher; watcher = null; }
         watcher?.Dispose();
+        if (!_disposed) LookAgain();   // for what another app did since the first look
     }
 
     // The rest of this part is only called from within Changing.
@@ -701,7 +708,7 @@ public sealed class FileJobs : IAsyncDisposable
             });
             bool clean = journal?.End(driveIsGone) != false;
             journal?.Dispose();
-            if (clean) _shelf.Delete(journal?.Path);
+            if (clean && !_shelf.Delete(journal?.Path)) LookSoon(_shelf.Patience);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { journal?.Dispose(); }   // the journal stays, and the next start sorts it out
         if (end == JobState.Done && job.Problems.Count > 0) end = JobState.DoneWithProblems;
@@ -927,6 +934,7 @@ public sealed class FileJobs : IAsyncDisposable
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
         SortOut();
+        _isRead = true;
         // The system needs a moment to close the files of an app that was killed just now, and until then that looks like one that is still at
         // work. A command that is started right after has only this one look, so it takes a little longer.
         for (var clock = Stopwatch.StartNew(); _hasOthers && !_disposed && clock.ElapsedMilliseconds < 250; Thread.Sleep(10))
@@ -942,15 +950,15 @@ public sealed class FileJobs : IAsyncDisposable
             {
                 if (paper.Kind != ".job" || paper.Owner == _shelf.Session) continue;
                 // On this side of the lock a new diary is held as soon as it can be seen.
-                using var held = Changing(() => Shelf.Hold(paper.File));
+                using var held = Changing(() => Shelf.Hold(paper.File), true);
                 if (held == null) continue;   // a job of another running app
                 bool? isDone = false;
                 // One file that cannot be read must not hide the others. It stays where it is.
                 try { isDone = Recover(paper, held); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or ArgumentException or IndexOutOfRangeException or OverflowException) { }
                 lock (_files) if (isDone == false) _setAside.Add(paper.Name);
             }
-            Changing(FreeClaims);
-            Changing(() => { DropEmpty(null); return 0; });
+            Changing(FreeClaims, true);
+            Changing(() => { DropEmpty(null); return 0; }, true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         Tell(null, true);
@@ -983,7 +991,7 @@ public sealed class FileJobs : IAsyncDisposable
         if (lines.FirstOrDefault(l => l[0] == "O")?[1] is { } continues)
         {
             var old = _shelf.List()?.FirstOrDefault(p => p.Name == continues);
-            if (lines.Any(l => l[0] == "o")) { if (old != null) Changing(() => _shelf.Delete(old.File)); }
+            if (lines.Any(l => l[0] == "o")) { if (old != null) Changing(() => _shelf.Delete(old.File), true); }
             else if (old != null) { _shelf.Delete(paper.File); return true; }   // it had not begun, and that file says it all
         }
         var recovery = new Recovery(Options.Disk, Options.Trash, lines);
@@ -1042,6 +1050,6 @@ public sealed class FileJobs : IAsyncDisposable
             _shelf.Delete(paper.File);
             Refresh(true, true);
             return true;
-        });
+        }, true);
     }
 }

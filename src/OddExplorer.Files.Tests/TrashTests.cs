@@ -69,7 +69,7 @@ public class TrashTests
 
         // And with jobs: delete, replace, undo, redo.
         var jobs = new FileJobs(new FileJobsOptions { JournalFolder = temp["journal"] });
-        void Fine(Job? job) { Assert.True(job!.Completion.Wait(60_000)); Assert.True(job.State == JobState.Done, $"{job.Kind}: {job.State} {job.Question} {string.Join("; ", job.Problems)}"); }
+        void Fine(Job? job) { Assert.True(Fair.Wait(job!.Completion, 60)); Assert.True(job.State == JobState.Done, $"{job.Kind}: {job.State} {job.Question} {string.Join("; ", job.Problems)}"); }
         temp.File("a", "new a"); temp.File("to/a", "old a"); temp.File("d/x/y", "y");
         Fine(jobs.Copy([temp["a"]], temp["to"], new JobOptions(Choice.Replace)));
         Fine(jobs.Delete([temp["d"], temp["a"]]));

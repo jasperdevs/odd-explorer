@@ -55,6 +55,15 @@ The window:
 - On the Windows test computer menus took about 0.3 s and the start 3.8 s. A real computer was not measured
 - Linux: what was found is not bold in the list on the test computer, probably because it has no bold font. The ticks in menus were not looked at in a picture. Choosing another app when none is found
 
+Search:
+
+- macOS: after thousands of changes at the same moment the index was still not the same as the disk a minute later. Seen once in two runs of the same commit on GitHub's Intel Mac
+  (`A_burst_that_overflows_the_watcher_is_caught_up`, run 51858371986). The cause is not known. No file is touched by it, but search can miss new files or show ones that are gone
+
+A test that fails now and then on the owner's PC when all of them run one after another, and passes alone and on GitHub:
+`CloudTests.EachStateHasItsSignAndWhatIsOnItsWayIsAskedAgain` (Desktop.Tests). The made-up cloud was asked 8 times and not 6. Whether the app asks once too often or the test
+counts too early is not known.
+
 Never tried by anybody: Mac and Linux with a real person, network drives, real cloud files, real phones, ReFS, a drive that is really pulled out, a real power cut, a screen
 reader on a Mac, dragging from Outlook and browsers, Win+E on a real computer, printing and sharing, Wayland, GNOME and KDE, several screens, hard disks.
 

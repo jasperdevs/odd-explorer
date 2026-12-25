@@ -1,7 +1,11 @@
-20261225-120758
-click 422 772
-click 400 201
-key Ctrl+C
-key Ctrl+V
+20261225-120824
+double 420 393
+wheel 700 500 -22
+click 420 600
+click 420 632 Ctrl
+press 430 600
+move 440 560
+move 420 300
+release 420 300
 key Ctrl+Z
-key Alt+Up
+drag 430 600 420 300 Right

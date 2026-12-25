@@ -1,11 +1,13 @@
-20261225-122752
-shell Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
-shell Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h,uint m,IntPtr w,string l,uint f,uint t,out IntPtr r);'; $r=[IntPtr]::Zero; [void][W.U]::SendMessageTimeout([IntPtr]0xffff,0x1A,[IntPtr]::Zero,'ImmersiveColorSet',2,1000,[ref]$r)
-wait 1500
-key Ctrl+,
-wait 700
-click 1090 385
-wait 400
-key Home
+20261225-122825
 key Down
-wait 200
+key Enter
+wait 900
+key Esc
+shell Get-Process *Odd* | Select-Object -Expand ProcessName; Get-Process *Odd* | Stop-Process -Force
+wait 1000
+start
+wait 3000
+click 1276 130
+wait 500
+key Ctrl+,
+wait 1000

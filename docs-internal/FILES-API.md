@@ -53,6 +53,10 @@ enum DriveKind { Fixed, Removable, Network, Optical, Image }
 class FileJobs(FileJobsOptions options) : IAsyncDisposable       // DisposeAsync stops all jobs and waits until all files are clean; the next start offers the rest in Interrupted
     IReadOnlyList<Job> All;  void ForgetFinished();  event Action? Changed   // at most 10 times a second, any thread; also for NextUndo and Interrupted, and for what another app or command did
     Job Copy(IReadOnlyList<string> sources, string toFolder, JobOptions? options = null)
+    Task LetGo(string folder)                                    // before ejecting: what was copied there is written, and nothing there is read back any more
+    Job Compress(IReadOnlyList<string> sources, string toFolder, string name)   // a taken name gets a number
+    Job Extract(IReadOnlyList<string> archives, string? toFolder = null, JobOptions? options = null)        // null: beside each. More than one thing in it: a folder of its own
+    Job Extract(string archive, IReadOnlyList<string> inside, string toFolder, JobOptions? options = null)   // some of it ("d/a"), as if copied out of a folder
     Job Arrive(IReadOnlyList<string> staged, string toFolder, JobOptions? options = null)   // files that a drop has written into a hidden folder at the target:
                                                                                              // they only get their names; questions, Continue and Undo are those of Copy
     Job Move(IReadOnlyList<string> sources, string toFolder, JobOptions? options = null)
@@ -77,8 +81,10 @@ class Job                                                        // every proper
     IReadOnlyList<string> Sources                                // full paths it was started with; New: what it was to make; Restore: the places in the trash; Undo, Redo: empty
     UndoStep? TakenBack                                          // Undo, Redo, when ended: the step it worked on, if anything of it was really taken back; else null
     IReadOnlyList<Problem> Problems; IReadOnlyList<string> Results; Question? Question; Task Completion
+    bool IsChecking; Task Checked     // a copy is Done when all files have their names. Behind it the disk is still written, and on another drive the copy is read back. If that
+                                      // finds something, the job becomes DoneWithProblems after all. Checked ends when it is over (or at once); a command that exits should wait for it
     void Pause(); void Resume(); void Cancel(); void Skip(); Job Retry()
-enum JobKind { Copy, Move, Delete, DeleteForever, Rename, New, Link, Undo, Redo, Restore }
+enum JobKind { Copy, Move, Delete, DeleteForever, Rename, New, Link, Undo, Redo, Restore, Compress, Extract }
 enum JobState { Waiting, Counting, Running, Paused, NeedsAnswer, Checking, Done, DoneWithProblems, Canceled }
 record JobOptions(Choice? IfExists = null, bool Verify = true)
 record Problem(string Path, ProblemKind Kind, string? LockedBy = null, string? Detail = null) { bool IsNote }   // IsNote: done, but something could not be kept

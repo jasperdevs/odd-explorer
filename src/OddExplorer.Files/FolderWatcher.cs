@@ -211,6 +211,9 @@ public sealed class FolderWatcher : IDisposable
             var all = new List<Entry>();
             try { Disk.Real.List(_path, e => { if (!e.IsFolder && !e.IsLink && !Parts.IsLive(e.Name)) all.Add(e); }); } catch (DiskException) { return; }
             _recent = all.OrderByDescending(e => e.ModifiedTicksUtc).Take(MostRecent).ToDictionary(e => e.Name);
+            // Somebody may be writing to these just now, and a Mac says nothing about that either.
+            long now = DateTime.UtcNow.Ticks;
+            foreach (var entry in _recent.Values.Where(e => now - e.ModifiedTicksUtc < 10 * TimeSpan.TicksPerSecond).ToList()) Follow(entry);
         }
         var changed = new List<Entry>();
         foreach (var (name, told) in _recent.ToList())

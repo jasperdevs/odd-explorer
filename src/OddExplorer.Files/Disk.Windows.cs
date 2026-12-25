@@ -530,6 +530,34 @@ internal sealed unsafe class WindowsDisk : Disk
         if (!FlushFileBuffers(file) && Error(path) is { Kind: ProblemKind.DriveGone or ProblemKind.WriteError } e) throw e;
     }
 
+    public override void FlushContent(string path, bool alone)
+    {
+        // Whoever wants to rename or delete it meanwhile can.
+        using var file = CreateFile(Paths.Raw(path), GenericWrite, ShareAll, 0, OpenExisting, OpenReparsePoint, 0);
+        if (file.IsInvalid) throw Error(path, true);
+        IoStatus status;
+        // 1: only the content. The rest would make the drive write its diary for each file, one after the other.
+        if (!alone && NtFlushBuffersFileEx(file, 1, null, 0, &status) == 0) return;
+        if (!FlushFileBuffers(file)) throw Error(path, true);
+    }
+
+    public override Source OpenPastMemory(string path)
+    {
+        var file = CreateFile(Paths.Raw(path), GenericRead, ShareAll, 0, OpenExisting, NoBuffering | Sequential, 0);
+        if (file.IsInvalid) { var e = Error(path); file.Dispose(); throw e; }
+        int low = 1;   // what a person waits for goes first
+        SetFileInformationByHandle(file, 12, &low, 4);
+        return new WindowsSource(path, file);
+    }
+
+    public override void SettleAll(string folder)
+    {
+        // The content is with the drive already (FlushContent). Sizes and names are in the diary of NTFS, and any flush writes all of that and then
+        // empties the memory of the drive. The right to add files, which this job has just used, is enough for it.
+        using var file = CreateFile(Paths.Raw(folder), 0x2 | ReadAttributes, ShareAll, 0, OpenExisting, BackupSemantics, 0);
+        if (file.IsInvalid || !FlushFileBuffers(file)) throw Error(folder, true);
+    }
+
     // ---- Content ----
 
     internal static int Read(SafeFileHandle file, long offset, Span<byte> buffer, string path)

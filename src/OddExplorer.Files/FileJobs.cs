@@ -16,6 +16,8 @@ public sealed class FileJobsOptions
     internal Disk Disk { get; init; } = Disk.Real;
     /// <summary>For tests: true from the moment on in which the app is "killed". Nothing is written down after that.</summary>
     internal Func<bool>? IsCut { get; init; }
+    /// <summary>For tests: when the computer was started.</summary>
+    internal Func<long>? BootTime { get; init; }
     /// <summary>For tests: before each change in the journal folder. What it throws is as if that change had failed.</summary>
     internal Action? BeforeShelf { get; init; }
 }
@@ -89,6 +91,7 @@ public sealed class FileJobs : IAsyncDisposable
     {
         Options = options;
         _shelf = new Shelf(options.JournalFolder, options.BeforeShelf);
+        Behind = new Behind(this);
         _tell = new Timer(_ => TellNow());
         _lookAtOthers = new Timer(_ => LookAtOthers());
         // Started when everything is in its place: its thread and the clocks can be faster than this one.
@@ -97,6 +100,41 @@ public sealed class FileJobs : IAsyncDisposable
     }
 
     internal FileJobsOptions Options { get; }
+    internal Behind Behind { get; }
+    /// <summary>Somebody waits for a disk.</summary>
+    internal bool IsBusy { get { lock (_gate) return _all.Any(j => j.Drives != null && j.State is JobState.Counting or JobState.Running or JobState.Checking); } }
+
+    /// <summary>Before a drive is ejected: ends when everything that was copied to it is written, and nothing there is read back any more. <paramref name="folder"/>: the drive, or any folder.</summary>
+    public Task LetGo(string folder) => Behind.LetGo(Paths.Full(folder));
+
+    /// <summary>It was forgotten already, but now there is something to say.</summary>
+    internal void ShowAgain(Job job) { lock (_gate) if (job.IsFinished && !_all.Contains(job)) _all.Add(job); }
+    internal void Drop(string file) => Changing(() => _shelf.Delete(file));
+
+    /// <summary>A copy turned out to be wrong and was removed, after its job had ended. Its step must not look for it.</summary>
+    internal void NotThere(string? token, string path, Entry entry)
+    {
+        if (token == null) return;
+        Changing(() =>
+        {
+            StoredStep? head;
+            lock (_gate) head = _undo.Concat(_interrupted.Select(i => i.Step)).FirstOrDefault(s => s.Name.Contains("-" + token + "."));
+            if (head == null || Whole(head) is not { } step) return 0;   // taken back just now, or by another app
+            for (int i = 0; i < step.Actions.Count; i++)
+            {
+                if (step.Actions[i] is not { What: Did.Made } made || !IsIn(path, made.Path)) continue;
+                var digest = made.Digest;
+                if (path != made.Path) digest.Take(path[(made.Path.Length + 1)..].Replace(Paths.Separator, '/'), entry);
+                List<Done> now = [.. step.Actions];
+                if (path == made.Path) now.RemoveAt(i); else now[i] = made with { Digest = digest };
+                step.Actions = now;
+                if (now.Count == 0) { lock (_gate) _undo.Remove(head); _shelf.Delete(step.File); }
+                else if (step.File != null) try { Journal.Save(_shelf, step.File, step); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                break;
+            }
+            return 0;
+        });
+    }
 
     /// <summary>All jobs of this run, oldest first, until ForgetFinished.</summary>
     public IReadOnlyList<Job> All { get { lock (_gate) return [.. _all]; } }
@@ -683,7 +721,7 @@ public sealed class FileJobs : IAsyncDisposable
                 Changing(() => _shelf.Delete(step.File));
                 throw new StoppedException();
             }
-            Journal Begin() => new(Options.JournalFolder, job.Kind, job.Step?.Kind ?? job.Kind, job.Kind == JobKind.Undo, job.Work, job.Step?.File == null ? null : job.Step.Name, Options.IsCut, _shelf.Session, job.TakesOver);
+            Journal Begin() => new(Options.JournalFolder, job.Kind, job.Step?.Kind ?? job.Kind, job.Kind == JobKind.Undo, job.Work, job.Step?.File == null ? null : job.Step.Name, Options.IsCut, _shelf.Session, job.TakesOver, Options.BootTime?.Invoke());
             // Elsewhere a file is there for a moment before it is held, and somebody could take the job for a dead one.
             journal = OperatingSystem.IsWindows() ? Begin() : Changing(Begin);
             if (job.Step != null) journal.Undoing(job.Step.Actions.Count);
@@ -707,7 +745,10 @@ public sealed class FileJobs : IAsyncDisposable
         worker?.Dispose();
         try { if (halves.Count > 0) Join(worker!.Actions, halves, [.. job.Step!.Actions.Where((_, i) => !worker.Undone.Contains(i))]); }
         catch (Exception e) { job.Add(new Problem(job.CurrentPath ?? "", ProblemKind.Other, null, e.ToString())); }
-        if (Options.IsCut?.Invoke() == true) { journal?.Dispose(); job.Finish(JobState.Canceled); return; }
+        var late = worker?.Late;
+        void Hand() { if (late != null) Behind.Add(late, worker!.TakeFresh(), true); }
+        if (Options.IsCut?.Invoke() == true) { journal?.Dispose(); job.Finish(JobState.Canceled, late != null); Hand(); return; }
+        bool outlives = false;
         try
         {
             if (worker != null)
@@ -736,14 +777,22 @@ public sealed class FileJobs : IAsyncDisposable
                 return 0;
             });
             bool clean = journal?.End(driveIsGone) != false;
-            journal?.Dispose();
-            if (clean && !_shelf.Delete(journal?.Path)) LookSoon(_shelf.Patience);
+            if (clean && late != null) { outlives = true; Changing(() => { journal!.Outlive(); return 0; }); }
+            else
+            {
+                journal?.Dispose();
+                if (clean && !_shelf.Delete(journal?.Path)) LookSoon(_shelf.Patience);
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { journal?.Dispose(); }   // the journal stays, and the next start sorts it out
         if (end == JobState.Done && job.Problems.Count > 0) end = JobState.DoneWithProblems;
         lock (_gate) { job.Drives = null; Monitor.PulseAll(_gate); }
         job.LeftLane.Set();
-        job.Finish(end);
+        // First, so that who sees the end of the job and ejects the drive finds it there.
+        if (outlives) Behind.Add(late!, worker!.TakeFresh(), false);
+        job.Finish(end, outlives);
+        if (outlives) Hand(); else if (late != null) Behind.Abandon(late);
+        if (job is { TakesOver: true, Results.Count: > 0 }) Behind.Write(job.Results);
     }
 
     /// <summary>Makes the step for Undo out of what was done, and for Undo itself the one for Redo.</summary>
@@ -946,6 +995,7 @@ public sealed class FileJobs : IAsyncDisposable
         await Ready.ConfigureAwait(false);
         await _cleaning.ConfigureAwait(false);
         await Task.WhenAll(All.Select(j => j.Completion)).ConfigureAwait(false);
+        await Task.Run(Behind.Dispose).ConfigureAwait(false);
         await _lookAtOthers.DisposeAsync().ConfigureAwait(false);
         await _tell.DisposeAsync().ConfigureAwait(false);
         lock (_files) _shelf.Dispose();
@@ -988,6 +1038,7 @@ public sealed class FileJobs : IAsyncDisposable
             }
             Changing(FreeClaims, true);
             Changing(() => { DropEmpty(null); return 0; }, true);
+            foreach (string file in _shelf.Late()) Behind.Add(() => SortOutLate(file));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         Tell(null, true);
@@ -1010,21 +1061,40 @@ public sealed class FileJobs : IAsyncDisposable
         return 0;
     }
 
+    private bool WasOff(List<string[]> lines) => lines.Count > 0 && Journal.WasOff(lines[0], Options.BootTime?.Invoke() ?? Journal.BootTime());
+
+    /// <summary>A copy had ended well and its app is gone, but not everything was certainly on the disk. If the power was not gone since then, the system still has it all.</summary>
+    private void SortOutLate(string file)
+    {
+        using var held = Shelf.Hold(file);
+        if (held == null) return;   // that app is alive
+        var lines = Journal.ReadLines(held);
+        if (WasOff(lines)) { if (!new Recovery(Options.Disk, Options.Trash, lines, held, true).Run()) return; }
+        else Behind.WriteNow([.. Recovery.Unsettled(lines).Select(p => p.Target)]);
+        Drop(file);
+    }
+
     /// <summary>false: not in this run. null: soon, another app has something of it in hand.</summary>
     private bool? Recover(Shelf.Paper paper, FileStream held)
     {
-        byte[] data = new byte[held.Length];
-        held.ReadExactly(data);
-        var lines = Journal.ReadLines(System.Text.Encoding.UTF8.GetString(data));
-        if (lines.LastOrDefault()?[0] == "E") { _shelf.Delete(paper.File); return true; }   // it had finished, only the file was left
+        var lines = Journal.ReadLines(held);
+        // It had finished, only the file was left. Or it was just about to get its other name (Journal.Outlive).
+        var loose = lines.Any(l => l[0] == "E") ? Recovery.Unsettled(lines) : null;
+        if (loose != null && (loose.Count == 0 || !WasOff(lines)))
+        {
+            if (loose.Count > 0) Behind.Write([.. loose.Select(p => p.Target)]);
+            _shelf.Delete(paper.File);
+            return true;
+        }
         if (lines.FirstOrDefault(l => l[0] == "O")?[1] is { } continues)
         {
             var old = _shelf.List()?.FirstOrDefault(p => p.Name == continues);
             if (lines.Any(l => l[0] == "o")) { if (old != null) Changing(() => _shelf.Delete(old.File), true); }
             else if (old != null) { _shelf.Delete(paper.File); return true; }   // it had not begun, and that file says it all
         }
-        var recovery = new Recovery(Options.Disk, Options.Trash, lines);
+        var recovery = new Recovery(Options.Disk, Options.Trash, lines, held, WasOff(lines));
         if (!recovery.Run()) return false;   // a drive is not there now: next time
+        if (!WasOff(lines) && Recovery.Unsettled(lines) is { Count: > 0 } fresh) Behind.Write([.. fresh.Select(p => p.Target)]);
         if (recovery.OnlyLeftovers) { _shelf.Delete(paper.File); return true; }
         var step = recovery.Step;
         string number = paper.Name.Split('-')[0];

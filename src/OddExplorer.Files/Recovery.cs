@@ -6,7 +6,10 @@ namespace OddExplorer.Files;
 /// Reads the journal of a job that was cut off and brings the disk into a clean state. The rule: what exists only once is never removed.
 /// A half copy goes only when its original is still there; a file of the person that stands under a strange name gets a real one again.
 /// </summary>
-internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines)
+/// <param name="lines">Of the diary.</param>
+/// <param name="diary">Open, at the end of the last good line: for what is done now.</param>
+/// <param name="wasOff">The power was gone since then, or may have been.</param>
+internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines, FileStream? diary = null, bool wasOff = false)
 {
     public StoredStep Step { get; private set; } = null!;
     /// <summary>For an Undo that was cut off: the file of the step it was taking back.</summary>
@@ -17,14 +20,27 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines)
     /// <summary>The job had ended in good order, except that its drive was gone.</summary>
     public bool OnlyLeftovers { get; private set; }
 
-    private sealed record HalfCopy(string At, string Source, string Target, bool IsTaken);
+    internal sealed record HalfCopy(string At, string Source, string Target, bool IsTaken);
+
+    /// <summary>The copies that may not be on the disk yet.</summary>
+    public static List<HalfCopy> Unsettled(List<string[]> lines)
+    {
+        var all = new List<HalfCopy>();
+        string folder = "", sourceFolder = "";
+        int settled = 0;
+        foreach (string[] f in lines)
+            if (f[0] == "D") (folder, sourceFolder) = (f[1], f[2]);
+            else if (f[0] == "P") all.Add(new HalfCopy(Paths.Join(folder, f[1]), Paths.Join(sourceFolder, f[2]), Paths.Join(folder, f[3]), f[4] == "1"));
+            else if (f[0] == "Y") settled = int.Parse(f[1], CultureInfo.InvariantCulture);
+        return [.. all.Skip(settled).Where(p => !p.IsTaken)];
+    }
 
     /// <summary>false: a drive that it needs is not there now.</summary>
     public bool Run()
     {
         if (lines.Count == 0 || lines[0][0] != "H") { Step = new StoredStep { Kind = JobKind.Copy }; return true; }   // cut off before it began
         string[] head = lines[0];
-        OnlyLeftovers = lines[^1][0] == "C";
+        OnlyLeftovers = lines[^1][0] == "C" || lines.Any(l => l[0] is "E" or "C");
         var running = Enum.Parse<JobKind>(head[2]);
         Undoes = head[6] == "" ? null : head[6];
         Step = new StoredStep { Kind = Enum.Parse<JobKind>(head[3]), ForRedo = head[4] == "1", StartedUtc = new DateTime(long.Parse(head[5], CultureInfo.InvariantCulture), DateTimeKind.Utc) };
@@ -99,6 +115,9 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines)
         var newFolders = new HashSet<string>(folders.Select(f => f.To));
         void Did(Done done) { if (!OnlyLeftovers) Step.Actions.Add(done); }
 
+        // Before anything counts what is there.
+        if (wasOff) foreach (var part in Unsettled(lines)) if (Look(part.At) == null) Mend(part);
+
         if (!OnlyLeftovers) FindTrashed();
 
         foreach (var (item, to, was) in restored)
@@ -154,6 +173,7 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines)
             if (running is not (JobKind.New or JobKind.Link or JobKind.Compress) && source is { } s && (s.Size != there.Size || Math.Abs(s.Modified - there.Modified) > 2 * TimeSpan.TicksPerSecond)) continue;   // not from this job
             var digest = Digest.Of(disk, part.Target)!.Value;
             Did(carries ? new Done(Files.Did.Carried, part.Source, part.Target, digest) : new Done(Files.Did.Made, part.Target, null, digest, From: part.Source));
+            known.Add(part.Target);   // a copy that was mended is in the diary twice
         }
 
         if (OnlyLeftovers) return true;
@@ -187,6 +207,36 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines)
             return true;
         }
 
+        // The power went away between the name and the content. Such a file has the date of its original, and what differs is missing: zeros, or the end.
+        // So nothing is in it that the original does not have. It is copied again.
+        void Mend(HalfCopy part)
+        {
+            try
+            {
+                if (Look(part.Target) is not { Entry: { IsFolder: false, IsLink: false } } there || Look(part.Source) is not { Entry: { IsFolder: false, IsLink: false } } whole) return;
+                if (there.IsSameFile(whole) || there.Size > whole.Size || Math.Abs(whole.Modified - there.Modified) > 2 * TimeSpan.TicksPerSecond) return;
+                bool torn = there.Size < whole.Size;
+                byte[] left = new byte[1 << 16], right = new byte[1 << 16];
+                using (var source = disk.Open(part.Source))
+                using (var copy = disk.Open(part.Target))
+                    for (long at = 0; at < there.Size;)
+                    {
+                        int n = source.Read(at, left), m = 0;
+                        for (int more; m < n && (more = copy.Read(at + m, right.AsSpan(m, n - m))) > 0;) m += more;
+                        if (n == 0 || m < n && at + m < there.Size) return;
+                        for (int i = 0; i < m; i++)
+                            if (left[i] != right[i]) { if (right[i] != 0) return; torn = true; }
+                        at += n;
+                    }
+                if (!torn) return;
+                string token = Parts.NewToken();
+                try { if (Renewal.Do(disk, token, 1, Say, part.Source, part.Target, there, false, CancellationToken.None)) return; } catch (DiskException) { }
+                // No room, say. A file that only looks like one is worse than none.
+                disk.DeleteFile(part.Target, there);
+            }
+            catch (DiskException) { }   // it stays, and the person is asked about it when the job goes on
+        }
+
         void FindTrashed()
         {
             // Before the new files: what was put away made room for one of them, and Undo goes backwards.
@@ -200,6 +250,13 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines)
     }
 
     private Info? Look(string at) => disk.Look(at);
+
+    private void Say(string[] line)
+    {
+        if (diary == null) return;
+        diary.Write(System.Text.Encoding.UTF8.GetBytes(Journal.Encode(line)));
+        diary.Flush(true);
+    }
 
     /// <summary>For an Undo that was cut off right after it had taken this back, and before it could write that down.</summary>
     public bool IsTakenBack(Done done)

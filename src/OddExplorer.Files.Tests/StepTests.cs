@@ -142,8 +142,9 @@ public class PulledDriveTests : StepTests
             var job = bench.Run(scene.Work(bench), _ => Choice.Skip);
             bench.Disk.Fault = null;
             string where = $"{scene.Name}, drive gone at step {step} ({at})";
-            Assert.True(job.IsFinished && (at == "" || job.Problems.Count > 0), where);
             drive.Gone = false;
+            // All was written and only the reading back was left: then there is nothing to tell.
+            Assert.True(job.IsFinished && (at == "" || job.Problems.Count > 0 || at.StartsWith("read") && Same(last, bench.Tree())), where);
             Safe(bench, scene, before, where);
             bench.Restart();
             Safe(bench, scene, before, where + ", restarted");
@@ -165,8 +166,10 @@ public class KilledBeforeStepTests : StepTests
                 bench.Disk.CutAfter = after;
                 bench.Disk.CutAt = step;
                 bench.Run(scene.Work(bench));
-                string where = $"{scene.Name}, killed {(after ? "after" : "before")} step {step}";
+                bool power = (step + answer) % 2 == 0;
+                string where = $"{scene.Name}, {(power ? "without power" : "killed")} {(after ? "after" : "before")} step {step}";
                 Safe(bench, scene, before, where);
+                if (power) bench.Disk.LosePower();
                 bench.Restart();
                 Safe(bench, scene, before, where + ", restarted");
                 bench.Temp.NoLeftovers();

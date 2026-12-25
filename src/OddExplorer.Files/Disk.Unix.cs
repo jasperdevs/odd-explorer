@@ -323,6 +323,26 @@ internal abstract unsafe class UnixDisk : Disk
         FlushFile((int)file.DangerousGetHandle(), true, false, path);
     }
 
+    public override void FlushContent(string path, bool alone)
+    {
+        if (!alone && OperatingSystem.IsLinux()) return;   // SettleAll writes everything that is in memory there
+        using var file = OpenFor(path, Reading, false);
+        FlushFile((int)file.DangerousGetHandle(), alone, false, path);
+    }
+
+    public override Source OpenPastMemory(string path)
+    {
+        var source = (UnixSource)Open(path);
+        Forget(source.Number);
+        return source;
+    }
+
+    public override void SettleAll(string folder)
+    {
+        using var file = OpenFor(folder, OpeningFolder, false);
+        FlushFile((int)file.DangerousGetHandle(), true, true, folder);
+    }
+
     protected SafeFileHandle OpenFor(string path, int flags, bool writing, uint mode = 0)
     {
         fixed (byte* p = Libc.Bytes(path))

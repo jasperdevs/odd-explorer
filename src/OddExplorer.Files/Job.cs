@@ -137,6 +137,15 @@ public sealed class Job
     public Question? Question { get { lock (_gate) return _question; } }
     /// <summary>Ends when the job has finished, however it went. Never fails.</summary>
     public Task Completion => _completion.Task;
+    /// <summary>
+    /// A copy that is done, and behind it the disk is still written and, on another drive, the copy is read back and compared. Nobody has to wait for that.
+    /// If something is wrong with it, the job gets a problem and becomes DoneWithProblems after all.
+    /// </summary>
+    public bool IsChecking { get { lock (_gate) return _isChecking; } }
+    private bool _isChecking;
+    /// <summary>Ends when that is over too, or was given up because the app is closed. For a command that says "checked". Never fails.</summary>
+    public Task Checked => _checked.Task;
+    private readonly TaskCompletionSource _checked = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public void Pause()
     {
@@ -294,10 +303,31 @@ public sealed class Job
         }
     }
 
-    internal void Finish(JobState state)
+    /// <param name="checks">Something goes on behind it, until EndLate.</param>
+    internal void Finish(JobState state, bool checks = false)
     {
-        lock (_gate) { _state = state; _left = -1; BytesPerSecond = 0; CurrentPath = null; }
+        lock (_gate) { _state = state == JobState.Done && _problems.Count > 0 ? JobState.DoneWithProblems : state; _left = -1; BytesPerSecond = 0; CurrentPath = null; _isChecking = checks; }
         _jobs.Tell(this, true);
         _completion.TrySetResult();
+        if (!checks) _checked.TrySetResult();
+    }
+
+    /// <summary>A problem that is found after the end.</summary>
+    internal void AddLate(Problem problem)
+    {
+        lock (_gate)
+        {
+            _problems.Add(problem);
+            if (_state == JobState.Done) _state = JobState.DoneWithProblems;
+        }
+        _jobs.ShowAgain(this);
+        _jobs.Tell(this, true);
+    }
+
+    internal void EndLate()
+    {
+        lock (_gate) _isChecking = false;
+        _jobs.Tell(this, true);
+        _checked.TrySetResult();
     }
 }

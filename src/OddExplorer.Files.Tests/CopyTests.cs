@@ -4,6 +4,114 @@ namespace OddExplorer.Files.Tests;
 
 public class CopyTests
 {
+    /// <summary>Copies get their names before the disk has them, and the disk is waited for behind the job. So the power can go away in between, also when the job has ended.</summary>
+    [Theory, InlineData(false, false), InlineData(true, false), InlineData(true, true)]
+    public void Copies_survive_the_end_of_the_power(bool tree, bool otherDrive)
+    {
+        int steps = 0, torn = 0;
+        for (int round = 0; round < 12; round++)
+        {
+            using var bench = new Bench();
+            var temp = bench.Temp;
+            for (int i = 0; i < 40; i++) temp.File($"from/{i % 3}/{i}", new string((char)('a' + i % 26), 10 + i * 300));
+            if (otherDrive) bench.Drive("to"); else temp.Folder("to");
+            string[] sources = tree ? [temp["from"]] : [.. Enumerable.Range(0, 40).Select(i => temp[$"from/{i % 3}/{i}"])];
+            bench.Jobs.Ready.Wait();
+            bench.Disk.StepCount = 0;
+            if (round > 0) bench.Disk.CutAt = steps * (round + 4) / 16;
+            var job = bench.Run(bench.Jobs.Copy(sources, temp["to"]));
+            if (round == 0) { steps = bench.Disk.StepCount; bench.Fine(job); bench.Disk.LosePower(); Assert.Equal(0, bench.Disk.Torn); continue; }   // all of it was waited for
+            Assert.True(bench.Disk.IsCut);
+            bench.Disk.LosePower();
+            torn += bench.Disk.Torn;
+            bench.Restart();
+            temp.NoLeftovers();
+            var was = temp.Tree().Where(f => f.Key.StartsWith("from/") && !f.Key.EndsWith('/')).ToDictionary(f => Path.GetFileName(f.Key), f => f.Value);
+            foreach (var (path, content) in temp.Tree().Where(f => f.Key.StartsWith("to/") && !f.Key.EndsWith('/'))) Assert.True(was[Path.GetFileName(path)] == content, $"cut at {bench.Disk.CutAt}: {path} is not whole");
+            // Nobody is asked anything, and nothing is missing.
+            if (bench.Jobs.Interrupted.Count > 0) bench.Fine(bench.Jobs.Interrupted[0].Continue());
+            Assert.Equal(40, temp.Tree().Count(f => f.Key.StartsWith("to/") && !f.Key.EndsWith('/') && was[Path.GetFileName(f.Key)] == f.Value));
+            for (int i = 0; bench.Jobs.NextUndo is { } next; i++) { bench.Fine(bench.Jobs.Undo(), _ => Choice.Continue); Assert.True(i < 5, $"round {round}: Undo never ends with {next}\n{bench.Disk.Trail()}"); }
+            Assert.DoesNotContain(temp.Tree(), f => f.Key.StartsWith("to/") && f.Key != "to/");
+        }
+        Assert.True(torn > 20, $"Only {torn}");
+    }
+
+    /// <summary>What a person does while a copy is still written and checked behind its job. None of it waits, except where a file could get lost.</summary>
+    [Fact]
+    public async Task The_work_behind_a_copy_is_in_nobodys_way()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        string drive = bench.Drive("drive"), a = temp.File("a", new string('a', 9000)), b = temp.File("b", "b");
+        var before = bench.Tree();
+        var gates = new Dictionary<string, ManualResetEventSlim> { ["flush content"] = new(true), ["read back"] = new(true) };
+        using var here = new SemaphoreSlim(0);
+        bench.Disk.Fault = (step, _) => { if (gates.TryGetValue(step, out var gate) && !gate.IsSet) { here.Release(); gate.Wait(); } return null; };
+
+        // Taken back while it is checked: the check just ends.
+        gates["read back"].Reset();
+        var job = bench.Run(bench.Jobs.Copy([a, b], drive), waits: false);
+        Assert.Equal((JobState.Done, true, false), (job.State, job.IsChecking, job.Checked.IsCompleted));
+        Assert.Equal("b", temp.Text("drive/b"));
+        here.Wait();
+        bench.Run(bench.Jobs.Undo()!, _ => Choice.Continue, waits: false);
+        gates["read back"].Set();
+        await job.Checked;
+        Assert.Equal((JobState.Done, false), (job.State, job.IsChecking));
+        Assert.Equal(before, bench.Tree());
+
+        // Changed by a person meanwhile: it is theirs, also when it is not what was copied.
+        gates["read back"].Reset();
+        job = bench.Run(bench.Jobs.Copy([a, b], drive), waits: false);
+        while (here.CurrentCount > 0) here.Wait();
+        File.WriteAllText(temp["drive/a"], "mine"); File.WriteAllText(temp["drive/b"], "mine too");
+        gates["read back"].Set();
+        await job.Checked;
+        Assert.Equal((JobState.Done, "mine", "mine too"), (job.State, temp.Text("drive/a"), temp.Text("drive/b")));
+        File.Delete(temp["drive/a"]); File.Delete(temp["drive/b"]);
+
+        // The original goes for good only when the copy is on the disk.
+        gates["flush content"].Reset();
+        bench.Run(bench.Jobs.Copy([b], drive), waits: false);
+        var delete = bench.Jobs.Delete([b], true);
+        while (delete.Question == null) Thread.Sleep(1);
+        delete.Question!.Answer(Choice.Continue);
+        Thread.Sleep(200);
+        Assert.True(temp.Has("b") && !delete.IsFinished);
+        gates["flush content"].Set();
+        bench.Fine(delete);
+        Assert.False(temp.Has("b"));
+
+        // A drive that is about to be ejected: written, and not read any more.
+        gates["flush content"].Reset();
+        job = bench.Run(bench.Jobs.Copy([a], drive), waits: false);
+        var free = bench.Jobs.LetGo(drive);
+        Thread.Sleep(100);
+        Assert.False(free.IsCompleted);
+        gates["flush content"].Set();
+        await free;
+        await job.Checked;
+        Assert.Equal(JobState.Done, job.State);
+        File.Delete(temp["drive/a"]);
+
+        // Closed in the middle: no question at the next start, and nothing is left of it.
+        gates["flush content"].Reset();
+        while (here.CurrentCount > 0) here.Wait();
+        job = bench.Run(bench.Jobs.Copy([a], drive), waits: false);
+        here.Wait();
+        var close = bench.Jobs.DisposeAsync().AsTask();
+        await Task.Delay(50);
+        gates["flush content"].Set();
+        await close;
+        bench.Restart();
+        Assert.Empty(bench.Jobs.Interrupted);
+        Assert.Equal(temp.Text("a"), temp.Text("drive/a"));
+        Assert.Empty(Directory.GetFiles(temp["_journal"], "*.late").Concat(Directory.GetFiles(temp["_journal"], "*.job")));
+        bench.Fine(bench.Jobs.Undo(), _ => Choice.Continue);
+        Assert.False(temp.Has("drive/a"));
+    }
+
     /// <summary>What a mail program gave was written into a hidden folder of the target already. It is not copied a second time.</summary>
     [Fact]
     public void What_arrived_only_gets_its_name()

@@ -3,8 +3,8 @@ namespace OddExplorer.Files;
 internal sealed partial class Worker
 {
     // Many small files are written side by side and share one wait for the disk. Large ones go alone, with reading ahead.
-    private const int BatchFiles = 96, Block = 1 << 20;
-    private const long BatchBytes = 24 << 20, Large = 4 << 20;
+    private const int BatchFiles = 96, StraightFiles = 512, Block = 1 << 20;
+    private const long BatchBytes = 24 << 20, StraightBytes = 64 << 20, Large = 4 << 20;
     private static readonly int SideBySide = Math.Clamp(Environment.ProcessorCount, 2, 8);
 
     /// <summary>A folder that this job makes, with everything in it: one action for Undo.</summary>
@@ -36,6 +36,8 @@ internal sealed partial class Worker
         public string? Lost;
         public IOException? Error;
         public bool LeftOut;
+        public bool Straight;                    // it has its name, and the rest is done behind the job
+        public bool Checks;
     }
 
     private sealed record Arrival(string Source, Info Before, string Target, Info After, Item Again);
@@ -620,7 +622,7 @@ internal sealed partial class Worker
         _batch.Add(file);
         _batchTargets.Add(Key(file.Target));
         _batchBytes += file.Entry.Size;
-        if (large || _batch.Count >= BatchFiles || _batchBytes >= BatchBytes) RunBatch();
+        if (large || _batch.Count >= (_move ? BatchFiles : StraightFiles) || _batchBytes >= (_move ? BatchBytes : StraightBytes)) RunBatch();
     }
 
     private void RunBatch()
@@ -650,7 +652,34 @@ internal sealed partial class Worker
     }
 
     /// <summary>
-    /// Copies some files completely: all are written, all are on the disk, all are checked, and only then does each get its name.
+    /// The original stays and nothing makes room for the copy: it gets its name as soon as it is written. The disk is waited for behind the job, and there it is
+    /// checked too (Behind). When the power goes away before that, Recovery finds what is not whole and copies it again.
+    /// </summary>
+    private bool GoesStraight(FileCopy file) => !_move && file.Old == null;
+
+    /// <summary>What goes on behind this job. null: nothing.</summary>
+    public Late? Late { get; private set; }
+    private List<Fresh> _fresh = [];
+    private long _freshBytes;
+    public List<Fresh> TakeFresh() { var all = _fresh; _fresh = []; _freshBytes = 0; return all; }
+
+    private void Remember(List<FileCopy> files)
+    {
+        foreach (var file in files)
+        {
+            if (!file.Straight || file.After is not { } after) continue;
+            _fresh.Add(new Fresh(file.Source, file.Target, after, file.Read, file.Hash, file.Data, file.Checks, file.Again));
+            _freshBytes += file.Read;
+        }
+        if (_fresh.Count == 0) return;
+        Late ??= new Late(job, journal);
+        // In a long copy now and then, so that not all of it is in doubt when the power goes away.
+        if (_fresh.Count >= 10_000 || _freshBytes >= 1L << 30) jobs.Behind.Add(Late, TakeFresh(), false);
+    }
+
+    /// <summary>
+    /// Copies some files completely. Those of an ordinary copy: see GoesStraight. The others: all are written, all are on the disk, all are checked,
+    /// and only then does each get its name.
     /// </summary>
     private void CopyFiles(List<FileCopy> files)
     {
@@ -668,6 +697,7 @@ internal sealed partial class Worker
             // A full disk is no reason to lose the files that did fit.
             foreach (var file in files.Where(f => f.Error is DiskException { Kind: ProblemKind.NoSpace }).ToList()) TryWithMoreRoom(file);
 
+            foreach (var file in files) if (file.Straight) _made.Add(Key(file.Target));
             var good = files.Where(f => f.Part != null).ToList();
             SideBy([.. good.Where(f => f.Old == null)], f => f.Part!.Place(f.Target));   // a name that is taken by now: see below
             // Closed at once: a question can stay open for long, and what has its name should be usable meanwhile.
@@ -679,10 +709,13 @@ internal sealed partial class Worker
             SideBy(good, f => f.Part?.Dispose());   // from here on it is an ordinary file
             SideBy([.. good.Where(f => f.Part?.Placed == true)], f => f.After = _disk.Need(f.Target));
         }
-        finally { foreach (var file in files) file.Part?.Dispose(); }
-
-        // First all that is there now, because a problem can end the job, and Undo has to know of them.
-        foreach (var file in files) if (file.After is { } made) MadeOne(file.Source, file.Target, made.Entry, file.Tree);
+        finally
+        {
+            foreach (var file in files) file.Part?.Dispose();
+            // Also after Cancel. First all that is there now, because a problem can end the job, and Undo has to know of them.
+            foreach (var file in files) if (file.After is { } made) MadeOne(file.Source, file.Target, made.Entry, file.Tree);
+            Remember(files);
+        }
         foreach (var file in files)
         {
             job.Progress(1, file.LeftOut || file.After != null || file.Error != null ? Math.Max(0, file.Entry.Size) - file.Counted : 0);
@@ -719,8 +752,12 @@ internal sealed partial class Worker
         }
         if (slow) job.SetState(JobState.Running);
 
-        static void Settle(List<FileCopy> some)
+        void Settle(List<FileCopy> all)
         {
+            // Only when all are written: a disk that has to end one file before the next is begun takes eight times as long (CopySpeedTests.Ways_to_the_disk).
+            if (all.Count > 1) SideBy(all, f => f.Part!.Flush(false));
+            var some = all.Where(f => f.Part != null).ToList();
+            if (some.Count == 0) return;
             // One wait for all of them. When it fails nobody knows which one it was, so none counts.
             try { some[^1].Part!.Flush(true, some.Count > 1); }
             catch (DiskException e) { foreach (var file in some) { file.Error = e; file.Part!.Dispose(); file.Part = null; } }
@@ -770,15 +807,31 @@ internal sealed partial class Worker
             file.Part = part;
             try
             {
-                bool check = MustCheck(file);
+                bool check = MustCheck(file), straight = GoesStraight(file);
                 if (cloned) { file.Read = source.Info.Size; file.Data = []; file.Hash = new ContentHash(0).Value; Counted(file, file.Read, 1); }
-                else CopyData(file, source, part, check);
+                else CopyData(file, source, part, check, check && !straight ? 2 : 1);
                 file.Lost = part.CopyLook(source);
                 var now = source.Now();
                 bool changed = now.Size != source.Info.Size || now.Modified != source.Info.Modified;
                 if (!changed && file.Read != source.Info.Size && !(source.Info.Size == 0 && !OperatingSystem.IsWindows()))
                     throw new DiskException(ProblemKind.ReadError, 0, file.Source, $"{file.Read} of {source.Info.Size} bytes");
-                if (!changed) { part.Flush(false); return; }
+                if (!changed)
+                {
+                    if (straight)
+                    {
+                        // Read-only files cannot be opened for this afterwards.
+                        if (OperatingSystem.IsWindows() && (file.Before.Mode & 1) != 0) part.Flush(false);
+                        if (part.Place(file.Target))
+                        {
+                            (file.Straight, file.Checks) = (true, check);
+                            file.Part = null;
+                            part.Dispose();
+                            file.After = _disk.Need(file.Target);
+                            return;
+                        }
+                    }
+                    return;   // also when the name is taken by now, which is asked about when the others are done
+                }
                 // Somebody is writing to it. Once more from the start; a file that never rests is told, not copied half.
                 part.Dispose();
                 file.Part = null;
@@ -820,11 +873,11 @@ internal sealed partial class Worker
         job.Progress(0, bytes);
     }
 
-    private void CopyData(FileCopy file, Source source, Part part, bool check)
+    /// <param name="share">2: half of the work is still to come, when it is read back.</param>
+    private void CopyData(FileCopy file, Source source, Part part, bool check, int share)
     {
         long size = source.Info.Size;
         var ranges = file.Data = source.Data();
-        int share = check ? 2 : 1;
         var hash = new ContentHash(0);
         file.Read = 0;
         if (ranges != null)
@@ -929,30 +982,7 @@ internal sealed partial class Worker
     private void CheckContent(FileCopy file)
     {
         using (var back = file.Part!.ReadBack())
-        {
-            var hash = new ContentHash(0);
-            bool whole = back.Info.Size == file.Read;
-            int size = (int)Math.Min(Block, Math.Max(4096, (file.Read + 4095) & ~4095));
-            var memory = Aligned.Rent(size);
-            try
-            {
-                foreach (var (offset, length) in file.Data ?? [(0, file.Read)])
-                    for (long at = offset; whole && at < offset + length;)
-                    {
-                        CheckLarge();
-                        // Reading past the memory of the system works in whole sectors only, so it may read more than the part that counts.
-                        long start = at & ~4095L;
-                        int read = back.Read(start, memory.Span[..size]);
-                        int skip = (int)(at - start), use = (int)Math.Min(read - skip, offset + length - at);
-                        if (use <= 0) { whole = false; break; }
-                        hash.Add(memory.Span.Slice(skip, use));
-                        at += use;
-                        Counted(file, use, 2);
-                    }
-            }
-            finally { Aligned.Return(memory); }
-            if (whole && hash.Value == file.Hash) return;
-        }
+            if (Renewal.IsWhole(back, file.Read, file.Data, file.Hash, CheckLarge, count => Counted(file, count, 2))) return;
         throw new DiskException(ProblemKind.CheckFailed, 0, file.Target);
     }
 

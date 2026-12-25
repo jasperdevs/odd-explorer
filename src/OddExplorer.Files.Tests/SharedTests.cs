@@ -424,7 +424,7 @@ public class SharedTests
         bench.Temp.Folder("to");
         bench.Jobs.Ready.Wait();
         bench.Disk.StepCount = 0;
-        bench.Disk.CutAt = 25;
+        bench.Disk.CutAt = 15;
         bench.Run(bench.Jobs.Copy([bench.Temp["from"]], bench.Temp["to"]));
         bench.Jobs.DisposeAsync().AsTask().Wait();
         (bench.Disk.IsCut, bench.Disk.CutAt) = (false, 0);

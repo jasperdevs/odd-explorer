@@ -179,9 +179,11 @@ public class ZipTests
         var job = bench.Run(bench.Jobs.Compress([temp["x"]], temp.Root, "x.zip"));
         Assert.Equal((temp["x/b"], ProblemKind.NoAccess), (Assert.Single(job.Problems).Path, job.Problems[0].Kind));
         Assert.Equal(["x/", "x/a", "x/c"], Read(temp["x.zip"]).Keys);
-        // Damage on the way to the disk, in the content of "a" (behind two heads of 32 and 33 bytes): the file never gets its name.
+        // Damage on the way to the disk, in the content of "a", which begins behind its head: the file never gets its name.
         bench.Disk.Fault = null;
-        bench.Disk.Spoil = (_, offset, data) => { if (offset == 0 && data.Length > 65) data[65] ^= 1; };
+        byte[] good = File.ReadAllBytes(temp["x.zip"]);
+        int head = good.AsSpan().IndexOf("x/a"u8) - 30, at = head + 30 + 3 + BitConverter.ToUInt16(good, head + 28);
+        bench.Disk.Spoil = (_, offset, data) => { if (at >= offset && at < offset + data.Length) data[at - offset] ^= 0x10; };
         job = bench.Run(bench.Jobs.Compress([temp["x"]], temp.Root, "y.zip"));
         Assert.Equal(ProblemKind.CheckFailed, Assert.Single(job.Problems).Kind);
         Assert.False(temp.Has("y.zip"));
@@ -212,6 +214,71 @@ public class ZipTests
             Assert.Equal(JobState.Canceled, job.State);
             Assert.Equal(before, bench.Tree());
             temp.NoLeftovers();
+        }
+    }
+
+    /// <summary>Some things out of an archive come as if they were copied out of a folder, and names that are taken are asked about.</summary>
+    [Fact]
+    public void Some_of_it_comes_like_a_copy()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        string zip = Make(temp, "x.zip", ("top", "T"), ("d/a", "A"), ("d/b/c", "C"), ("d/b/e/f", "F"), ("dd/no", "no"));
+        temp.File("to/a", "mine"); temp.File("to/b/c", "mine too"); temp.File("to/b/own", "own");
+        var before = bench.Tree();
+        var job = bench.Fine(bench.Jobs.Extract(zip, ["d/a", "d/b"], temp["to"]), q => q.Kind == QuestionKind.Exists ? Choice.Replace : Choice.Merge);
+        Assert.Equal((job.Bytes, job.Items), (job.BytesDone, job.ItemsDone));
+        Assert.NotEmpty(bench.Asked);
+        Assert.Equal(["a", "b"], temp.Names("to"));
+        Assert.Equal(("A", "C", "F", "own"), (temp.Text("to/a"), temp.Text("to/b/c"), temp.Text("to/b/e/f"), temp.Text("to/b/own")));
+        temp.NoLeftovers();
+        bench.Fine(bench.Jobs.Undo());
+        Assert.Equal(before, bench.Tree());
+        bench.Fine(bench.Jobs.Redo());
+        Assert.Equal(("A", "C", "F", "own"), (temp.Text("to/a"), temp.Text("to/b/c"), temp.Text("to/b/e/f"), temp.Text("to/b/own")));
+        bench.Fine(bench.Jobs.Undo());
+        Assert.Equal(before, bench.Tree());
+
+        // Taken back in the middle: what is there stays as it was.
+        int count = 0;
+        using var known = new ManualResetEventSlim();
+        Job? cut = null;
+        bench.Disk.Fault = (step, _) => { if (step == "create" && ++count == 2) { known.Wait(); cut!.Cancel(); } return null; };
+        cut = bench.Jobs.Extract(zip, ["d", "top"], temp["to"]);
+        known.Set();
+        bench.Run(cut);
+        bench.Disk.Fault = null;
+        Assert.Equal(JobState.Canceled, cut.State);
+        Assert.Equal(before, bench.Tree());
+        temp.NoLeftovers();
+        Assert.Equal(ProblemKind.Gone, Assert.Single(bench.Run(bench.Jobs.Extract(zip, ["nothing"], temp["to"])).Problems).Kind);
+    }
+
+    /// <summary>Two pieces of code unpack: the job, and the one that gives another program a file for a moment. Neither may be the careless one.</summary>
+    [Fact]
+    public void The_quick_way_out_has_the_same_rules()
+    {
+        using var temp = new Temp();
+        string zip = Make(temp, "in/x.zip", ("a/f/1", "one"), ("b/f/2", "two"), ("a/con", "3"), ("a/../../../evil", "x"), ("a/B/x", "4"), ("a/b/y", "5"));
+        var made = ZipFolder.Unpack(zip, ["a/f", "b/f", "a/con", "a", "nothing"], temp.Folder("in/out"));
+        Assert.Null(made[4]);
+        Assert.Equal(("one", "two", "3"), (File.ReadAllText(made[0] + "/1"), File.ReadAllText(made[1] + "/2"), File.ReadAllText(made[2]!)));
+        Assert.All(made.Take(4), m => Assert.Equal(temp["in/out"], Path.GetDirectoryName(m)));
+        Assert.Equal(["in"], temp.Names("").Where(n => n[0] != '_'));
+        Assert.Equal(["out", "x.zip"], temp.Names("in"));
+        if (OperatingSystem.IsWindows()) Assert.Equal(["x", "y"], Directory.GetFiles(made[3] + "/B").Select(Path.GetFileName).Order());
+
+        // Damage, and a size that is not true.
+        using (var archive = new ZipArchive(File.Create(temp["d.zip"]), ZipArchiveMode.Create))
+            foreach (string name in new[] { "bad", "bomb" }) using (var to = archive.CreateEntry(name, CompressionLevel.NoCompression).Open()) to.Write(Encoding.UTF8.GetBytes("text of " + name));
+        byte[] bytes = File.ReadAllBytes(temp["d.zip"]);
+        bytes[bytes.AsSpan().IndexOf("text of bad"u8)] ^= 1;
+        for (int i = 0; i < bytes.Length - 50; i++) if (bytes.AsSpan(i, 4).SequenceEqual("PK\x01\x02"u8) && bytes.AsSpan(i + 46, 4).SequenceEqual("bomb"u8)) bytes[i + 24] = 5;
+        File.WriteAllBytes(temp["d.zip"], bytes);
+        foreach (string name in new[] { "bad", "bomb" })
+        {
+            Assert.Equal(ProblemKind.Damaged, Assert.Throws<DiskException>(() => ZipFolder.Unpack(temp["d.zip"], [name], temp.Folder("d"))).Kind);
+            Assert.Empty(temp.Names("d"));
         }
     }
 

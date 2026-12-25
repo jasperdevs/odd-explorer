@@ -31,7 +31,11 @@ internal readonly record struct Info(Entry Entry, uint Mode, ulong Volume, UInt1
 
 /// <param name="Clones">Copies inside this drive can share the blocks with the original.</param>
 /// <param name="LargestFile">4 GB on FAT32.</param>
-internal sealed record DriveFacts(ulong Id, string Root, string Format, long Free, long Total, bool CapitalsCount, bool IsNetwork, bool Clones, long LargestFile = long.MaxValue);
+internal sealed record DriveFacts(ulong Id, string Root, string Format, long Free, long Total, bool CapitalsCount, bool IsNetwork, bool Clones, long LargestFile = long.MaxValue)
+{
+    /// <summary>One call can wait for many files (Disk.SettleAll). FAT and servers have no diary of their own that would make that certain.</summary>
+    public bool SettlesTogether => !IsNetwork && (!OperatingSystem.IsWindows() || Format is "NTFS" or "ReFS");
+}
 
 /// <summary>
 /// The few things this library does with a disk. Everything that changes something goes through here, so that tests can
@@ -76,9 +80,17 @@ internal abstract class Disk
     public abstract string? CopyFolderLook(string from, string to);
     /// <summary>Makes sure that what was made and renamed in this folder is on the disk itself.</summary>
     public abstract void FlushFolder(string path);
+    /// <summary>Hands the content of a file that is complete to the drive. <paramref name="alone"/>: and waits until the drive has it, and everything about it.
+    /// Otherwise SettleAll does that for many files at once.</summary>
+    public abstract void FlushContent(string path, bool alone);
+    /// <summary>Waits until all files that FlushContent was called for are on the disk itself, with their names. <paramref name="folder"/>: any one on that drive.
+    /// Throws when that is not certain.</summary>
+    public abstract void SettleAll(string folder);
 
     // Copying one file.
     public abstract Source Open(string path);
+    /// <summary>For checking a copy: what the drive says, and not what the system still remembers, as far as it allows that.</summary>
+    public abstract Source OpenPastMemory(string path);
     /// <summary>A new hidden file. Throws when the name is taken. <paramref name="like"/>: the original, when it matters from the start (encryption).
     /// <paramref name="plain"/>: for a file that is new and copies nothing: visible, with the usual rights.</summary>
     public abstract Part Create(string path, Source? like = null, bool plain = false);

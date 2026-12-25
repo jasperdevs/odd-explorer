@@ -5,8 +5,8 @@ For whoever works on `src/OddExplorer.Files` next. The public API is in `FILES-A
 ## The rules everything follows
 
 1. **There is no call that overwrites.** `Disk` has no "replace": a name that is taken is an answer (`Renaming.Exists`, `false`).
-2. **What exists only once is never removed.** A half copy goes only while its original is there; an original goes only when its copy
-   is on the disk, was read back, and is still as it was then. Size and date are not enough to know a file again:
+2. **What exists only once is never removed.** A half copy goes only while its original is there; in a move an original goes only when
+   its copy is on the disk, was read back, and is still as it was then. Size and date are not enough to know a file again:
    its number (`IsSameFile`) or its content has to agree.
 3. **Written down first.** Where a lost line could cost a file, the journal is on the disk before the step.
 4. **When in doubt, ask or leave it.** "Replace all" is said about the old files, never about something this job has just brought.
@@ -17,6 +17,7 @@ For whoever works on `src/OddExplorer.Files` next. The public API is in `FILES-A
   step can fail, a folder can be a drive, and the app can be "killed" at any step.
 - `FileJobs` starts jobs, each on a thread of its own, and holds the undo and redo steps. Jobs start in the order they were asked for;
   one that takes longer than two seconds or has a question lets others by, and long copies wait only for others on the same drives.
+- `Behind` is the slow end of the copies: one quiet thread that waits for the disk and reads back, after the job has ended.
 - `Worker` does one job: `Worker.Copy.cs` copy and move, `Worker.cs` delete, put back, new, rename, undo.
 - `Crew` is the threads that help one job. Not .NET's shared pool: when the app keeps that busy, a copy stood still for a minute.
 - `Shelf` is the journal folder, which all running apps and commands share.
@@ -25,14 +26,35 @@ For whoever works on `src/OddExplorer.Files` next. The public API is in `FILES-A
 
 ## Copying
 
-Each file goes to a hidden part (`.Name.token-1.oddexplorer-part`) beside its target: write, dates and extra parts, flush, read back,
-and only then the name, by a rename that never replaces. Files under 4 MB go in batches (up to 96 files or 24 MB, up to 8 side by side)
-that share one wait for the disk; larger ones alone, one block being read while the last is written. A file that changes
-meanwhile is copied once more, then reported.
+Each file goes to a hidden part (`.Name.token-1.oddexplorer-part`) beside its target, with dates and extra parts, and gets its name by a
+rename that never replaces. Small files go in batches, up to 8 side by side; larger ones alone, one block being read while the last
+is written. A file that changes meanwhile is copied once more, then reported. What happens before the name depends on what is at stake:
 
-**Checked or not.** What was read is hashed (XXH64) and compared with what is on the disk, read past the system's memory where it allows.
+- **A move, and a copy that replaces something: strict.** Write all files of the batch, then flush all, one wait for the drive, read back,
+  and only then the names. The original (or the old file) goes last. The order matters: a disk that must finish each file before the
+  next one begins took eight times as long on a quiet Windows computer (15.3 instead of 1.9 s for 2,000 files).
+- **An ordinary copy: the person does not wait for the disk.** The original stays, so a file gets its name as soon as it is written, and
+  the job is done. `Behind` then flushes in groups (10,000 files or 1 GB, or the end of the job) and reads back. `Job.IsChecking` is true
+  that long, and `Job.Checked` ends with it. If a copy is wrong, it is copied once more; if that is wrong too, it is removed, the job gets
+  the problem `CheckFailed`, and its undo step forgets that file. What somebody changed, moved or took back meanwhile is left alone.
+  Reading back waits while another job uses a disk. Deleting the original for good waits until the copy is flushed.
+
+**When the power goes away before that.** The diary of such a copy lives on as `.late` until all is on the disk (a line `Y` counts what is).
+After a crash of the app alone the system still has everything, and the next start only flushes. After the power was gone (the diary has
+the time the computer was started) every copy that was not settled is compared with its original: same date, but shorter or with
+zeros where the original has none means torn, and it is copied again without a question. Anything else in it is somebody's work and stays.
+What is left: who copies, deletes the original with *another* program, and loses the power within the same few seconds, can lose that
+file. That is so with every file manager, and here for a shorter time.
+
+**Checked or not.** What was read is hashed (XXH64) and compared with what is read back. What that proves:
+- Windows: read past the system's memory (`FILE_FLAG_NO_BUFFERING`), so it comes from the drive. The drive's own memory may still answer.
+- Linux: flushed, then the system is asked to forget the file (`posix_fadvise`). It nearly always does, but promises nothing.
+- Mac: `F_NOCACHE`, after a flush. Pages that are still in memory may be used all the same.
+So it finds bytes lost by cables, readers, memory and drivers; it does not prove that a dying cell will hold them tomorrow.
+
+When it is done:
 - Always for a move to another drive: the original goes away afterwards.
-- For a copy to another drive, unless the options say no: cables, sticks and readers are where bytes get lost.
+- For a copy to another drive, behind the job, unless the options say no: cables, sticks and readers are where bytes get lost.
 - Not for a copy inside a drive: the original stays, it is the same hardware, and it would double the time of the most common copy.
 - Not for clones (ReFS, APFS, Btrfs, XFS): no content was moved.
 
@@ -145,20 +167,22 @@ with one name replacing the first on a drive without a trash.
 
 ## Speeds
 
-Release build on the owner's PC (NVMe SSD, NTFS) while other programs kept it busy, so single numbers are off by a factor of two and more.
-"Other drive" is a folder on the same SSD that the tests treat as one. Two rounds each, in seconds.
+Measured with `CopySpeedTests` beside the programs of the system; `speed.yml` with `only_copying` runs it on quiet computers. Seconds until the
+job is done, for the person who waits. **Before** copies stopped waiting for the disk (GitHub's computers, run 51766663478):
 
-| | 600 MB, one file | 10,000 files of 4 KB |
-|---|---|---|
-| `File.Copy` | 0.60, 0.29 | 9.0, 11.0 |
-| robocopy | 0.29, 0.49 | 7.7, 6.4 |
-| robocopy, other options | `/J` 1.03, 2.25 | `/MT:8` 3.7, 3.2 |
-| ours, same drive | 2.53, 1.55 | 10.1, 5.5 |
-| ours, other drive, not checked | 0.68, 2.72 | 8.3, 8.4 |
-| ours, other drive, checked | 1.73, 1.02 | 8.0, 8.3 |
+| | Windows: ours | Explorer | robocopy | Linux: ours | cp |
+|---|---|---|---|---|---|
+| 10,000 files of 4 KB | 84.0 | 28.1 | 11.1 | 1.29 | 0.30 |
+| 1 file of 1 GB | 6.46 | 0.34 | 0.33 | 6.6 | 0.66 |
+| 3,000 mixed files | 23.9 | 9.1 | 3.2 | 7.2 | 0.75 |
 
-Ours waits until the disk has the file, the others do not. 10,000 small files: deleted for good 2.3 and 1.5, moved to another drive 8.8, taken back 9.2.
-1,000 renamed: 2.3.
+**Since then** only on the owner's PC (NTFS, debug build, a tenth of the files, other programs at work), so only the order counts:
+
+| | ours | Explorer | robocopy | until all is written | and checked | a move to another drive |
+|---|---|---|---|---|---|---|
+| 1,000 files of 4 KB | 0.60 | 2.78 | 1.44 | 0.77 | 3.58 | 0.84 |
+| 1 file of 100 MB | 0.05 | 0.06 | 0.07 | 0.22 | 0.41 | 0.75 |
+| 300 mixed files | 0.44 | 1.28 | 0.32 | 1.20 | 4.02 | 1.52 |
 
 100,000 tiny files (debug build, a very busy PC): copied in 113 and 169 s, moved to another drive in 299 s, taken back in 205 s, the copy
 put in the (made up) trash in 3 s. The whole test takes about 20 minutes, most of it making and reading the test files.

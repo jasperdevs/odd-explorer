@@ -310,7 +310,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
     private bool DeleteTree(string path, Entry entry, Item root, bool isTop = true)
     {
         job.Check();
-        if (isTop) { journal.AboutToDelete(path); HasFinal = true; }
+        if (isTop) { jobs.Behind.WaitForCopiesOf(path, job.Check); journal.AboutToDelete(path); HasFinal = true; }
         if (!entry.IsRealFolder)
         {
             try

@@ -114,6 +114,18 @@ public class CopySpeedTests
                 Each(threads, i => { using var file = new FileStream(folder + "/" + i, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, 0); Flush(file, 1); });
                 Last(folder);
             }));
+            ways.Add(("all written and left open, then all to the drive (2), one wait", (folder, threads) =>
+            {
+                for (int start = 0; start < count; start += 256)
+                {
+                    var open = new FileStream[Math.Min(256, count - start)];
+                    var many = new ParallelOptions { MaxDegreeOfParallelism = threads };
+                    Parallel.For(0, open.Length, many, i => { open[i] = Open(folder + "/" + (start + i)); open[i].Write(data); });
+                    Parallel.For(0, open.Length, many, i => Flush(open[i], 2));
+                    open[^1].Flush(true);
+                    Parallel.For(0, open.Length, many, i => open[i].Dispose());
+                }
+            }));
             ways.Add(("past the memory of the system, one wait", (folder, threads) =>
             {
                 Each(threads, i =>
@@ -160,10 +172,12 @@ public class CopySpeedTests
             var checks = Open(new OtherDrive(temp["other"]), "_c");
             foreach (var one in new[] { jobs, watched, checks }) one.Ready.Wait();
             string from = temp["from"];
-            void Ours(FileJobs with, string to)
+            var behind = Task.CompletedTask;
+            void Ours(FileJobs with, string to, bool moves = false)
             {
-                var job = with.Copy([from], temp[to]);
+                var job = moves ? with.Move([temp["to/from"]], temp[to]) : with.Copy([from], temp[to]);
                 job.Completion.Wait();
+                behind = job.Checked;
                 Assert.True(job.State == JobState.Done, string.Join("; ", job.Problems.Take(3)));
             }
             var ways = new List<(string Name, string To, Action Copy)>
@@ -188,6 +202,7 @@ public class CopySpeedTests
                 ways.Add(("cp -r", "to", () => Run("cp", "-r", "--reflink=never", from, temp["to"])));
                 ways.Add(("cp -r --reflink=auto", "to", () => Run("cp", "-r", "--reflink=auto", from, temp["to"])));
             }
+            var late = new Dictionary<string, double>();
             var times = ways.Select(_ => new List<double>()).ToList();
             for (int round = -1; round < rounds; round++)   // the first one only warms up
                 for (int i = 0; i < ways.Count; i++)
@@ -198,6 +213,8 @@ public class CopySpeedTests
                     var clock = Stopwatch.StartNew();
                     way.Copy();
                     double seconds = clock.Elapsed.TotalSeconds;
+                    behind.Wait();   // on the disk and checked. Nobody has to wait for that
+                    if (round >= 0 && way.Name.StartsWith("ours")) late[way.Name] = clock.Elapsed.TotalSeconds;
                     if (round >= 0) times[ways.IndexOf(way)].Add(seconds);
                     else if (Scale < 1) TestContext.Current.TestOutputHelper!.WriteLine($"{name}, {way.Name}: {seconds:0.00} s");
                     Directory.Delete(temp[way.To + "/from"], true);
@@ -207,8 +224,16 @@ public class CopySpeedTests
             var whole = Stopwatch.StartNew();
             Ours(watched, "to");
             double all = whole.Elapsed.TotalSeconds;
+            behind.Wait();
+            temp.Folder("other");
+            Quiet();
+            var move = Stopwatch.StartNew();
+            Ours(checks, "other", true);
+            late["a move to another drive"] = move.Elapsed.TotalSeconds;
+            Directory.Delete(temp["other/from"], true);
             Say($"| {name} | | |\n|---|---|---|");
             for (int i = 0; i < ways.Count; i++) { times[i].Sort(); Say($"| {ways[i].Name} | {times[i][rounds / 2]:0.00} | {times[i][0]:0.00} to {times[i][^1]:0.00} |"); }
+            Say("\nUntil all is on the disk too, and checked: " + string.Join(", ", late.Select(l => $"{l.Key} {l.Value:0.00}")) + ".");
             Say($"\nWhere ours spends it (one more round, {all:0.00} s; the seconds of all its threads together): {timed.Told()}\n");
             foreach (var one in new[] { jobs, watched, checks }) one.DisposeAsync().AsTask().Wait();
         }
@@ -254,6 +279,9 @@ public class CopySpeedTests
         public override bool MakeLink(string target, string path, bool toFolder) => Real.MakeLink(target, path, toFolder);
         public override string? CopyFolderLook(string from, string to) => Watch("folder look", () => Real.CopyFolderLook(from, to));
         public override void FlushFolder(string path) => Watch("flush folder", () => Real.FlushFolder(path));
+        public override void FlushContent(string path, bool alone) => Watch("flush content", () => Real.FlushContent(path, alone));
+        public override Source OpenPastMemory(string path) => Watch("read back", () => new TimedSource(this, Real.OpenPastMemory(path)));
+        public override void SettleAll(string folder) => Watch("settle all", () => Real.SettleAll(folder));
         public override Source Open(string path) => Watch("open", () => new TimedSource(this, Real.Open(path)));
         public override Part Create(string path, Source? like = null, bool plain = false) => Watch("create", () => new TimedPart(this, Real.Create(path, (like as TimedSource)?.Inner, plain)));
         public override string Extras(string path) => Real.Extras(path);

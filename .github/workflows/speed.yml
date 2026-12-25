@@ -21,6 +21,9 @@ on:
         description: Only the copying of files, beside the system's own
         type: boolean
         default: false
+      file_rounds:
+        description: With only_copying, and instead of it: rounds of the long test of the file jobs. 0 is off
+        default: '0'
 
 permissions:
   contents: read
@@ -189,6 +192,7 @@ jobs:
   # The same files copied by us and by the system: Explorer and robocopy, cp and ditto (CopySpeedTests).
   copying:
     name: Copying, ${{ matrix.os }}
+    if: ${{ inputs.file_rounds == '0' }}
     strategy:
       fail-fast: false
       matrix:
@@ -217,3 +221,22 @@ jobs:
           name: copying-${{ matrix.os }}
           path: speed
           if-no-files-found: warn
+
+  # No measuring: random jobs that are killed, lose the power, and go on. The more rounds, the more is tried (RandomTests, StepTests, KillTests).
+  file_jobs:
+    name: Long file test, ${{ matrix.os }}
+    if: ${{ inputs.file_rounds != '0' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    env:
+      ODDEXPLORER_ROUNDS: ${{ inputs.file_rounds }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - run: dotnet build src/OddExplorer.Files.Tests -c Release
+      - run: dotnet src/OddExplorer.Files.Tests/bin/Release/net9.0/OddExplorer.Files.Tests.dll -class "*.RandomTests" -class "*StepTests" -class "*.KilledUndoTests" -class "*.PulledDriveTests" -class "*.KillTests" -class "*.CopyTests" -longRunning 300

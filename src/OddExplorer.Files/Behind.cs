@@ -1,0 +1,332 @@
+using System.Diagnostics;
+
+namespace OddExplorer.Files;
+
+/// <summary>A copy that has its name and is complete, but that the disk itself may not have yet.</summary>
+/// <param name="After">The copy, as it was when it was ready. Whoever changes it afterwards makes it a file of their own.</param>
+/// <param name="Data">The parts that are no holes. null: all of it.</param>
+/// <param name="Checks">Read it back and compare it with Hash. In ToCheck false means that it is known to be wrong.</param>
+internal sealed record Fresh(string Source, string Target, Info After, long Read, ulong Hash, IReadOnlyList<(long Offset, long Length)>? Data, bool Checks, Item? Again);
+
+/// <summary>What is still to do behind one job.</summary>
+/// <param name="job">null: the job of an app that is gone.</param>
+/// <param name="journal">Stays until everything is on the disk: when the power goes away before that, the next start looks at the copies.</param>
+internal sealed class Late(Job? job, Journal? journal)
+{
+    public readonly Job? Job = job;
+    public readonly Journal? Journal = journal;
+    /// <summary>To be written, in the order in which they were made. Parts: how many lines of the diary are settled with it.</summary>
+    public readonly Queue<(List<Fresh> Files, int Parts)> ToSettle = new();
+    public readonly Queue<Fresh> ToCheck = new();
+    /// <summary>The job is over, so checking may begin.</summary>
+    public bool Ended;
+    /// <summary>Something of it may not be on the disk. The diary stays for the next start.</summary>
+    public bool Unsure;
+    public int Number = 1_000_000;
+    public Action? Orphan;
+}
+
+/// <summary>
+/// The slow end of a copy, on one thread behind all jobs. The originals of a copy stay, so nobody has to wait: for a person it is done when every file has
+/// its name. Here the disk is waited for, for many files at once, and then the copies on other drives are read back and compared. What goes wrong is
+/// told as a problem of the job, though that has ended. A copy that somebody changes, moves or takes back meanwhile is left alone.
+/// </summary>
+internal sealed class Behind(FileJobs jobs) : IDisposable
+{
+    private readonly object _gate = new();
+    private readonly List<Late> _all = [];
+    private readonly CancellationTokenSource _end = new();
+    private Thread? _thread;
+    private string? _current;
+    private CancellationTokenSource? _checking;
+    private Disk Disk => jobs.Options.Disk;
+
+    public void Add(Late late, List<Fresh> files, bool ended)
+    {
+        lock (_gate)
+        {
+            if (files.Count > 0) late.ToSettle.Enqueue((files, late.Journal?.PartCount ?? 0));
+            late.Ended |= ended;
+            Begin(late);
+        }
+    }
+
+    /// <summary>The diary of an app that is gone.</summary>
+    public void Add(Action orphan) { lock (_gate) Begin(new Late(null, null) { Orphan = orphan, Ended = true }); }
+
+    /// <summary>The job could not end well, because its drive is gone, say. Its diary stays as it is, and a later start looks at all of it.</summary>
+    public void Abandon(Late late) { lock (_gate) _all.Remove(late); }
+
+    /// <summary>Files and folders of which nobody knows whether who wrote them has waited for the disk: they were only renamed (Arrive), or that app is gone.</summary>
+    public void Write(IReadOnlyList<string> paths) => Add(() => WriteNow(paths));
+
+    /// <summary>The same, for who is on this thread already.</summary>
+    public void WriteNow(IReadOnlyList<string> paths)
+    {
+        var folders = new Dictionary<string, DriveFacts>();
+        void One(string path, Entry? entry)
+        {
+            _end.Token.ThrowIfCancellationRequested();
+            try
+            {
+                entry ??= Disk.Look(path)?.Entry;
+                if (entry is not { } it || it.IsLink) return;
+                if (it.IsRealFolder) { var list = new List<Entry>(); Disk.List(path, list.Add, _end.Token); foreach (var child in list) One(Paths.Join(path, child.Name), child); return; }
+                string folder = Paths.Parent(path)!;
+                if (!folders.TryGetValue(folder, out var drive)) folders[folder] = drive = Disk.Facts(folder);
+                Disk.FlushContent(path, !drive.SettlesTogether);
+            }
+            catch (DiskException) { }   // moved on, or in use
+        }
+        foreach (string path in paths) One(path, null);
+        foreach (var drive in folders.Where(f => f.Value.SettlesTogether).GroupBy(f => f.Value.Id)) Disk.SettleAll(drive.First().Key);
+    }
+
+    private void Begin(Late late)
+    {
+        if (!_all.Contains(late)) _all.Add(late);
+        if (_thread == null && !_end.IsCancellationRequested)
+        {
+            _thread = new Thread(Run, 16 << 20) { IsBackground = true, Name = "Files behind", Priority = ThreadPriority.BelowNormal };
+            _thread.Start();
+        }
+        Monitor.PulseAll(_gate);
+    }
+
+    /// <summary>For tests: nothing is left to do, or it waits until a job has ended.</summary>
+    internal bool IsQuiet { get { lock (_gate) return _end.IsCancellationRequested || !_works && _all.All(l => !l.Ended || jobs.IsBusy && l.ToCheck.Count > 0 && l.ToSettle.Count == 0); } }
+    private bool _works;
+
+    /// <summary>
+    /// Before an original is deleted for good: while its copy is only in the memory of the system, the two together would be gone with the power.
+    /// To copy first and then delete by hand is how careful people move things.
+    /// </summary>
+    /// <param name="check">Throws when nobody wants to wait any more.</param>
+    public void WaitForCopiesOf(string original, Action check)
+    {
+        lock (_gate)
+            while (!_end.IsCancellationRequested && _all.Any(l => l.ToSettle.Any(p => p.Files.Any(f => f.Source == original || Paths.IsInside(f.Source, original)))))
+            {
+                check();
+                Monitor.Wait(_gate, 50);
+            }
+    }
+
+    /// <summary>Before a drive is ejected: what is only in memory is written, and nothing there is read back any more.</summary>
+    public Task LetGo(string folder) => Task.Run(() =>
+    {
+        bool Holds(string path) => path == folder || Paths.IsInside(path, folder);
+        lock (_gate)
+            while (!_end.IsCancellationRequested)
+            {
+                foreach (var late in _all)
+                    for (int i = late.ToCheck.Count; i > 0; i--) if (late.ToCheck.Dequeue() is var file && !Holds(file.Target)) late.ToCheck.Enqueue(file);
+                bool isOpen = _current != null && Holds(_current);
+                if (isOpen) _checking?.Cancel();
+                Monitor.PulseAll(_gate);
+                if (!isOpen && !_all.Any(l => l.ToSettle.Any(p => p.Files.Any(f => Holds(f.Target))))) return;
+                Monitor.Wait(_gate, 50);
+            }
+    });
+
+    private void Run()
+    {
+        while (true)
+        {
+            Late? late = null;
+            Fresh? check = null;
+            List<Fresh>? files = null;
+            int parts = 0;
+            lock (_gate)
+            {
+                while (true)
+                {
+                    if (_end.IsCancellationRequested) return;
+                    if ((late = _all.Find(l => l.ToSettle.Count > 0 || l.Orphan != null)) != null) { if (late.Orphan == null) (files, parts) = late.ToSettle.Peek(); break; }
+                    // Reading back is slow and nobody waits for it. A copy that somebody does wait for has the disk for itself.
+                    if ((late = _all.Find(l => l.Ended && l.ToCheck.Count == 0)) != null) break;
+                    if (!jobs.IsBusy && (late = _all.Find(l => l.Ended)) != null) { check = late.ToCheck.Dequeue(); break; }
+                    Monitor.Wait(_gate, _all.Any(l => l.Ended) ? 200 : Timeout.Infinite);
+                }
+                _works = true;
+                _current = check?.Target;
+                _checking = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
+            }
+            try
+            {
+                if (late.Orphan is { } orphan) { late.Orphan = null; orphan(); }
+                else if (files != null) Settle(late, files, parts);
+                else if (check != null) Check(late, check, _checking.Token);
+                else Finish(late);
+            }
+            catch (OperationCanceledException) { }
+            catch (IOException e) { late.Unsure = true; Tell(late, files?[0].Target ?? check?.Target ?? "", e, null); }
+            catch (Exception) when (jobs.Options.IsCut?.Invoke() == true) { late.Unsure = true; lock (_gate) { late.ToCheck.Clear(); late.ToSettle.Clear(); } files = null; }   // a test has ended the app
+            catch (Exception e) { late.Unsure = true; late.Job?.AddLate(new Problem(check?.Target ?? "", ProblemKind.Other, null, e.ToString())); }
+            lock (_gate)
+            {
+                if (files != null) late.ToSettle.Dequeue();
+                _current = null;
+                _works = false;
+                _checking.Dispose(); _checking = null;
+                Monitor.PulseAll(_gate);
+            }
+        }
+    }
+
+    private void Settle(Late late, List<Fresh> files, int parts)
+    {
+        var drives = new Dictionary<ulong, string>();
+        var facts = new Dictionary<string, DriveFacts>();
+        foreach (var file in files)
+        {
+            _end.Token.ThrowIfCancellationRequested();
+            string folder = Paths.Parent(file.Target)!;
+            try
+            {
+                if (!facts.TryGetValue(folder, out var drive)) facts[folder] = drive = Disk.Facts(folder);
+                Disk.FlushContent(file.Target, !drive.SettlesTogether);
+                if (drive.SettlesTogether) drives[drive.Id] = folder;
+            }
+            // Somebody has it open for themselves, has moved it or taken it back: Check sees that. Or it is read-only, and was written before it had its name.
+            catch (DiskException e) when (e.Kind is ProblemKind.Gone or ProblemKind.NoAccess or ProblemKind.Locked or ProblemKind.KindDiffers && Disk.LookThrough(Paths.Root(folder)) != null) { }
+            catch (DiskException e) when (e.Kind is ProblemKind.WriteError or ProblemKind.NoSpace) { lock (_gate) late.ToCheck.Enqueue(file with { Checks = false }); continue; }   // it is wrong. Copied again when the job is over
+            if (file.Checks) lock (_gate) late.ToCheck.Enqueue(file);
+        }
+        foreach (string folder in drives.Values) Disk.SettleAll(folder);
+        if (!late.Unsure) late.Journal?.Settled(parts);
+    }
+
+    private void Check(Late late, Fresh file, CancellationToken ct)
+    {
+        if (file.Checks) try
+        {
+            using var back = Disk.OpenPastMemory(file.Target);
+            if (!IsTheSame(back.Info, file.After)) return;
+            if (Renewal.IsWhole(back, file.Read, file.Data, file.Hash, ct.ThrowIfCancellationRequested)) return;
+        }
+        catch (DiskException e) when (e.Kind != ProblemKind.ReadError) { return; }   // it is gone or in use, and with a drive that was taken away nothing can be said
+        Renew(late, file, ct);
+    }
+
+    /// <summary>The number too: another file may have the name now. FAT gives new numbers now and then, and a copy there that is taken for somebody's own is only not checked.</summary>
+    private static bool IsTheSame(Info now, Info then) => now.Size == then.Size && now.Modified == then.Modified && (now.Id == then.Id || now.Id == 0 || then.Id == 0);
+
+    /// <summary>What did not arrive as it was sent gets one more chance: a cable that is not quite in, a bad block. If that fails too, the wrong copy goes.</summary>
+    private void Renew(Late late, Fresh file, CancellationToken ct)
+    {
+        if (Disk.Look(file.Target) is not { } there || !IsTheSame(there, file.After)) return;
+        Exception? error = null;
+        try
+        {
+            var original = Disk.Look(file.Source);
+            // Only what was copied then can take its place.
+            if (original is { } now && now.Size == file.Read && Math.Abs(now.Modified - there.Modified) <= 2 * TimeSpan.TicksPerSecond
+                && Renewal.Do(Disk, late.Journal?.Token ?? Parts.NewToken(), late.Number++, line => late.Journal?.Note(line), file.Source, file.Target, there, true, ct)) return;
+            // The original is not there any more, or has changed: a doubtful copy is better than none.
+            if (original == null) { late.Job?.AddLate(new Problem(file.Target, ProblemKind.CheckFailed, null, null)); return; }
+        }
+        catch (DiskException e) { error = e; }
+        if (Disk.Look(file.Target) is { } still && IsTheSame(still, file.After))
+        {
+            Disk.DeleteFile(file.Target, still);
+            jobs.NotThere(late.Journal?.Token, file.Target, still.Entry);
+        }
+        late.Job?.AddLate(new Problem(file.Source, ProblemKind.CheckFailed, null, error?.Message) { Again = file.Again });
+    }
+
+    private static void Tell(Late late, string path, IOException e, Item? again) =>
+        late.Job?.AddLate(new Problem(path, (e as DiskException)?.Kind is { } kind && kind != ProblemKind.Gone ? kind : ProblemKind.WriteError, null, e.Message) { Again = again });
+
+    private void Finish(Late late)
+    {
+        lock (_gate) _all.Remove(late);
+        if (late.Journal is { } journal)
+        {
+            journal.Dispose();
+            if (!late.Unsure) jobs.Drop(journal.Path);
+        }
+        late.Job?.EndLate();
+    }
+
+    /// <summary>The app is being closed. What is not finished needs no question at the next start.</summary>
+    public void Dispose()
+    {
+        Thread? thread;
+        lock (_gate) { _end.Cancel(); thread = _thread; Monitor.PulseAll(_gate); }
+        // One wait for a slow disk cannot be cut short. The thread does not keep the app alive.
+        if (thread?.Join(2000) == false) return;
+        foreach (var late in _all) { late.Journal?.Dispose(); late.Job?.EndLate(); }
+    }
+}
+
+/// <summary>Copies one file again and puts it in the place of a wrong copy.</summary>
+internal static class Renewal
+{
+    private const int Block = 1 << 20;
+
+    /// <param name="say">Writes a line of the diary, which is on the disk when this returns.</param>
+    /// <param name="there">The wrong copy.</param>
+    /// <returns>false: the new one is not right either. The old one is still there.</returns>
+    public static bool Do(Disk disk, string token, int number, Action<string[]> say, string source, string target, Info there, bool check, CancellationToken ct)
+    {
+        string folder = Paths.Parent(target)!, at = Paths.Join(folder, Parts.Name(Paths.Name(target), token, number, Parts.PartEnd));
+        say(["D", folder, Paths.Parent(source)!]);
+        say(["P", Paths.Name(at), Paths.Name(source), Paths.Name(target), "1"]);
+        using var from = disk.Open(source);
+        using var part = disk.Create(at, from);
+        long size = from.Info.Size, read = 0;
+        var data = from.Data();
+        if (data != null) part.Reserve(size, true);
+        var hash = new ContentHash(0);
+        byte[] buffer = new byte[Block];
+        foreach (var (offset, length) in data ?? [(0, long.MaxValue)])
+            for (long done = 0; done < length;)
+            {
+                ct.ThrowIfCancellationRequested();
+                int count = from.Read(offset + done, buffer.AsSpan(0, (int)Math.Min(Block, length - done)));
+                if (count == 0) break;
+                hash.Add(buffer.AsSpan(0, count));
+                part.Write(offset + done, buffer.AsSpan(0, count));
+                done += count;
+                read = offset + done;
+            }
+        if (data != null) read = size;
+        part.CopyLook(from);
+        part.Flush(true);
+        var now = from.Now();
+        if (now.Size != size || now.Modified != from.Info.Modified || read != size) throw new DiskException(ProblemKind.Changed, 0, source);
+        if (check) using (var back = part.ReadBack()) if (!IsWhole(back, read, data, hash.Value, ct.ThrowIfCancellationRequested)) return false;
+        say(["R", at, target]);
+        disk.DeleteFile(target, there);
+        if (!part.Place(target)) throw new DiskException(ProblemKind.Exists, 0, target);
+        return true;
+    }
+
+    /// <summary>Reads what is on the disk now and compares it with what was read from the original.</summary>
+    public static bool IsWhole(Source back, long read, IReadOnlyList<(long Offset, long Length)>? data, ulong hash, Action check, Action<int>? count = null)
+    {
+        if (back.Info.Size != read) return false;
+        var sum = new ContentHash(0);
+        int size = (int)Math.Min(Block, Math.Max(4096, (read + 4095) & ~4095));
+        var memory = Aligned.Rent(size);
+        try
+        {
+            foreach (var (offset, length) in data ?? [(0, read)])
+                for (long at = offset; at < offset + length;)
+                {
+                    check();
+                    // Reading past the memory of the system works in whole sectors only, so it may read more than the part that counts.
+                    long start = at & ~4095L;
+                    int got = back.Read(start, memory.Span[..size]);
+                    int skip = (int)(at - start), use = (int)Math.Min(got - skip, offset + length - at);
+                    if (use <= 0) return false;
+                    sum.Add(memory.Span.Slice(skip, use));
+                    at += use;
+                    count?.Invoke(use);
+                }
+        }
+        finally { Aligned.Return(memory); }
+        return sum.Value == hash;
+    }
+}

@@ -74,19 +74,30 @@ internal sealed class Journal : IDisposable
     private readonly StringBuilder _lines = new();
     private readonly object _gate = new();
     private string? _folder, _sourceFolder;
+    private bool _isClosed;
     private readonly HashSet<string> _kept = [];
     private readonly Func<bool>? _isCut;
     public string Token { get; } = Parts.NewToken();
-    public string Path { get; }
+    public string Path { get; private set; }
+    /// <summary>How many lines of Part there are.</summary>
+    public int PartCount { get; private set; }
 
-    public Journal(string folder, JobKind kind, JobKind original, bool forRedo, IReadOnlyList<Item> work, string? undoes, Func<bool>? isCut = null, string session = "", bool takesOver = false)
+    /// <summary>
+    /// When this computer was started, more or less. It is in the first line of a diary: only when the power was gone since then can a file have lost
+    /// its content, and has to be looked at.
+    /// </summary>
+    public static long BootTime() => DateTime.UtcNow.Ticks - Environment.TickCount64 * TimeSpan.TicksPerMillisecond;
+    /// <summary>Doubt counts as yes: a clock that was set anew looks the same.</summary>
+    public static bool WasOff(string[] head, long boot) => head.Length < 8 || !long.TryParse(head[7], out long then) || Math.Abs(then - boot) > 30 * TimeSpan.TicksPerSecond;
+
+    public Journal(string folder, JobKind kind, JobKind original, bool forRedo, IReadOnlyList<Item> work, string? undoes, Func<bool>? isCut = null, string session = "", bool takesOver = false, long? boot = null)
     {
         _isCut = isCut;
         Path = System.IO.Path.Combine(folder, $"{NextNumber()}-{Token}-{session}.job");
         // Nobody else may open it for writing: that is how another running app sees that this job is alive.
-        try { _file = new FileStream(Path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1); }
+        try { _file = new FileStream(Path, FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete, 1); }   // Delete: it can get another name while it is open (Outlive)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        Line("H", "1", kind.ToString(), original.ToString(), forRedo ? "1" : "0", DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture), undoes ?? "");
+        Line("H", "1", kind.ToString(), original.ToString(), forRedo ? "1" : "0", DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture), undoes ?? "", (boot ?? BootTime()).ToString(CultureInfo.InvariantCulture));
         foreach (var item in work) Line("W", item.Source, item.ToFolder ?? "", item.Name ?? "");
         if (takesOver) Line("Q");
         Write();
@@ -149,7 +160,7 @@ internal sealed class Journal : IDisposable
     {
         lock (_gate)
         {
-            if (_file == null || _isCut?.Invoke() == true) { _lines.Clear(); return false; }
+            if (_file == null || _isClosed || _isCut?.Invoke() == true) { _lines.Clear(); return false; }
             long good = _file.Position;
             try
             {
@@ -170,6 +181,15 @@ internal sealed class Journal : IDisposable
     /// <summary>To the disk: survives the end of the power too.</summary>
     public bool Flush() => Write(true);
 
+    /// <summary>A line of Renewal, to the disk.</summary>
+    public void Note(string[] line)
+    {
+        if (line[0] == "D") (_folder, _sourceFolder) = (line[1], line[2]);
+        if (line[0] == "P") PartCount++;
+        Line(line);
+        Flush();
+    }
+
     /// <summary>A part is about to be made. Write or Flush before it is.</summary>
     /// <param name="isTaken">Another file has the name now, and is to be replaced. Then the target counts as ours only after Replacing.</param>
     public void Part(string part, string source, string target, bool isTaken = false)
@@ -177,8 +197,11 @@ internal sealed class Journal : IDisposable
         string folder = Paths.Parent(part)!, sourceFolder = Paths.Parent(source)!;
         if (folder != _folder || sourceFolder != _sourceFolder) Line("D", _folder = folder, _sourceFolder = sourceFolder);
         Line("P", Paths.Name(part), Paths.Name(source), Paths.Name(target), isTaken ? "1" : "");
+        PartCount++;
     }
 
+    /// <summary>Of the first so many parts, all that got their names are on the disk. Before this line a file can lose its content with the power, though its name is there.</summary>
+    public void Settled(int parts) { Line("Y", parts.ToString(CultureInfo.InvariantCulture)); Write(); }
     /// <summary>The part is complete and on the disk, and what has its name now is about to be put away.</summary>
     public void Replacing(string part, string target) { Line("R", part, target); Flush(); }
     /// <summary>A file of the person gets a name for a moment.</summary>
@@ -227,10 +250,18 @@ internal sealed class Journal : IDisposable
         return clean;
     }
 
+    /// <summary>The job is over, but not all that it made is certainly on the disk: a ".late" file, which is none of the things that people are asked about.</summary>
+    public void Outlive()
+    {
+        string late = System.IO.Path.ChangeExtension(Path, ".late");
+        try { if (_file != null) { System.IO.File.Move(Path, late); Path = late; } }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // under the old name it says the same
+    }
+
     public void Dispose()
     {
         Write();
-        try { _file?.Dispose(); } catch (IOException) { }
+        lock (_gate) { _isClosed = true; try { _file?.Dispose(); } catch (IOException) { } }
         Parts.End(Token);
     }
 
@@ -267,6 +298,19 @@ internal sealed class Journal : IDisposable
             return Encoding.ASCII.GetString(last) == "\n" + end;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>All good lines. More can be written after the last of them.</summary>
+    public static List<string[]> ReadLines(FileStream file)
+    {
+        byte[] data = new byte[file.Length];
+        file.ReadExactly(data);
+        var lines = ReadLines(Encoding.UTF8.GetString(data));
+        int good = 0;
+        for (int i = 0; i < lines.Count && good < data.Length; good++) if (data[good] == '\n') i++;
+        file.Position = good;
+        if (good < data.Length && file.CanWrite) file.SetLength(good);
+        return lines;
     }
 
     public static List<string[]> ReadLines(string text)

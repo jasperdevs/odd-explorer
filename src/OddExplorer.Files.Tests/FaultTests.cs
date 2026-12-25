@@ -87,16 +87,35 @@ public class FaultTests
         string drive = bench.Drive("drive");
         string a = bench.Temp.File("a", new string('a', 50_000)), large = bench.Temp.File("large", new byte[6 << 20]);
         var spoiled = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
-        bench.Disk.Spoil = (path, _, data) => { if (spoiled.TryAdd(path, true)) data[^1] ^= 1; };
+        bench.Disk.Spoil = (path, _, data) => { if (spoiled.TryAdd(Path.GetFileName(path).Split('.')[1], true)) data[^1] ^= 1; };
         bench.Fine(bench.Jobs.Copy([a, large], drive));   // the second try is good
         Assert.Equal(2, spoiled.Count);
         Assert.Equal(bench.Temp.Text("a"), bench.Temp.Text("drive/a"));
-        bench.Fine(bench.Jobs.Delete([bench.Temp["drive/a"], bench.Temp["drive/large"]], true), _ => Choice.Continue);
+        bench.Fine(bench.Jobs.Undo(), _ => Choice.Continue);
         bench.Disk.Spoil = (_, _, data) => data[data.Length / 2] ^= 4;
         var job = bench.Run(bench.Jobs.Move([a, large], drive));
         Assert.Equal([ProblemKind.CheckFailed, ProblemKind.CheckFailed], job.Problems.Select(p => p.Kind));
         Assert.True(bench.Temp.Has("a") && bench.Temp.Has("large"));
         Assert.Empty(bench.Temp.Names("drive"));
+        // A copy has its name first, and is checked behind the job. A wrong one goes, and Undo does not look for it.
+        job = bench.Run(bench.Jobs.Copy([a, large], drive));
+        Assert.Equal((JobState.DoneWithProblems, false), (job.State, job.IsChecking));
+        Assert.Equal([ProblemKind.CheckFailed, ProblemKind.CheckFailed], job.Problems.Select(p => p.Kind));
+        Assert.Empty(bench.Temp.Names("drive"));
+        Assert.Null(bench.Jobs.NextUndo);
+        bench.Temp.File("from/a", "A"); bench.Temp.File("from/b", new string('b', 5000));
+        bench.Disk.Spoil = (path, _, data) => { if (path.Contains(".b.")) data[data.Length / 2] ^= 4; };
+        job = bench.Run(bench.Jobs.Copy([bench.Temp["from"]], drive));
+        Assert.Equal(bench.Temp["from/b"], Assert.Single(job.Problems).Path);
+        Assert.Equal(["a"], bench.Temp.Names("drive/from"));
+        bench.Disk.Spoil = null;
+        bench.Fine(job.Retry());
+        Assert.Equal(["a", "b"], bench.Temp.Names("drive/from"));
+        bench.Fine(bench.Jobs.Undo(), _ => Choice.Continue);
+        Assert.Equal(["a"], bench.Temp.Names("drive/from"));
+        bench.Fine(bench.Jobs.Undo(), _ => Choice.Continue);
+        Assert.Empty(bench.Temp.Names("drive"));
+        bench.Disk.Spoil = (_, _, data) => data[data.Length / 2] ^= 4;
         // A move is always checked, a copy only when nobody said no.
         bench.Run(bench.Jobs.Move([a], drive, new JobOptions(Verify: false)));
         Assert.Empty(bench.Temp.Names("drive"));
@@ -156,7 +175,7 @@ public class FaultTests
         using var bench = new Bench();
         string a = bench.Temp.File("a", "mine");
         string to = otherDrive ? bench.Drive("to") : bench.Temp.Folder("to");
-        bench.Disk.Fault = (step, path) => { if (step == "flush" && !bench.Temp.Has("to/a")) bench.Temp.File("to/a", "somebody else's"); return null; };
+        bench.Disk.Fault = (step, path) => { if (step == "copy look" && !bench.Temp.Has("to/a")) bench.Temp.File("to/a", "somebody else's"); return null; };
         bench.Fine(bench.Jobs.Copy([a], to), _ => Choice.KeepBoth);
         Assert.Single(bench.Asked);
         Assert.Equal(("somebody else's", "mine"), (bench.Temp.Text("to/a"), bench.Temp.Text("to/a (2)")));

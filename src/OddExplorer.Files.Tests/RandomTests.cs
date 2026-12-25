@@ -21,7 +21,7 @@ public class RandomTests
         {
             var world = new World(seed + n);
             try { world.Run(40); }
-            catch (Exception e) { throw new Xunit.Sdk.XunitException($"ODDEXPLORER_SEED={seed + n} (first one of {8 * Rounds}): {e.Message}\n{string.Join("\n", world.Story.TakeLast(12))}\n{e.StackTrace}"); }
+            catch (Exception e) { throw new Xunit.Sdk.XunitException($"ODDEXPLORER_SEED={seed + n} (first one of {8 * Rounds}): {e.Message}\n{string.Join("\n", world.Story.TakeLast(40))}\n{e.StackTrace}"); }
             finally { world.Dispose(); Interlocked.Add(ref jobs, world.Jobs); Interlocked.Add(ref faults, world.Faults); Interlocked.Add(ref cuts, world.Cuts); Interlocked.Add(ref questions, world.Questions); }
         });
         TestContext.Current.TestOutputHelper!.WriteLine($"{jobs} jobs, {faults} faults, {cuts} ends of the app, {questions} questions in {clock.Elapsed.TotalSeconds:0} s, seed {seed}");
@@ -118,6 +118,7 @@ public class RandomTests
                 if (all.Count == 0) { Write(); continue; }
                 int kind = _random.Next(5);
                 int at = kind < 2 ? 1 + _random.Next(_random.Next(2) == 0 ? 25 : 90) : 0;
+                _bench.Disk.TimePasses();
                 _bench.Disk.StepCount = 0;
                 if (kind == 0)
                 {
@@ -159,7 +160,9 @@ public class RandomTests
                     Cuts++;
                     if (!closes)
                     {
-                        Story.Add("  the app ends here and starts again");
+                        bool power = _random.Next(2) == 0;
+                        if (power) _bench.Disk.LosePower();
+                        Story.Add($"  {(power ? "the power goes away" : "the app ends")} here, and it starts again");
                         _bench.Restart();
                         Check();
                     }

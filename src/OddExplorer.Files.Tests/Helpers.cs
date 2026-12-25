@@ -141,7 +141,7 @@ internal sealed class Bench : IDisposable
         Jobs = Open(verify);
     }
 
-    public FileJobs Open(bool verify = true) => new(new FileJobsOptions { JournalFolder = Temp["_journal"], Trash = Trash, Disk = Disk, Verify = verify, IsCut = () => Disk.IsCut, BeforeShelf = Disk.ShelfStep });
+    public FileJobs Open(bool verify = true) => new(new FileJobsOptions { JournalFolder = Temp["_journal"], Trash = Trash, Disk = Disk, Verify = verify, IsCut = () => Disk.IsCut, BeforeShelf = Disk.ShelfStep, BootTime = Disk.BootTime });
 
     /// <summary>As if the app had been closed and started again.</summary>
     public void Restart()
@@ -151,6 +151,14 @@ internal sealed class Bench : IDisposable
         Disk.CutAt = 0;
         Jobs = Open();
         Jobs.Ready.Wait();
+        Quiet();
+    }
+
+    /// <summary>Until nothing goes on behind the jobs.</summary>
+    public void Quiet()
+    {
+        var clock = Fair.Start();
+        while (!Jobs.Behind.IsQuiet || !Jobs.IsBusy && Jobs.All.Any(j => j.IsChecking)) { Thread.Sleep(0); if (clock.Seconds > 60) throw new TimeoutException($"Something is still going on behind the jobs.\n{Disk.Trail()}"); }
     }
 
     /// <summary>Makes a folder that behaves like a drive of its own.</summary>
@@ -161,7 +169,8 @@ internal sealed class Bench : IDisposable
         return path;
     }
 
-    public Job Run(Job job, Func<Question, Choice>? answer = null, bool forAll = false, string? newName = null)
+    /// <param name="waits">Also for what goes on behind it.</param>
+    public Job Run(Job job, Func<Question, Choice>? answer = null, bool forAll = false, string? newName = null, bool waits = true)
     {
         var clock = Fair.Start();
         while (!job.Completion.Wait(1))
@@ -173,6 +182,7 @@ internal sealed class Bench : IDisposable
             question.Answer(answer(question), forAll, newName);
             while (job.Question == question) Thread.Sleep(0);
         }
+        if (waits) Quiet();
         return job;
     }
 
@@ -290,6 +300,43 @@ internal sealed class FaultDisk : Disk
         return _real.Clone(((FaultSource)source).Inner, path, ct) is { } part ? new FaultPart(this, part) { IsWhole = part.IsWhole } : null;
     }
     public override void FlushFolder(string path) { Step("flush folder", path); if (RealFlush) _real.FlushFolder(path); }
+    /// <summary>As on Windows: each file has to be handed over, and then all are waited for.</summary>
+    public override void FlushContent(string path, bool alone)
+    {
+        Step("flush content", path);
+        if (RealFlush) _real.FlushContent(path, alone); else if (_real.Look(path) == null) throw new DiskException(ProblemKind.Gone, 2, path);
+        if (alone) _loose.TryRemove(path, out _); else if (_loose.ContainsKey(path)) _loose[path] = true;
+    }
+    public override void SettleAll(string folder)
+    {
+        Step("settle all", folder);
+        if (RealFlush) _real.SettleAll(folder);
+        foreach (var (path, handed) in _loose) if (handed) _loose.TryRemove(path, out _);
+    }
+    public override Source OpenPastMemory(string path) { Step("read back", path); return new FaultSource(this, _real.OpenPastMemory(path)); }
+
+    /// <summary>Files that have their name, and whose content is only in the memory of the system. true: handed over, but not waited for.</summary>
+    private readonly ConcurrentDictionary<string, bool> _loose = new();
+    private long _boots;
+    public long BootTime() => Journal.BootTime() + Interlocked.Read(ref _boots) * TimeSpan.TicksPerDay;
+    /// <summary>A minute or so: then the system has written everything by itself, also what somebody had locked when it was to be flushed.</summary>
+    public void TimePasses() => _loose.Clear();
+    public int Torn;
+    /// <summary>The power went away, not only the app: what was not settled lost its content. Zeros, only the beginning, or nothing at all.</summary>
+    public void LosePower()
+    {
+        _boots++;
+        foreach (string path in _loose.Keys.Order())
+        {
+            if (!File.Exists(path) || Torn++ % 4 == 3) continue;   // and some had arrived
+            var date = File.GetLastWriteTimeUtc(path);
+            byte[] data = File.ReadAllBytes(path);
+            if (Torn % 4 == 0) data = []; else Array.Clear(data, Torn % 4 == 1 ? 0 : data.Length / 2, Torn % 4 == 1 ? data.Length : data.Length - data.Length / 2);
+            File.WriteAllBytes(path, data);
+            File.SetLastWriteTimeUtc(path, date);
+        }
+        _loose.Clear();
+    }
 
     public override Source Open(string path)
     {
@@ -341,12 +388,14 @@ internal sealed class FaultDisk : Disk
             string? lost = inner.CopyLook(((FaultSource)source).Inner);
             return disk.On(Path) is { NoStreams: true } && disk._real.Extras(source.Path) is { Length: > 0 } extras ? extras : lost;
         }
-        public override void Flush(bool settle, bool others = false) { disk.Step(settle ? "settle" : "flush", Path); if (disk.RealFlush) inner.Flush(settle, others); }
+        public override void Flush(bool settle, bool others = false) { disk.Step(settle ? "settle" : "flush", Path); _isFlushed = true; if (disk.RealFlush) inner.Flush(settle, others); }
+        private bool _isFlushed;
         public override Source ReadBack() { disk.Step("read back", Path); return new FaultSource(disk, inner.ReadBack()); }
         public override bool Place(string target)
         {
             disk.Step("place", target);
             bool done = inner.Place(target);
+            if (done && !_isFlushed) disk._loose[target] = false;
             if (done) Keep();
             return done;
         }

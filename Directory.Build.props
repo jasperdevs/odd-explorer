@@ -1,0 +1,13 @@
+<Project>
+  <!-- The one place for the version. The release workflow checks the tag against it. -->
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <Authors>jasperdevs</Authors>
+    <Product>OddSearch</Product>
+    <RepositoryUrl>https://github.com/jasperdevs/odd-search</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <RestoreDisableParallel>true</RestoreDisableParallel>
+    <!-- The look, the toolkit and the systems come from OddSnap, pinned as a submodule. See docs-internal/SHARED-CODE.md. -->
+    <OddSnapSource>$(MSBuildThisFileDirectory)external\odd-snap\src\</OddSnapSource>
+  </PropertyGroup>
+</Project>

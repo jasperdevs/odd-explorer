@@ -1,0 +1,11 @@
+/.claude/
+bin/
+obj/
+artifacts/
+node_modules/
+*.user
+.vs/
+/site/tsconfig.tsbuildinfo
+/Releases/
+/assets/logo/compare*.png
+__pycache__/

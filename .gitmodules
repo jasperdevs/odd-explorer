@@ -1,0 +1,4 @@
+[submodule "external/odd-snap"]
+	path = external/odd-snap
+	url = https://github.com/jasperdevs/odd-snap
+	shallow = true

@@ -1,0 +1,21 @@
+<Project>
+
+  <!-- Files of OddSnap in which its name is a text that people or their system get to see: window classes, shortcuts,
+       log files. They are compiled from a copy that says OddSearch instead. Only texts change, no name in the code:
+       those are followed by a dot, or are the class names listed here. -->
+  <PropertyGroup>
+    <RenamedFolder>$(MSBuildProjectDirectory)/obj/shared/</RenamedFolder>
+    <OwnName>OddSnap(?!\.[A-Z]|;|WindowChrome|TitleBar|Ui)</OwnName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="@(Renamed->'$(RenamedFolder)%(Filename)%(Extension)')" Link="Shared\%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="CopyRenamed" BeforeTargets="BeforeBuild;MarkupCompilePass1;CoreCompile" Inputs="@(Renamed);$(MSBuildThisFileFullPath)" Outputs="$(RenamedFolder)%(Filename)%(Extension)">
+    <PropertyGroup>
+      <RenamedFrom>@(Renamed)</RenamedFrom>
+    </PropertyGroup>
+    <WriteLinesToFile Condition="'$(RenamedFrom)' != ''" File="$(RenamedFolder)%(Renamed.Filename)%(Renamed.Extension)" Overwrite="true"
+                      Lines="$([MSBuild]::Escape($([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('$(RenamedFrom)').Replace('https://getoddsnap.com/', 'https://jasperdevs.github.io/odd-search/').Replace('jasperdevs/odd-snap', 'jasperdevs/odd-search')), '$(OwnName)', 'OddSearch').Replace('namespace OddSnap;', 'namespace OddSearch;').Replace('oddsnap', 'oddsearch'))))" />
+  </Target>
+
+</Project>

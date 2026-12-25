@@ -1,0 +1,72 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- OddSearch for Linux and macOS: the files of ../OddSearch and of OddSnap, compiled against the toolkit instead of WPF.
+       What only Windows can do is in files that end in .Windows.cs, and has a counterpart here. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>OddSearch</RootNamespace>
+    <AssemblyName>OddSearch</AssemblyName>
+    <StartupObject>OddSearch.App</StartupObject>
+    <RuntimeIdentifiers>linux-x64;linux-arm64;osx-x64;osx-arm64;win-x64</RuntimeIdentifiers>
+    <RollForward>Major</RollForward>
+    <Shared>$(OddSnapSource)OddSnap\</Shared>
+    <SharedDesktop>$(OddSnapSource)OddSnap.Desktop\</SharedDesktop>
+    <App>..\OddSearch\</App>
+    <PublishReadyToRun Condition="'$(Configuration)' == 'Release' And '$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <SharedCode Include="$(Shared)Presentation\*.cs" Exclude="$(Shared)Presentation\*.Windows.cs;$(Shared)Presentation\FlatPopup.cs" />
+    <SharedCode Include="$(Shared)UI\Motion.cs;$(Shared)UI\WindowParts.cs;$(Shared)UI\WindowPlacement.cs;$(Shared)UI\UiScale.cs" />
+    <SharedCode Include="$(Shared)UI\ThemedConfirmDialog.cs;$(Shared)UI\PopupWindowHelper.cs;$(Shared)UI\WheelScrolling.cs;$(Shared)UI\Controls\ButtonBorder.cs" />
+    <SharedCode Include="$(Shared)Helpers\HotkeyFormatter.cs;$(Shared)Helpers\UiChrome.cs" />
+    <SharedCode Include="$(Shared)Services\LocalizationService.cs" />
+    <SharedCode Include="$(SharedDesktop)Presentation\*.cs;$(SharedDesktop)Native\*.cs;$(SharedDesktop)Services\LocalizationService.Desktop.cs" />
+    <SharedCode Include="$(SharedDesktop)UI\ButtonBorder.Desktop.cs;$(SharedDesktop)UI\OddSnapWindowChrome.cs;$(SharedDesktop)Helpers\HelperParts.cs" />
+    <!-- These tell the system who they are, so they are compiled with our name in it. No sound: that belongs to recordings. -->
+    <Renamed Include="$(SharedDesktop)Platform\**\*.cs" Exclude="$(SharedDesktop)Platform\**\*Sound.cs;$(SharedDesktop)Platform\Systems.cs" />
+    <SharedCode Include="$(Shared)Helpers\FluentIcons.cs;$(Shared)Helpers\FluentIconData.cs;$(Shared)Helpers\StreamlineIcons.cs;$(Shared)Services\HttpContentReader.cs" />
+    <SharedCode Include="$(SharedDesktop)Helpers\TrayMenu.cs;$(SharedDesktop)Helpers\StreamlineIcons.Desktop.cs" />
+    <Renamed Include="$(Shared)Services\AppDiagnostics.cs;$(Shared)Services\UpdateService.cs;$(Shared)Services\ReleaseNotes.cs;$(Shared)UI\WhatsNewWindow.cs" />
+    <Compile Include="@(SharedCode)" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
+    <AppCode Include="$(App)**\*.cs" Exclude="$(App)**\*.Windows.cs;$(App)bin\**;$(App)obj\**;$(App)GlobalUsings.cs" />
+    <Compile Include="@(AppCode)" Link="App\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OddSearch.Desktop.Tests" />
+  </ItemGroup>
+
+  <Import Project="..\Renamed.targets" />
+
+  <!-- The same styles as on Windows, with the name of our class. -->
+  <PropertyGroup>
+    <SharedStyles>$(MSBuildProjectDirectory)/obj/shared/App.xaml</SharedStyles>
+  </PropertyGroup>
+  <ItemGroup>
+    <AdditionalFiles Include="$(SharedStyles)" />
+    <EmbeddedResource Include="$(SharedStyles)" LogicalName="Xaml/App.xaml" />
+    <EmbeddedResource Include="Localization\*.json" LogicalName="Localization/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(App)Assets\*.png;$(App)Assets\*.ico" LogicalName="Assets/%(Filename)%(Extension)" />
+    <Content Include="$(App)Localization\*.json" Link="Localization\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="..\OddSearch.Generator\OddSearch.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\OddSearch.Toolkit\OddSearch.Toolkit.csproj" />
+  </ItemGroup>
+  <Target Name="TakeSharedStyles" BeforeTargets="BeforeBuild;AssignTargetPaths;GenerateMSBuildEditorConfigFile" Inputs="$(Shared)App.xaml" Outputs="$(SharedStyles)">
+    <WriteLinesToFile File="$(SharedStyles)" Overwrite="true"
+                      Lines="$([System.IO.File]::ReadAllText('$(Shared)App.xaml').Replace('x:Class=&quot;OddSnap.App&quot;', 'x:Class=&quot;OddSearch.App&quot;'))" />
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Native" Version="12.2.2" />
+    <PackageReference Include="Avalonia.X11" Version="12.2.2" />
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
+    <PackageReference Include="System.Text.Json" Version="9.0.10" NoWarn="NU1605" />
+    <PackageReference Include="Velopack" Version="0.0.1298" />
+  </ItemGroup>
+
+</Project>

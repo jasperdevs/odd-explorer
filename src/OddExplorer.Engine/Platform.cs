@@ -246,8 +246,7 @@ internal static class Posix
         try
         {
             string? probe = Environment.ProcessPath;
-            if (probe is null || !File.Exists(probe)) probe = typeof(Posix).Assembly.Location;
-            if (string.IsNullOrEmpty(probe) || !File.Exists(probe)) return false;
+            if (!File.Exists(probe)) return false;
             if (!Ask(mac, probe, out FileStatus status)) return false;
             var info = new FileInfo(probe);
             if (info.LinkTarget is not null) return false; // lstat describes the link itself: no fair comparison

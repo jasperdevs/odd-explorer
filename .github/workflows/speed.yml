@@ -150,9 +150,9 @@ jobs:
           path: speed
           if-no-files-found: warn
 
-  # Searching in C# beside searching in Rust on the same made-up names, in turns (SpeedSearch.cs). A job of its own,
-  # so that its numbers are there after a few minutes: the app only searches in Rust if a key press, the middle one
-  # and the 95th of 100, is not slower there than in C# on these quiet machines.
+  # Searching on made-up names (SpeedSearch.cs): a key press, every kind of question, long lists and rows far down
+  # them. A job of its own, so that its numbers are there after a few minutes. Its first run held the search in C#
+  # beside the one in Rust and decided the switch (docs-internal/SPEED.md, part 4).
   searching:
     name: Searching, ${{ matrix.os }}
     if: ${{ !inputs.only_copying }}
@@ -174,7 +174,7 @@ jobs:
           rustup default 1.95.0
       - name: Build
         run: dotnet build src/OddExplorer.Bench -c Release
-      - name: Search, C# beside Rust (100,000 and a million names)
+      - name: Search (100,000 and a million names)
         shell: bash
         run: |
           mkdir -p speed

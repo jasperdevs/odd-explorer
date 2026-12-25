@@ -1,15 +1,10 @@
-20261225-123017
-key Tab
-key Tab
-key Tab
-key Tab
-key F6
-key Down
-key Down
-key Enter
-key Alt+D
+20261225-123043
+key Ctrl+,
+wait 800
+wheel 800 500 -4
+click 955 508
+wait 300
+key Ctrl+Alt+K
+wait 600
 key Esc
-key Down
-key Shift+F10
-key Down
-key Esc
+wait 300

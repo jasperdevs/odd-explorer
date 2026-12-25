@@ -4,7 +4,7 @@ internal sealed partial class Worker
 {
     // Many small files are written side by side and share one wait for the disk. Large ones go alone, with reading ahead.
     private const int BatchFiles = 1024, StraightFiles = 512, Block = 1 << 20;
-    private const long BatchBytes = 64 << 20, StraightBytes = 64 << 20, Large = 4 << 20;
+    private const long BatchBytes = 64 << 20, StraightBytes = 64 << 20, Large = 4 << 20, Slow = 64 << 20;
     private static readonly int SideBySide = Math.Clamp(Environment.ProcessorCount, 2, 8);
 
     /// <summary>A folder that this job makes, with everything in it: one action for Undo.</summary>
@@ -31,6 +31,7 @@ internal sealed partial class Worker
         public Info Before;                      // the original, when it was read
         public Info? After;
         public long Read, Counted;
+        public long Loose, MostLoose = 64 << 20; // see WriteOutNowAndThen
         public ulong Hash;
         public IReadOnlyList<(long Offset, long Length)>? Data;
         public string? Lost;
@@ -311,10 +312,10 @@ internal sealed partial class Worker
             switch (way.Way)
             {
                 case Way.Leave: job.Progress(1, 0); return;
-                case Way.SamePlace: job.Progress(1, 0); if (top) job.AddResult(source); return;
+                case Way.SamePlace: job.Progress(1, 0); if (top) Came(source, source, info.Entry); return;
                 case Way.Merge: MergeInside(source, target, again, slow, top); return;
                 case Way.Arrived when TakesOver:
-                    if (top) job.AddResult(target);
+                    if (top) Came(source, target, info.Entry);
                     job.Progress(1, 0);
                     return;
                 case Way.Arrived:
@@ -347,7 +348,7 @@ internal sealed partial class Worker
             }
             else Record(new Done(Did.Moved, source, target));
             _made.Add(Key(target));
-            if (top) job.AddResult(target);
+            if (top) Came(source, target, info.Entry);
             job.Progress(1, 0);
             return;
         }
@@ -356,7 +357,8 @@ internal sealed partial class Worker
     private void MergeInside(string source, string target, Item again, List<(Item, Info)> slow, bool top)
     {
         if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack()) throw new DiskException(ProblemKind.TooLong, 0, source);
-        if (!_disk.Need(source).Entry.IsRealFolder) throw new DiskException(ProblemKind.Changed, 0, source);
+        var self = _disk.Need(source).Entry;
+        if (!self.IsRealFolder) throw new DiskException(ProblemKind.Changed, 0, source);
         var list = new List<Entry>();
         _disk.List(source, list.Add, job.Token);
         job.Items += list.Count;
@@ -372,7 +374,7 @@ internal sealed partial class Worker
         if (TakesOver) RemoveEmptied(source, false);   // nobody misses it
         else if (slow.Count > before) _emptied.Add((source, again, false));   // something inside is on another drive: later
         else if (!RemoveEmptied(source)) Leftover.Add(source);
-        if (top) job.AddResult(target);
+        if (top) Came(source, target, self);
         job.Progress(1, 0);
     }
 
@@ -443,10 +445,31 @@ internal sealed partial class Worker
         {
             foreach (var file in _batch) file.Part?.Dispose();
             _batch.Clear();
+            TakeEmptyBack();
             // After Cancel too: what is there now is what Undo has to take back.
             foreach (var tree in _trees) RecordTree(tree);
             foreach (var (path, _, _) in _emptied) Leftover.Add(path);
         }
+    }
+
+    /// <summary>New folders whose content is still to come. One that is empty at its source is not among them.</summary>
+    private readonly List<(string Target, Tree Tree)> _begun = [];
+
+    /// <summary>Canceled: a folder that this job has made and that nothing came into goes again. Only an empty one can, so nobody loses anything.</summary>
+    private void TakeEmptyBack()
+    {
+        for (int i = _begun.Count - 1; i >= 0; i--)   // the deepest first
+        {
+            var (target, tree) = _begun[i];
+            try { if (!_disk.DeleteEmptyFolder(target)) continue; } catch (DiskException) { continue; }
+            _made.Remove(Key(target));
+            tree.Digest.Take(tree.Relative(target), new Entry(Paths.Name(target), -1, 0, 0, EntryFlags.Folder));
+            if (tree.To != target) continue;
+            _trees.Remove(tree);
+            Folders.Remove(target);
+            job.TakeResult(target);
+        }
+        _begun.Clear();
     }
 
     private void RecordTree(Tree tree)
@@ -497,17 +520,17 @@ internal sealed partial class Worker
         switch (way.Way)
         {
             case Way.Leave: LeaveOut(source, entry); return;
-            case Way.SamePlace: LeaveOut(source, entry); if (top) job.AddResult(target); return;
+            case Way.SamePlace: LeaveOut(source, entry); if (top) Came(source, target, entry); return;
             case Way.Arrived:
                 // The content is there. When a move left the original because of something else that belongs to it, it goes on staying.
                 if (_move && !entry.IsLink && _disk.Extras(source) != _disk.Extras(target)) throw new DiskException(ProblemKind.LostParts, 0, source);
                 if (_move) _arrived.Add(new Arrival(source, _disk.Need(source), target, _disk.Need(target), again));
                 if (_move && tree == null && !job.Before.Any(d => d.What == Did.Carried && d.Path == source && d.Other == target)) Record(new Done(Did.Carried, source, target));
-                if (top) job.AddResult(target);
+                if (top) Came(source, target, entry);
                 job.Progress(1, Math.Max(0, entry.Size));
                 return;
         }
-        if (top) { job.AddResult(target); _names[again] = name; }
+        if (top) { Came(source, target, entry); _names[again] = name; }
         if (entry.IsRealFolder) CopyFolder(source, entry, folder, name, way, tree, again with { Name = name });
         else if (entry.IsLink) CopyLink(source, entry, target, way, tree, again);
         else AddFile(new FileCopy(source, entry, folder, name, way.Old, tree, again));
@@ -571,8 +594,9 @@ internal sealed partial class Worker
             journal.Folder(source, target, true, tree == null);
             if (!_disk.MakeFolder(target)) throw new DiskException(ProblemKind.Exists, 0, target);
             _made.Add(Key(target));
+            if (list.Count > 0) _begun.Add((target, tree ?? (own = new Tree(source, target))));
             if (tree == null) Folders[target] = true;
-            if (tree == null) _trees.Add(own = tree = new Tree(source, target));
+            if (tree == null) _trees.Add(own = tree = own ?? new Tree(source, target));
             tree.Digest.Add(tree.Relative(target), new Entry(name, -1, 0, 0, EntryFlags.Folder));
         }
         else if (tree == null && _unfinished.Remove(target, out var begun))
@@ -601,6 +625,7 @@ internal sealed partial class Worker
             string? lost = null;
             try { if (isNew) lost = _disk.CopyFolderLook(source, target); } catch (DiskException e) { lost = e.Kind.ToString(); if (e.Kind == ProblemKind.DriveGone) Fail(e, source, again); }
             if (lost != null && lost != nameof(ProblemKind.Gone)) job.Add(new Problem(source, ProblemKind.LostParts, null, lost) { IsNote = true });
+            _begun.RemoveAll(b => b.Target == target);
             if (own != null) RecordTree(own);
             if (_move) _emptied.Add((source, again, tree != null));
             job.Progress(1, 0);
@@ -714,7 +739,7 @@ internal sealed partial class Worker
         foreach (var file in files)
         {
             job.Progress(1, file.LeftOut || file.After != null || file.Error != null ? Math.Max(0, file.Entry.Size) - file.Counted : 0);
-            if (file.After is { } after)
+            if (file.After is { } after && file.Error == null)
             {
                 if (after.Size != file.Read) { Fail(new DiskException(ProblemKind.Changed, 0, file.Target), file.Source, file.Again); continue; }
                 if (file.Lost != null) job.Add(new Problem(file.Source, ProblemKind.LostParts, null, file.Lost) { IsNote = !_move });   // in a move the original stays
@@ -730,10 +755,13 @@ internal sealed partial class Worker
         SideBy(files, CopyContent);
         var written = files.Where(f => f.Part != null).ToList();
         if (written.Count == 0) return;
+        bool isLarge = written is [{ Entry.Size: >= Slow }];
+        if (isLarge) job.SetState(JobState.Finishing);
         Settle(written);
+        if (isLarge) job.SetState(JobState.Running);
         var toCheck = written.Where(f => f.Part != null && MustCheck(f)).ToList();
         if (toCheck.Count == 0) return;
-        bool slow = files.Count == 1 && files[0].Entry.Size > 64 << 20;
+        bool slow = files.Count == 1 && files[0].Entry.Size > Slow;
         if (slow) job.SetState(JobState.Checking);
         SideBy(toCheck, CheckContent);
         // What did not arrive as it was sent gets one more chance: a cable that is not quite in, a bad block.
@@ -815,6 +843,8 @@ internal sealed partial class Worker
                 bool check = MustCheck(file), straight = GoesStraight(file);
                 if (cloned) { file.Read = source.Info.Size; file.Data = []; file.Hash = new ContentHash(0).Value; Counted(file, file.Read, 1); }
                 else CopyData(file, source, part, check, check && !straight ? 2 : 1);
+                // With the last byte it is not over for the system: some drives write everything when the file is closed, and a virus scanner reads it then.
+                if (straight && file.Entry.Size >= Slow) job.SetState(JobState.Finishing);
                 file.Lost = part.CopyLook(source);
                 var now = source.Now();
                 bool changed = now.Size != source.Info.Size || now.Modified != source.Info.Modified;
@@ -828,6 +858,9 @@ internal sealed partial class Worker
                         if (OperatingSystem.IsWindows() && (file.Before.Mode & 1) != 0) part.Flush(false);
                         if (part.Place(file.Target))
                         {
+                            // It has its name, so it has to get to the disk and into Undo, also when it cannot be looked at now: then this is what it must be.
+                            var was = source.Info;
+                            file.After = was with { Entry = was.Entry with { Size = file.Read }, Volume = facts.Id, Id = 0 };
                             (file.Straight, file.Checks) = (true, check);
                             file.Part = null;
                             part.Dispose();
@@ -845,6 +878,7 @@ internal sealed partial class Worker
                 if (attempt > 0) throw new DiskException(ProblemKind.Changed, 0, file.Source);
             }
             catch { part.Dispose(); file.Part = null; throw; }
+            finally { if (file.Entry.Size >= Slow && GoesStraight(file)) job.SetState(JobState.Running); }
         }
     }
 
@@ -905,6 +939,7 @@ internal sealed partial class Worker
                         part.Write(at, buffer.AsSpan(0, read));
                         at += read;
                         Counted(file, read, share);
+                        WriteOutNowAndThen(file, part, read);
                     }
                     done = offset + length;
                 }
@@ -940,6 +975,20 @@ internal sealed partial class Worker
         file.Hash = hash.Value;
     }
 
+    /// <summary>
+    /// A large file that has to be on the disk before it gets its name. Without this all of it would be waited for at the end: at 100 %, for many seconds, and
+    /// nobody could cancel it. So the disk is waited for in portions, each about as large as it takes in a second.
+    /// </summary>
+    private void WriteOutNowAndThen(FileCopy file, Part part, int bytes)
+    {
+        if (file.Entry.Size < Slow || GoesStraight(file) || (file.Loose += bytes) < file.MostLoose) return;
+        long began = Environment.TickCount64;
+        part.WriteOut();
+        long took = Environment.TickCount64 - began;
+        file.Loose = 0;
+        if (took < 300) file.MostLoose = Math.Min(file.MostLoose * 2, 1L << 30); else if (took > 1000) file.MostLoose = Math.Max(file.MostLoose / 2, 8 << 20);
+    }
+
     /// <summary>One block is read while the one before is written.</summary>
     private ContentHash CopyAhead(FileCopy file, Source source, Part part, bool check, int share)
     {
@@ -959,6 +1008,7 @@ internal sealed partial class Worker
                 part.Write(file.Read, now.AsSpan(0, count));
                 file.Read += count;
                 Counted(file, count, share);
+                WriteOutNowAndThen(file, part, count);
                 count = ahead == null ? 0 : ahead.GetAwaiter().GetResult();
                 ahead = null;
                 (now, next) = (next, now);

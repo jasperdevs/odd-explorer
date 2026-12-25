@@ -142,6 +142,8 @@ internal abstract class Part(string path) : IDisposable
     /// <summary>Hands the content to the disk. <paramref name="settle"/>: and waits until the disk really has it.
     /// <paramref name="others"/>: together with all parts that were handed over before.</summary>
     public abstract void Flush(bool settle, bool others = false);
+    /// <summary>What was written so far goes to the drive, and this waits for it. Its own memory is not emptied.</summary>
+    public virtual void WriteOut() => Flush(false);
     /// <summary>All of it is written and has its look. It can be flushed by its path now, and stays closed until it gets its name.</summary>
     public virtual void Rest() { }
     /// <summary>Reads back what is on the disk, past the memory where the system allows it.</summary>

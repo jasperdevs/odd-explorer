@@ -45,8 +45,17 @@ public sealed class FolderWatcher : IDisposable
         // Servers often report only what this computer did, or nothing.
         if (_system == null || _network) _known = Snapshot();
         lock (Running) Running.Add(this);
-        _look.Change(LooksAtRecent ? Again : Pause, Timeout.Infinite);
+        if (!LooksAtRecent) _next = Environment.TickCount64 + Pause;
+        _look.Change(ShortPause, Timeout.Infinite);
     }
+
+    /// <summary>When it is time for more than a look at the folder itself.</summary>
+    private long _next;
+    /// <summary>
+    /// Is the folder still there? That costs next to nothing, so on a drive of this computer it is asked each second: an empty folder that goes away is
+    /// reported by no system for certain. (Of one with files these are reported, and then it is asked at once.)
+    /// </summary>
+    private int ShortPause => _network ? Pause : Again;
 
     /// <summary>Only Linux reports every write.</summary>
     private bool LooksAtRecent => !OperatingSystem.IsLinux() && !_network && _known == null;
@@ -293,6 +302,7 @@ public sealed class FolderWatcher : IDisposable
         {
             if (_disposed || _gone || !CheckSelf()) return;
             long began = Environment.TickCount64;
+            if (!_network && began < _next) { lock (_gate) if (!_disposed && !_gone) _look.Change(ShortPause, Timeout.Infinite); return; }
             if (_known is { } before && Snapshot() is { } after)
             {
                 _known = after;
@@ -304,7 +314,8 @@ public sealed class FolderWatcher : IDisposable
             if (LooksAtRecent) LookAtRecent();
             // A slow folder is looked at less often: at most a twentieth of the time.
             long pause = Math.Max(Pause, (Environment.TickCount64 - began) * 20);
-            lock (_gate) if (!_disposed && !_gone) _look.Change(pause, Timeout.Infinite);
+            _next = Environment.TickCount64 + pause;
+            lock (_gate) if (!_disposed && !_gone) _look.Change(_network ? pause : Math.Min(pause, ShortPause), Timeout.Infinite);
         }
     }
 

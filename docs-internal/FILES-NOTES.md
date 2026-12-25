@@ -40,7 +40,18 @@ is written. A file that changes meanwhile is copied once more, then reported. Wh
   the job is done. `Behind` then flushes in groups (10,000 files or 1 GB, or the end of the job) and reads back. `Job.IsChecking` is true
   that long, and `Job.Checked` ends with it. If a copy is wrong, it is copied once more; if that is wrong too, it is removed, the job gets
   the problem `CheckFailed`, and its undo step forgets that file. What somebody changed, moved or took back meanwhile is left alone.
-  Reading back waits while another job uses a disk. Deleting the original for good waits until the copy is flushed.
+  Reading back waits while another job uses a disk. Deleting the original waits until the copy is flushed (see below).
+  From the moment a file has its name it belongs to this list, also when it cannot be looked at just then and the job reports a problem for it.
+
+**What the person sees at the end of a large file.** One that needs the disk before its name (it replaces another, or is moved) goes there in portions of
+about a second while it is copied (`WriteOutNowAndThen`). Otherwise all of it was waited for at 100 %, and Cancel could not cut that. What the system
+still does after the last byte (closing a file on a slow drive, a virus scanner) is `JobState.Finishing`; Cancel shows as `IsStopping` until the job ends.
+
+**After Cancel** folders go that the job had made and into which nothing has come yet, the deepest first, only when they are empty. One that is empty at
+its source is done, and stays.
+
+**One count.** `DoneCount`/`DoneFolders` and `UndoStep.Count`/`Folders` count what was chosen and done, without what was skipped or failed. The step has
+the number of folders at the end of its line `N`; older versions do not read it.
 
 **Nobody is refused a copy because of that work.** From its name on a copy belongs to the person: they open it, start it, rename its folder,
 delete it, while `Behind` still flushes it. On Windows, to flush a file it must be open for writing, and most programs do not open what somebody
@@ -153,7 +164,7 @@ The window and the commands may run at once. The files in the journal folder are
   are in memory; the rest is read when the step is used. The first listener of `Changed` starts a `FolderWatcher` on the folder.
 - When an app dies, any other one sorts out what it left: within about 2 s when it is running, or at its start. Order: the diary first
   (`Recover`), then the claims (`FreeClaims`). New steps are written before old files go: cut in between there is one too many, and the token tells.
-- The system closes the files of a killed app a moment later. Who starts just then looks again for up to 0.25 s, only when another app is at work.
+- The system closes the files of a killed app a moment later. Who starts just then looks again for at least 0.25 s and 15 times, only when another app is at work.
 - The newest is taken back first, whoever has it: an older step waits until all newer claimed ones are done (`WaitForNewer`). There is one order
   for all apps, so nobody waits in a circle.
 - A step that was just saved counts as the last one also in the moment before others may take it (`_hidden`): who presses Undo then waits for it,
@@ -177,6 +188,10 @@ there is no trash then, and deleting asks.
 - **Never run on this PC, only on GitHub Actions or nowhere:** everything for Linux and macOS, the real Recycle Bin and Trash
   (`ODDEXPLORER_TEST_TRASH=1`), symbolic links on Windows without developer mode. **Never run anywhere:** ejecting, clones on ReFS, network
   drives, cloud files, a real drive that is pulled out, a real power cut.
+- Known limit: we cannot make *another* program wait. When that deletes an original in the seconds before our copy is on the disk, and the power goes
+  away then, the copy can be torn and there is nothing to mend it from. The next start names it (`MayBeTorn`).
+- `FolderWatcher`: no system says for certain that an empty folder that is open has gone. So the folder itself is looked at each second on drives of
+  this computer, and every 5 s on others.
 - Power cuts: we flush and trust the drive. Drives that lie about that can lose what they confirmed. On macOS a rename is flushed with
   `F_FULLFSYNC` on the folder, which not every drive honors.
   Before Linux 5.8, `syncfs` (one wait for a batch) does not tell of write errors; there only reading back notices them.

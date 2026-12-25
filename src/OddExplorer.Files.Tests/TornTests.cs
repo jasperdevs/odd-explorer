@@ -98,6 +98,27 @@ public class TornTests
         Assert.DoesNotContain(s.Bench.Jobs.All, j => j.IsReport);
     }
 
+    /// <summary>A copy has got its name, and then the drive does not answer for a moment. It is told, but the file is there: it has to get to the disk, and Undo has to know of it.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public void A_copy_that_could_not_be_looked_at_is_not_forgotten(bool power)
+    {
+        using var s = new Scene();
+        var others = s.Bench.Disk.Fault!;
+        var hidden = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+        s.Bench.Disk.Fault = (step, path) => step == "look" && Thread.CurrentThread.Name != "Files behind" && Path.GetDirectoryName(path) == s.Temp["to"] && File.Exists(path) && hidden.TryAdd(path, true)
+            ? new DiskException(ProblemKind.Gone, 2, path) : others(step, path);
+        s.Copy();
+        Assert.Equal(Count, hidden.Count);
+        var job = s.Bench.Jobs.All[^1];
+        Assert.Equal((JobState.DoneWithProblems, Count), (job.State, job.Problems.Count));
+        Assert.True(job.IsChecking);
+        if (power) s.EndOfPower(); else { s.Flush(); s.Bench.Quiet(); }
+        s.AllWhole(2);
+        s.Bench.Fine(s.Bench.Jobs.Undo());
+        s.AllWhole(1);
+        Assert.Empty(s.Temp.Names("to"));
+    }
+
     /// <summary>Another program did it, and nobody knows where the original is. The copy stays, and the person is told until somebody has seen it.</summary>
     [Theory, InlineData(true), InlineData(false)]
     public void A_copy_that_cannot_be_mended_stays_and_is_told(bool gone)

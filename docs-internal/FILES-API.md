@@ -71,7 +71,7 @@ class FileJobs(FileJobsOptions options) : IAsyncDisposable       // DisposeAsync
     UndoStep? NextUndo, NextRedo;  Job? Undo();  Job? Redo()     // also after a restart; at most 50 steps; one list for all apps and commands with this JournalFolder
     Task Ready;  IReadOnlyList<InterruptedJob> Interrupted       // what was cut off the last time. Before Ready has ended, NextUndo and NextRedo can say null because nobody has looked yet
 class FileJobsOptions { required string JournalFolder; ITrash Trash = Trash.System; IShortcuts? Shortcuts; bool Verify = true; TimeProvider Clock }
-record UndoStep(JobKind Kind, int Count, string FirstName) { string? Folder, From; DateTime StartedUtc }   // Folder null: not known (steps of older versions, Restore)
+record UndoStep(JobKind Kind, int Count, string FirstName) { string? Folder, From; DateTime StartedUtc; int Folders }   // Count: what was chosen and done, Folders: how many of these are folders (0 in steps of older versions). Folder null: not known (steps of older versions, Restore)
 class InterruptedJob { JobKind Kind; string? ToFolder; DateTime StartedUtc; IReadOnlyList<string> Sources; bool HasFinal; Job Continue(); Job? Undo(); void Forget(); }
                                                                  // HasFinal: some of it is gone for good, or may be. Undo: null when nothing can be taken back; older steps are not touched
                                                                  // Continue, Undo, Forget: InvalidOperationException when another app or command has answered already
@@ -81,6 +81,8 @@ class Job                                                        // every proper
     long Items, ItemsDone, Bytes, BytesDone; double BytesPerSecond; TimeSpan? Left
     IReadOnlyList<string> Sources                                // full paths it was started with; New: what it was to make; Restore: the places in the trash; Undo, Redo: empty
     UndoStep? TakenBack                                          // Undo, Redo, when ended: the step it worked on, if anything of it was really taken back; else null
+    int DoneCount, DoneFolders                                   // when ended: how many of what was chosen are done, and how many of these are folders. The same numbers as in its UndoStep. 0 for ZIP, New, Link
+    bool IsStopping                                              // Cancel was asked for, and the job has not ended yet
     bool HasChanged, CanUndo                                     // when ended. HasChanged false: all was skipped, nothing on the disk is another way
     IReadOnlyList<Problem> Problems; IReadOnlyList<string> Results; Question? Question; Task Completion
     bool IsChecking; Task Checked     // a copy is Done when all files have their names. Behind it the disk is still written, and on another drive the copy is read back. If that
@@ -89,7 +91,8 @@ class Job                                                        // every proper
                                       // does nothing, and it is there again at each start until Forget. Forget takes any finished job out of All
     void Pause(); void Resume(); void Cancel(); void Skip(); Job Retry()
 enum JobKind { Copy, Move, Delete, DeleteForever, Rename, New, Link, Undo, Redo, Restore, Compress, Extract, AddToZip }
-enum JobState { Waiting, Counting, Running, Paused, NeedsAnswer, Checking, Securing /* its copy is written first, then something goes */, Done, DoneWithProblems, Canceled }
+enum JobState { Waiting, Counting, Running, Paused, NeedsAnswer, Checking, Securing /* its copy is written first, then something goes */,
+                Finishing /* all bytes of a large file are written, the system is not done with it */, Done, DoneWithProblems, Canceled }
 record JobOptions(Choice? IfExists = null, bool Verify = true)
 record Problem(string Path, ProblemKind Kind, string? LockedBy = null, string? Detail = null) { bool IsNote }   // IsNote: done, but something could not be kept
 enum ProblemKind { Locked, NoAccess, NoSpace, TooLong, Gone, Exists, ReadError, WriteError, CheckFailed, DriveGone, NameNotAllowed, TooLargeForDrive,

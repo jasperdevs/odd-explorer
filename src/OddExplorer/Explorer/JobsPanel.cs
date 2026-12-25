@@ -260,13 +260,14 @@ internal sealed class JobsPanel : Border
     /// <summary>What a step was, in the words for "Undo ..." and "Undone: ...".</summary>
     public static string About(UndoStep step)
     {
+        string things = step.Count == 1 ? step.FirstName : Words.Things(step.Count, step.Folders);
         string what = step.Kind switch
         {
-            JobKind.Copy => step.Count == 1 ? Words.T("copying {0}", step.FirstName) : Words.T("copying {0} files", Words.Number(step.Count)),
-            JobKind.Move => step.Count == 1 ? Words.T("moving {0}", step.FirstName) : Words.T("moving {0} files", Words.Number(step.Count)),
-            JobKind.Delete or JobKind.DeleteForever => step.Count == 1 ? Words.T("deleting {0}", step.FirstName) : Words.T("deleting {0} files", Words.Number(step.Count)),
-            JobKind.Rename => step.Count == 1 ? Words.T("renaming {0}", step.FirstName) : Words.T("renaming {0} files", Words.Number(step.Count)),
-            JobKind.Restore => step.Count == 1 ? Words.T("putting {0} back", step.FirstName) : Words.T("putting {0} files back", Words.Number(step.Count)),
+            JobKind.Copy => Words.T("copying {0}", things),
+            JobKind.Move => Words.T("moving {0}", things),
+            JobKind.Delete or JobKind.DeleteForever => Words.T("deleting {0}", things),
+            JobKind.Rename => Words.T("renaming {0}", things),
+            JobKind.Restore => Words.T("putting {0} back", things),
             JobKind.Extract => Words.T("extracting {0}", step.FirstName),
             JobKind.Compress => Words.T("making a ZIP file"),
             JobKind.AddToZip => Words.T("adding to a ZIP file"),
@@ -279,19 +280,21 @@ internal sealed class JobsPanel : Border
     {
         if (!job.HasChanged && job is { IsFinished: true, Kind: not (JobKind.Undo or JobKind.Redo), Results.Count: 0 })
             return Words.T("Nothing was changed");
-        long count = Math.Max(1, job.Results.Count > 0 ? job.Results.Count : job.ItemsDone);
+        // The job counts as its step for Undo does: what was chosen and is really done.
+        long count = Math.Max(1, job.DoneCount > 0 ? job.DoneCount : job.Results.Count > 0 ? job.Results.Count : job.ItemsDone);
+        string things = Words.Things(count, job.DoneFolders);
         string to = job.ToFolder is { Length: > 0 } folder ? Location.Folder(folder).Title : "";
         string one = job.Results.Count > 0 ? Path.GetFileName(job.Results[0]) : "";
         return job.Kind switch
         {
-            JobKind.Copy => count == 1 ? Words.T("Copied {0} to {1}", one, to) : Words.T("Copied {0} files to {1}", Words.Number(count), to),
-            JobKind.Move => count == 1 ? Words.T("Moved {0} to {1}", one, to) : Words.T("Moved {0} files to {1}", Words.Number(count), to),
-            JobKind.Delete => Words.Count(Math.Max(1, job.ItemsDone), "Deleted", "Deleted {0} files"),
+            JobKind.Copy => count == 1 ? Words.T("Copied {0} to {1}", one, to) : Words.T("Copied {0} to {1}", things, to),
+            JobKind.Move => count == 1 ? Words.T("Moved {0} to {1}", one, to) : Words.T("Moved {0} to {1}", things, to),
+            JobKind.Delete => count == 1 ? Words.T("Deleted") : Words.T("Deleted {0}", things),
             JobKind.DeleteForever => Words.T("Deleted forever"),
-            JobKind.Rename => count == 1 ? Words.T("Renamed to {0}", one) : Words.T("Renamed {0} files", Words.Number(count)),
+            JobKind.Rename => count == 1 ? Words.T("Renamed to {0}", one) : Words.T("Renamed {0}", things),
             JobKind.Undo => job.TakenBack is { } undone ? Words.T("Undone: {0}", About(undone)) : Words.T("Undone"),
             JobKind.Redo => job.TakenBack is { } again ? Words.T("Done again: {0}", About(again)) : Words.T("Done again"),
-            JobKind.Restore => count == 1 ? Words.T("Put {0} back", one) : Words.T("Put {0} files back", Words.Number(count)),
+            JobKind.Restore => count == 1 ? Words.T("Put {0} back", one) : Words.T("Put {0} back", things),
             JobKind.Compress => Words.T("Made {0}", one),
             JobKind.AddToZip => Words.T("Added to {0}", one),
             JobKind.Extract => count == 1 ? Words.T("Extracted {0}", one) : Words.T("Extracted {0} files", Words.Number(count)),
@@ -420,7 +423,7 @@ internal sealed class JobsPanel : Border
             _facts.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
             LocalizationService.SetSkipContentLocalization(this, true);
             _pause = SearchWindow.IconButton("\uE769", "Pause", () => { if (job.State == JobState.Paused) job.Resume(); else job.Pause(); Update(); });
-            _cancel = SearchWindow.IconButton(Icons.Close, "Cancel", () => { if (IsRunning(job)) job.Cancel(); else dismiss(); });
+            _cancel = SearchWindow.IconButton(Icons.Close, "Cancel", () => { if (IsRunning(job)) job.Cancel(); else dismiss(); Update(); });
             var buttons = WindowParts.Row(0, _pause, _cancel);
             DockPanel.SetDock(buttons, Dock.Right);
             Children.Add(new DockPanel { Children = { buttons, _title } });
@@ -433,6 +436,7 @@ internal sealed class JobsPanel : Border
         public void Update()
         {
             bool isRunning = IsRunning(_job);
+            _cancel.IsEnabled = !_job.IsStopping;
             int wrong = _job.Problems.Count(problem => !problem.IsNote);
             if (!isRunning && wrong == 0)
             {
@@ -445,7 +449,7 @@ internal sealed class JobsPanel : Border
 
             _title.Text = isRunning ? Doing(_job) : _job.IsReport ? Words.T("The power went away while files were copied") : Words.Count(wrong, "This did not work", "{0} did not work");
             _bar.Visibility = _facts.Visibility = isRunning ? Visibility.Visible : Visibility.Collapsed;
-            _pause.Visibility = _job.State is JobState.Running or JobState.Paused ? Visibility.Visible : Visibility.Collapsed;
+            _pause.Visibility = _job is { IsStopping: false, State: JobState.Running or JobState.Paused or JobState.Finishing } ? Visibility.Visible : Visibility.Collapsed;
             string pause = Words.T(_job.State == JobState.Paused ? "Go on" : "Pause");
             ((TextBlock)_pause.Content).Text = _job.State == JobState.Paused ? "\uE768" : "\uE769";
             _pause.ToolTip = pause;
@@ -455,10 +459,13 @@ internal sealed class JobsPanel : Border
             _bar.Value = _job.Bytes > 0 ? (double)_job.BytesDone / _job.Bytes : _job.Items > 0 ? (double)_job.ItemsDone / _job.Items : 0;
             _facts.Text = _job.State switch
             {
+                // What is in hand is brought to an end or taken back first.
+                _ when _job.IsStopping => Words.T("Stopping"),
                 JobState.Waiting => Words.T("Waiting for the others"),
                 JobState.Counting => Words.T("Counting"),
                 JobState.Paused => Words.T("Paused"),
                 JobState.NeedsAnswer => Words.T("Waiting for your answer"),
+                JobState.Finishing => Words.T("Finishing"),
                 JobState.Securing => Words.T("Making sure the copy is safe"),
                 JobState.Checking => Words.T("Checking that the copy is right"),
                 // Two lines from the beginning, so that nothing is cut off and nothing jumps when the time is known.

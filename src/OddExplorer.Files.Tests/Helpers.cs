@@ -407,6 +407,7 @@ internal sealed class FaultDisk : Disk
             if (settle) disk._loose.TryRemove(Path, out _); else disk._loose[Path] = true;
             if (settle && others) disk.SettleHanded();
         }
+        public override void WriteOut() { disk.Step("write out", Path); if (disk.RealFlush) inner.WriteOut(); }
         public override void Rest() { disk.Step("rest", Path); inner.Rest(); }
         public override Source ReadBack() { disk.Step("read back", Path); return new FaultSource(disk, inner.ReadBack()); }
         public override bool Place(string target)

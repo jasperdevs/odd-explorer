@@ -59,6 +59,27 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         if (done.What is Did.Moved or Did.Renamed or Did.Carried) jobs.Behind.HasMoved(done.Path, done.Other!);
     }
 
+    private readonly List<(string Name, string Path, bool IsFolder)> _came = [];
+
+    /// <summary>One of the things that were chosen is at this path, or will be if nothing goes wrong.</summary>
+    private void Came(string source, string target, Entry entry)
+    {
+        job.AddResult(target);
+        _came.Add((Paths.Name(source), target, entry.IsFolder));
+    }
+
+    /// <summary>How many of the chosen things something was really done with. null: this kind of work does not count them.</summary>
+    public (int Count, int Folders, string First)? Sum()
+    {
+        if (_came.Count == 0) return null;
+        // Where something was done, and all folders above.
+        var places = new HashSet<string>();
+        foreach (var done in Actions)
+            for (string? at = done.What is Did.Trashed or Did.Final or Did.Emptied or Did.Refilled ? done.Path : done.Other ?? done.Path; at != null && places.Add(at); at = Paths.Parent(at)) { }
+        var all = _came.Where(c => places.Contains(c.Path)).DistinctBy(c => c.Path).ToList();
+        return all.Count == 0 ? null : (all.Count, all.Count(c => c.IsFolder), all[0].Name);
+    }
+
     // ---- Problems ----
 
     private string? _sourceDrive, _targetDrive;
@@ -250,7 +271,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             try
             {
                 var info = _disk.Need(item.Source);
-                if (forever) { DeleteTree(item.Source, info.Entry, item); continue; }
+                if (forever) { _came.Add((Paths.Name(item.Source), item.Source, info.Entry.IsFolder)); DeleteTree(item.Source, info.Entry, item); continue; }
                 bool works = _trash.Works(item.Source);
                 if (works)
                 {
@@ -259,6 +280,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
                     if (_trash.Put(item.Source) is { } trashed)
                     {
                         Record(Done.Trashed(item.Source, trashed));
+                        _came.Add((Paths.Name(item.Source), item.Source, info.Entry.IsFolder));
                         job.Progress(1, 0);
                         continue;
                     }
@@ -276,6 +298,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
                 {
                     // The question may have been open for a long time.
                     if (!_disk.Need(item.Source).IsSameFile(info) && info.Id != 0) throw new DiskException(ProblemKind.Changed, 0, item.Source);
+                    _came.Add((Paths.Name(item.Source), item.Source, info.Entry.IsFolder));
                     DeleteTree(item.Source, info.Entry, item);
                 }
                 else job.Progress(1, 0);
@@ -302,6 +325,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             }, (n, item) =>
             {
                 Record(Done.Trashed(paths[n], item));
+                _came.Add((Paths.Name(paths[n]), paths[n], item.Entry.IsFolder));
                 gone(n);
                 job.Progress(1, 0);
             });
@@ -385,7 +409,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         Digest digest = default;
         try { digest = Digest.Of(_disk, to) ?? default; } catch (DiskException) { }
         Record(new Done(Did.Restored, item, to, digest));
-        job.AddResult(to);
+        Came(from, to, info.Entry);
     }
 
     // ---- New ----
@@ -535,7 +559,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             if (one == aside) aside = null;
             if (one.Original != one.To) Record(new Done(Did.Renamed, one.Original, one.To));
             if (one.Index >= 0) { Undone.Add(one.Index); journal.Undid(one.Index); }
-            job.AddResult(one.To);
+            if (one.Index < 0 && TryLook(one.To) is { } info) Came(one.Original, one.To, info.Entry); else job.AddResult(one.To);
             job.Progress(1, 0);
         }
 

@@ -22,6 +22,10 @@ internal static class Words
     /// <summary>One sentence for one, and another one with the number for any other.</summary>
     public static string Count(long number, string one, string many) => number == 1 ? T(one) : T(many, Number(number));
 
+    /// <summary>"3 files", "2 folders", and "5 items" for both together.</summary>
+    /// <param name="folders">How many of them are folders. 0 also when nobody knows.</param>
+    public static string Things(long count, long folders) => folders == 0 ? Count(count, "one file", "{0} files") : folders == count ? Count(count, "one folder", "{0} folders") : T("{0} items", Number(count));
+
     /// <summary>How long something takes yet, as roughly as anybody can know it.</summary>
     public static string HowLong(TimeSpan left) => left.TotalSeconds < 60 ? T("less than a minute left")
         : left.TotalMinutes < 90 ? Count((long)Math.Ceiling(left.TotalMinutes), "about a minute left", "about {0} minutes left")

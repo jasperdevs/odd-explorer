@@ -458,6 +458,7 @@ internal sealed unsafe class UnixPart(UnixDisk disk, string path, SafeFileHandle
 
     public override string? CopyLook(Source source) => IsWhole ? null : disk.CopyLook(((UnixSource)source).Number, Number, ((UnixSource)source).Stat, Path);
     public override void Flush(bool settle, bool others = false) => disk.FlushFile(Number, settle, others, Path);
+    public override void WriteOut() => disk.FlushFile(Number, OperatingSystem.IsLinux(), false, Path);   // there the other way only starts it
 
     public override Source ReadBack()
     {

@@ -164,7 +164,7 @@ public class CopyTests
 
         // Undo takes them away and brings back what was replaced; the hidden folder is not missed. Also after a new start, and there and back.
         bench.Restart();
-        Assert.Equal((JobKind.Copy, 5, "mail"), (bench.Jobs.NextUndo!.Kind, bench.Jobs.NextUndo.Count, bench.Jobs.NextUndo.FirstName));
+        Assert.Equal((JobKind.Copy, 4, "mail"), (bench.Jobs.NextUndo!.Kind, bench.Jobs.NextUndo.Count, bench.Jobs.NextUndo.FirstName));
         Assert.Equal(temp["to"], bench.Jobs.NextUndo.Folder);
         for (int i = 0; i < 2; i++)
         {

@@ -41,7 +41,7 @@ internal sealed class StoredStep
     public List<Item> Work = [];
     public List<Done> Actions = [];
     public DateTime StartedUtc;
-    public int Count;
+    public int Count, FolderCount;
     public string FirstName = "";
     /// <summary>See UndoStep.</summary>
     public string? Folder, From;
@@ -281,7 +281,7 @@ internal sealed class Journal : IDisposable
         bool isCut = System.IO.Path.GetFileName(path).Contains(".cut", StringComparison.Ordinal);
         var text = new StringBuilder();
         text.Append(Encode("H", "1", step.Kind.ToString(), step.Kind.ToString(), step.ForRedo ? "1" : "0", step.StartedUtc.Ticks.ToString(CultureInfo.InvariantCulture), ""));
-        text.Append(Encode("N", step.Count.ToString(CultureInfo.InvariantCulture), step.FirstName, step.IsBack ? "1" : "", step.HalfOf ?? "", step.Folder ?? "", step.From ?? ""));
+        text.Append(Encode("N", step.Count.ToString(CultureInfo.InvariantCulture), step.FirstName, step.IsBack ? "1" : "", step.HalfOf ?? "", step.Folder ?? "", step.From ?? "", step.FolderCount.ToString(CultureInfo.InvariantCulture)));
         if (isCut) foreach (var item in step.Work) text.Append(Encode("W", item.Source, item.ToFolder ?? "", item.Name ?? ""));
         if (isCut) foreach (var (path2, isNew) in step.Folders) text.Append(Encode("M", path2, isNew ? "1" : "0"));
         foreach (var done in step.Actions) text.Append(Encode(Fields(done)));
@@ -348,7 +348,7 @@ internal sealed class Journal : IDisposable
             foreach (string[] f in onlyHead ? lines.Take(2) : lines)
                 switch (f[0])
                 {
-                    case "N": step.Count = int.Parse(f[1], CultureInfo.InvariantCulture); step.FirstName = f[2]; step.WasBack = f.Length > 3 && f[3] == "1"; step.HalfOf = f.Length > 4 && f[4] != "" ? f[4] : null; step.Folder = f.Length > 5 && f[5] != "" ? f[5] : null; step.From = f.Length > 6 && f[6] != "" ? f[6] : null; break;
+                    case "N": step.Count = int.Parse(f[1], CultureInfo.InvariantCulture); step.FolderCount = f.Length > 7 ? int.Parse(f[7], CultureInfo.InvariantCulture) : 0; step.FirstName = f[2]; step.WasBack = f.Length > 3 && f[3] == "1"; step.HalfOf = f.Length > 4 && f[4] != "" ? f[4] : null; step.Folder = f.Length > 5 && f[5] != "" ? f[5] : null; step.From = f.Length > 6 && f[6] != "" ? f[6] : null; break;
                     case "W": step.Work.Add(ToItem(f)); break;
                     case "M": step.Folders[f[1]] = f[2] == "1"; break;
                     case "A": step.Actions.Add(ToDone(f)); break;

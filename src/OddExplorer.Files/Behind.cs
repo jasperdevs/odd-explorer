@@ -199,7 +199,7 @@ internal sealed class Behind(FileJobs jobs) : IDisposable
                             foreach (var late in _all) if (late.Fresh.Any(f => Is(f.Source))) HandOver(late);
                             // One that is paused or asks something can take for ever.
                             if (!_all.Any(l => l.ToSettle.Any(p => p.Files.Any(f => Is(f.Source)))
-                                || !l.Waits && l.Job?.State is JobState.Running or JobState.Counting or JobState.Checking && l.InHand.Any(f => Is(f.Source)))) break;
+                                || !l.Waits && l.Job?.State is JobState.Running or JobState.Counting or JobState.Checking or JobState.Finishing && l.InHand.Any(f => Is(f.Source)))) break;
                             Begin();
                             check();
                             Monitor.Wait(_gate, 50);

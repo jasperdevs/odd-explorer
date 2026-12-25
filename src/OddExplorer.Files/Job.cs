@@ -27,6 +27,8 @@ public enum JobState
     Checking,
     /// <summary>Something is to go whose copy is not on the disk yet: that is written first. "Making sure the copy is safe".</summary>
     Securing,
+    /// <summary>All bytes of a large file are written, and the system still brings them to the disk or looks at the file. "Finishing". It can take many seconds on a slow drive.</summary>
+    Finishing,
     Done,
     /// <summary>Finished, but see Problems.</summary>
     DoneWithProblems,
@@ -125,6 +127,8 @@ public sealed class Job
     public string? FromFolder { get; internal set; }
 
     public JobState State { get { lock (_gate) return _state; } }
+    /// <summary>Somebody canceled it, and it has not ended yet: one step of the system cannot be cut short.</summary>
+    public bool IsStopping => _cancel.IsCancellationRequested && !IsFinished;
     public bool IsFinished => State is JobState.Done or JobState.DoneWithProblems or JobState.Canceled;
 
     /// <summary>Files and folders in all. Grows while it counts.</summary>
@@ -140,6 +144,12 @@ public sealed class Job
 
     /// <summary>What did not work, each with why.</summary>
     public IReadOnlyList<Problem> Problems { get { lock (_gate) return [.. _problems]; } }
+    /// <summary>
+    /// When it has ended: how many of the things that were chosen it has really brought, deleted or renamed, without those that were skipped or failed, and how
+    /// many of these are folders. The same numbers as in the UndoStep that comes from it, and for Undo and Redo those of the step.
+    /// </summary>
+    public int DoneCount { get; internal set; }
+    public int DoneFolders { get; internal set; }
     /// <summary>The paths that came out of it, to select them in the window: top ones only.</summary>
     public IReadOnlyList<string> Results { get { lock (_gate) return [.. _results]; } }
     public Question? Question { get { lock (_gate) return _question; } }
@@ -159,7 +169,7 @@ public sealed class Job
     {
         lock (_gate)
         {
-            if (_state is not (JobState.Running or JobState.Counting or JobState.Checking or JobState.Securing or JobState.Waiting)) return;
+            if (_state is not (JobState.Running or JobState.Counting or JobState.Checking or JobState.Securing or JobState.Finishing or JobState.Waiting)) return;
             _beforePause = _state; _state = JobState.Paused;
             _go.Reset();
         }
@@ -302,6 +312,7 @@ public sealed class Job
 
     internal void Add(Problem problem) { lock (_gate) _problems.Add(problem); _jobs.Tell(this, false); }
     internal void AddResult(string path) { lock (_gate) _results.Add(path); }
+    internal void TakeResult(string path) { lock (_gate) _results.Remove(path); }
 
     private long _lastTime = Stopwatch.GetTimestamp(), _lastBytes, _lastItems;
     private double _bytesRate, _itemsRate;

@@ -235,6 +235,21 @@ public class WatcherTests
         listener.Until(all => all.Any(c => c.FolderIsGone), 20);
     }
 
+    /// <summary>With files in it, these are reported, and then the folder is looked at. When it is empty no system says anything for certain.</summary>
+    [Theory, InlineData("deleted"), InlineData("renamed"), InlineData("with its parent"), InlineData("just emptied")]
+    public void An_empty_folder_that_goes_away_is_told_soon(string how)
+    {
+        using var temp = new Temp();
+        temp.Folder("parent/empty");
+        if (how == "just emptied") temp.File("parent/empty/last");
+        using var listener = new Listener(temp["parent/empty"]).Start();
+        Thread.Sleep(1200);   // the first look is over
+        if (how == "just emptied") { File.Delete(temp["parent/empty/last"]); listener.Until(all => all.Any(c => c.Removed.Contains("last"))); }
+        if (how == "renamed") Directory.Move(temp["parent/empty"], temp["parent/other"]);
+        else Directory.Delete(temp[how == "with its parent" ? "parent" : "parent/empty"], true);
+        listener.Until(all => all.Any(c => c.FolderIsGone), 3);
+    }
+
     /// <summary>A download or a log: it stays open, or is opened for each piece. What is told must follow, and end with the last size while it is still open.</summary>
     [Theory, InlineData(true), InlineData(false)]
     public void A_file_that_grows_is_told_to_its_last_size(bool staysOpen)

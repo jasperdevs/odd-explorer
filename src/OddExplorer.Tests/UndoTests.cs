@@ -117,6 +117,23 @@ public class UndoTests
         Says(window, "Done again: copying 2 files to Letters");
     });
 
+    [Theory]
+    [InlineData("2 folders", "Documents/Letters", "Pictures")]
+    [InlineData("2 items", "Documents/Letters", "Documents/Taxes/*")]
+    public void TheSameNumberIsSaidForDoingItAndForUndo(string things, string first, string second) => With("Downloads", (window, files) =>
+    {
+        string other = second.EndsWith('*') ? Directory.GetFiles(files.PathOf(second[..^2]))[0] : files.PathOf(second);
+        window.Follow(files.Space.Jobs.Copy([files.PathOf(first), other], files.PathOf("Music")));
+        Finished(files, 1);
+        Says(window, $"Copied {things} to Music");
+        window.TakeBack();
+        Finished(files, 2);
+        Says(window, $"Undone: copying {things} to Music");
+        window.TakeBack();
+        Finished(files, 3);
+        Says(window, $"Done again: copying {things} to Music");
+    });
+
     [Fact]
     public void InTheFolderItselfNobodyIsAsked() => With("Documents/Taxes", (window, files) =>
     {

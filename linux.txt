@@ -1,5 +1,6 @@
-20261225-141229
-click 860 428
-key Escape
-click 900 713
+20261225-141300
+key Super+Shift+F
+type repo
 wait 1000
+key Enter
+wait 2500

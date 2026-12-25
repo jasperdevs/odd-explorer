@@ -1,7 +1,26 @@
-20261225-151351
-double 700 15
+20261225-151445
+click 1123 261
+wait 1000
+key Ctrl+L
+type C:\Users\runneradmin\Files\Job
+key Enter
+type note5
+key Ctrl+X
+key Alt+Up
+wait 300
+type Tar
+key Enter
+wait 200
+key Ctrl+V
 wait 900
-drag 977 400 1115 400
-wait 700
-drag 1115 400 1190 400
-wait 700
+key F2
+type kb
+key Enter
+wait 500
+shell (gci Job,Target).Name -join ','
+key Ctrl+Z
+key Ctrl+Z
+wait 900
+shell (gci Job,Target).Name -join ','
+key Shift+F10
+wait 600

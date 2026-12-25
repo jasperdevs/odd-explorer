@@ -1,11 +1,23 @@
-20261225-190317
-key Ctrl+L
-type %USERPROFILE%\Files\Words
-key Enter
-wait 1500
+20261225-190356
 right 500 266
-wait 2000
+click 566 490
+wait 1500
 key Escape
-right 700 650
+right 500 266
+click 590 597
+wait 1500
+key Escape
+right 500 266
+click 566 320
+wait 1500
+key Escape
+key Escape
+right 500 266
+click 590 738
+wait 3500
+key Escape
+key Escape
+right 500 266
+click 566 700
 wait 1500
 key Escape

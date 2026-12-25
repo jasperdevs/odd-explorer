@@ -1,13 +1,11 @@
-20261225-145743
+20261225-145844
+shell cd Job; (get-filehash Pack/hello.txt, Pack/Job/hello.txt).Hash; cp '../Photos/Photo 0001.jpg' a1.jpg; cp a1.jpg sub/a2.jpg; fsutil file createnew b1.bin 3000000; cp b1.bin sub/b2.bin; 1..1500 | set-content c1.txt; cp c1.txt sub/c2.txt
+key Escape
+key Escape
+wait 500
+click 1276 130
+wait 400
+click 1188 553
+wait 1000
 click 719 482
-wait 3000
-click 1052 182
-wait 1500
-click 495 182
-wait 1500
-click 390 182
-wait 1500
-click 700 230
-wait 500
-right 500 230
-wait 500
+wait 4000

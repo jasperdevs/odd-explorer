@@ -1,21 +1,10 @@
-20261225-162940
-click 1100 700
-key Alt+P
+20261225-163057
+click 400 424
+drag 400 424 900 640 Ctrl
+wait 800
+click 400 456
+drag 400 456 900 640 Shift
+wait 800
+key Ctrl+Z
+key Ctrl+Z
 key F9
-key F9
-wait 500
-double 887 264
-wait 500
-drag 400 488 900 600
-wait 800
-drag 400 520 900 640 Shift
-wait 800
-drag 400 552 900 640 Ctrl
-wait 800
-drag 400 392 400 296 Ctrl
-wait 800
-key Ctrl+Z
-key Ctrl+Z
-key Ctrl+Z
-key Ctrl+Z
-shell ls -r Job -file -exclude Photo* | % { $_.FullName.Substring(29) + ' ' + (Get-FileHash $_ -a MD5).Hash.Substring(0,6) }

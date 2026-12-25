@@ -1,28 +1,17 @@
-20261225-193551
-key Ctrl+Z
+20261225-193646
+click 223 463
 wait 1500
+click 420 260
+wait 700
+right 420 260
+wait 1200
 key Escape
-shell Remove-Item Target\new.bin,Big\new.bin -ea 0; fsutil file createnew Big\huge.bin 9000000000
-wait 500
 key Ctrl+L
-type %USERPROFILE%\Files\Big
+type %USERPROFILE%\Files\Words
 key Enter
 wait 500
-type huge
-key Ctrl+C
-key Ctrl+L
-type %USERPROFILE%\Files\Target
-key Enter
-wait 500
-key Ctrl+V
-wait 1000
-click 1252 662
-wait 500
-wait 2500
-wait 6000
-shell ls -Force Target -Name
-key Ctrl+Shift+F
-type 3
-wait 900
+key Home
+key Alt+Enter
+wait 2000
 key Escape
-wait 500
+wait 700

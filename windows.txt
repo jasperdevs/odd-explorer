@@ -1,10 +1,18 @@
-20261225-123043
-key Ctrl+,
-wait 800
-wheel 800 500 -4
-click 955 508
-wait 300
-key Ctrl+Alt+K
-wait 600
+20261225-123107
+key Shift+F10
+wait 700
 key Esc
-wait 300
+key Ctrl+,
+wait 500
+click 985 507
+key Ctrl+Alt+K
+wait 500
+key Esc
+key Ctrl+Alt+K
+wait 1200
+type letter
+wait 700
+key Down
+wait 500
+key Esc
+key Esc

@@ -16,15 +16,19 @@ internal static class AppThread
 {
     private static readonly BlockingCollection<Action> Work = [];
 
+    public const string Name = "Windows";
+
     static AppThread()
     {
+        // Every test that waits for its turn holds one. What the app does beside its windows would wait for them.
+        ThreadPool.SetMinThreads(128, 128);
         var thread = new Thread(() =>
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
             foreach (var work in Work.GetConsumingEnumerable())
                 work();
         })
-        { IsBackground = true, Name = "Windows" };
+        { IsBackground = true, Name = Name };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
     }

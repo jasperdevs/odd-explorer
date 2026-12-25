@@ -411,8 +411,7 @@ internal sealed class FolderTree : IDisposable
         var open = AllOpen().ToList();
         foreach (var (old, now) in _renamed)
             foreach (var node in open.Where(node => node.Path.Equals(Path.GetDirectoryName(old), Same)))
-                if (Rename(node, Path.GetFileName(old), Path.GetFileName(now), Path.GetDirectoryName(now)!))
-                    Tell(node);
+                Rename(node, Path.GetFileName(old), Path.GetFileName(now), Path.GetDirectoryName(now)!);
         foreach (var node in open.Where(node => _touched.Contains(Path.TrimEndingDirectorySeparator(node.Path))))
             Read(node);
         _renamed.Clear();
@@ -420,12 +419,16 @@ internal sealed class FolderTree : IDisposable
     }
 
     /// <summary>It keeps what is open in it. Its new place in the order comes when the folder is read, right after this.</summary>
-    private static bool Rename(TreeNode node, string old, string now, string into)
+    private void Rename(TreeNode node, string old, string now, string into)
     {
         if (!node.Path.Equals(into, Same) || node.Children?.Find(child => child.Name == old) is not { } child || node.Children.Any(other => other.Name == now))
-            return false;
+            return;
+        LetGo(child); // the old place is not watched any more
         child.Name = now;
-        return true;
+        Tell(node);
+        // Whoever watched the old place can have said already that it is gone.
+        foreach (var open in AllOpen(child).ToList())
+            Read(open);
     }
 
     private void Follow(TreeNode node, FolderChanges changes)
@@ -433,8 +436,7 @@ internal sealed class FolderTree : IDisposable
         if (_isDisposed || !node.IsOpen)
             return;
         foreach (var (old, entry) in changes.Renamed)
-            if (Rename(node, old, entry.Name, node.Path))
-                Tell(node);
+            Rename(node, old, entry.Name, node.Path);
         // Files come and go all the time in some folders, and are nothing for the tree.
         if (changes.ReadAgain || changes.FolderIsGone || changes.Renamed.Count > 0 || changes.Removed.Any(name => node.Children?.Exists(child => child.Name == name) == true)
             || changes.AddedOrChanged.Any(entry => entry.IsFolder && node.Children?.Exists(child => child.Name == entry.Name) != true))

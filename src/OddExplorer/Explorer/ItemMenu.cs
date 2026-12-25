@@ -40,6 +40,17 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
     private static void LineUp(ItemsControl menu)
     {
         var entries = menu.Items.OfType<MenuItem>().ToList();
+#if !WINDOWS
+        // The tick on Linux is narrower than a picture. Beside pictures it is one.
+        if (!OperatingSystem.IsMacOS() && entries.Any(entry => entry.Icon is not null))
+            foreach (var entry in entries.Where(entry => entry.IsCheckable && entry.Icon is null))
+            {
+                bool isOn = entry.IsChecked;
+                entry.IsCheckable = entry.IsChecked = false;
+                entry.Icon = isOn ? Icons.Of(Icons.Check, Sizes.TextIcon) : null;
+                System.Windows.Automation.AutomationProperties.SetHelpText(entry, isOn ? Words.T("On") : "");
+            }
+#endif
         if (entries.Any(entry => entry.Icon is not null))
             foreach (var entry in entries.Where(entry => entry.Icon is null && !entry.IsCheckable))
                 entry.Icon = new Border { Width = Sizes.TextIcon, Height = Sizes.TextIcon };

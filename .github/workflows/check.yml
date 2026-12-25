@@ -89,8 +89,9 @@ jobs:
         run: |
           dotnet build src/OddExplorer -c Release
           tools/start.sh "$(find src/OddExplorer/bin/Release -name OddExplorer.exe | head -1)"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4 # to look at. Nothing is wrong with the app when GitHub does not take them
         if: always()
+        continue-on-error: true
         with: { name: Windows-pictures, path: pictures/, if-no-files-found: ignore }
 
   desktop:
@@ -131,6 +132,7 @@ jobs:
       - name: Start it on macOS
         if: runner.os == 'macOS'
         run: tools/start.sh "$(find src/OddExplorer.Desktop/bin/Release -name OddExplorer -type f | head -1)"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4 # to look at. Nothing is wrong with the app when GitHub does not take them
         if: always()
+        continue-on-error: true
         with: { name: '${{ matrix.name }}-pictures', path: pictures/, if-no-files-found: ignore }

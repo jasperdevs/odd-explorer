@@ -27,6 +27,9 @@ internal sealed class MadeUpFiles : IDisposable
 
     public MadeUpFiles()
     {
+        // The whole app looks at this computer, so there can be one at a time.
+        if (Thread.CurrentThread.Name != AppThread.Name)
+            throw new InvalidOperationException("Made-up files belong into AppThread.Run: here they would take the computer from a test that is running.");
         Root = Path.Combine(Home, "Files");
         Service = new SettingsService(Path.Combine(Home, "settings.json"));
         Service.Load();

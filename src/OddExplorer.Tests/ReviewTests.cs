@@ -334,7 +334,7 @@ public class ReviewTests
     });
 
     [Fact]
-    public void SearchingWithoutTheListUnderstandsTheSameWords()
+    public void SearchingWithoutTheListUnderstandsTheSameWords() => AppThread.Run(() =>
     {
         using var files = new MadeUpFiles();
         Assert.Equal(["Invoices overview.csv"], Found("*.csv"));
@@ -348,10 +348,10 @@ public class ReviewTests
         string[] Found(string text)
         {
             var found = new List<string>();
-            FolderSearch.Find(files.Root, text, new Filters(), 1000, item => { lock (found) found.Add(item.Name); }, TestContext.Current.CancellationToken);
+            FolderSearch.Find(files.Root, text, new Filters(), 1000, item => { lock (found) found.Add(item.Name); }, CancellationToken.None);
             return [.. found.Order(StringComparer.Ordinal)];
         }
-    }
+    });
 
     [Fact]
     public void NothingCanBeDoneWithTheFilesOfTheFolderBefore() => With("Documents/Taxes", (window, files) =>

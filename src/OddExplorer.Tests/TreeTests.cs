@@ -18,8 +18,15 @@ public class TreeTests
         public (bool, string?) Leaves { get; set; } = (true, null);
         public override IReadOnlyList<Place> Standard() => inner.Standard();
         public override IReadOnlyList<Drive> Drives() => inner.Drives();
-        public override IReadOnlyList<Place> Cloud() => inner.Cloud();
-        public override IReadOnlyList<Place> Network() => Servers;
+        public ManualResetEventSlim? Hangs { get; set; }
+        public override IReadOnlyList<Place> Cloud() => Hangs is null ? inner.Cloud() : throw new IOException("made up");
+        public override IReadOnlyList<Shell.Phone> Phones() => [];
+        public override IReadOnlyList<Place> Network()
+        {
+            Hangs?.Wait();
+            return Servers;
+        }
+
         public override List<Entry> Folders(string path) => Answer(path) ?? base.Folders(path);
         public override (bool Works, string? Problem) Disconnect(Place place)
         {
@@ -125,6 +132,58 @@ public class TreeTests
         AppThread.Until(() => Under(sidebar, "Documents")[0] == " Gardens", "The old name is still there.");
         Assert.NotNull(sidebar.LineOf(files.PathOf("Documents/Gardens")));
     });
+
+    /// <summary>On Linux and a Mac the open folder itself is watched, and it says that it is gone before the one above says the new name.</summary>
+    [Fact]
+    public void AnOpenFolderWithAnotherNameIsNotGone() => With((sidebar, _, files, _) =>
+    {
+        Open(sidebar, files.PathOf("Documents"));
+        AppThread.Until(() => Under(sidebar, "Documents").Length > 3, "The folders did not come.");
+        for (int i = 0; i < 6; i++)
+        {
+            string from = files.PathOf("Documents/" + (i % 2 == 0 ? "Garden" : "Yard")), to = files.PathOf("Documents/" + (i % 2 == 0 ? "Yard" : "Garden"));
+            sidebar.LineOf(from)!.Open!(true);
+            AppThread.Until(() => Under(sidebar, "Documents").Contains("  No folders in it"), "It did not open.");
+            AppThread.Wait(400); // until it is watched
+            Directory.Move(from, to);
+            AppThread.Until(() => sidebar.LineOf(to) is not null && sidebar.LineOf(from) is null, "The other name is not there.");
+            AppThread.Until(() => Under(sidebar, "Documents").Contains("  No folders in it"), "It is taken for one that is gone.");
+        }
+    });
+
+    [Fact]
+    public void AServerThatHangsAndADriveThatFailsKeepNobodyAway()
+    {
+        using var hangs = new ManualResetEventSlim();
+        AppThread.Run(() =>
+        {
+            AppThread.UseLook(AppThread.Looks[0], dark: true);
+            using var files = new MadeUpFiles();
+            var computer = new Computer(KnownPlaces.Current) { Hangs = hangs };
+            computer.Servers.Add(new Place(PlaceKind.Network, "Office", files.PathOf("Server")));
+            KnownPlaces.Current = computer;
+            var sidebar = new Sidebar(files.Space);
+            var window = new Window { Width = 280, Height = 600, Content = sidebar };
+            window.Show();
+            try
+            {
+                AppThread.Until(() => sidebar.LineOf(files.PathOf("Documents")) is not null, "One that hangs keeps all of them away.");
+                Assert.Null(sidebar.LineOf(files.PathOf("Server")));
+                Arranged? home = null;
+                Task.Run(() => computer.All(places => home = HomePage.Build(places)));
+                AppThread.Until(() => home?.Items.Length > 0, "The first page has nothing.");
+                hangs.Set();
+                AppThread.Until(() => sidebar.LineOf(files.PathOf("Server")) is not null, "It answered, and is not shown.");
+            }
+            finally
+            {
+                hangs.Set();
+                window.Close();
+                sidebar.Close();
+                AppThread.Settle();
+            }
+        });
+    }
 
     [Fact]
     public void AServerThatFailsOnceKeepsItsFolders() => With((sidebar, window, files, computer) =>

@@ -58,22 +58,23 @@ internal sealed partial class Sidebar : Border
     internal IEnumerable<string> Shown => _all.Select(line => line.Place.Kind == PageKind.Folder ? line.Place.Path : line.Place.Title);
 
     /// <summary>The favorites. Until someone changes them they are the folders that every system has.</summary>
-    public static List<string> Favorites(ExplorerSettings settings) => settings.Favorites ?? [.. KnownPlaces.Current.Standard().Where(place => place.Kind != PlaceKind.Trash).Select(place => place.Path)];
+    public static List<string> Favorites(ExplorerSettings settings) => settings.Favorites ?? Favorites(KnownPlaces.Current.Standard());
+    private static List<string> Favorites(IReadOnlyList<Place> standard) => [.. standard.Where(place => place.Kind != PlaceKind.Trash).Select(place => place.Path)];
 
     /// <summary>Drives are asked about beside the window, because one of them may sleep.</summary>
     public void Refresh()
     {
         int turn = ++_turn;
-        Task.Run(() => (Favorites: Favorites(_space.Explorer), Standard: KnownPlaces.Current.Standard(), Drives: KnownPlaces.Current.Drives(), Phones: KnownPlaces.Current.Phones(), Cloud: KnownPlaces.Current.Cloud(), Network: KnownPlaces.Current.Network()))
-            .ContinueWith(found => Dispatcher.BeginInvoke(() =>
-            {
-                if (turn != _turn || !found.IsCompletedSuccessfully)
-                    return;
-                var (favorites, standard, drives, phones, cloud, network) = found.Result;
-                (Location.Drives, Location.Phones) = (drives, phones);
-                Build(favorites, standard, drives, phones, cloud, network);
-                DrivesRead?.Invoke();
-            }), TaskScheduler.Default);
+        Task.Run(() => KnownPlaces.Current.All(Use));
+
+        void Use(KnownPlaces.Everything found) => Dispatcher.BeginInvoke(() =>
+        {
+            if (turn != _turn)
+                return;
+            (Location.Drives, Location.Phones) = (found.Drives, found.Phones);
+            Build(_space.Explorer.Favorites ?? Favorites(found.Standard), found.Standard, found.Drives, found.Phones, found.Cloud, found.Network);
+            DrivesRead?.Invoke();
+        });
     }
 
     private void Build(List<string> favorites, IReadOnlyList<Place> standard, IReadOnlyList<Drive> drives, IReadOnlyList<Shell.Phone> phones, IReadOnlyList<Place> cloud, IReadOnlyList<Place> network)

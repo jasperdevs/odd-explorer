@@ -17,8 +17,12 @@ internal static class AppThread
     private static readonly BlockingCollection<Action> Work = [];
     public static QuietDesktop Quiet { get; } = new();
 
+    public const string Name = "Windows";
+
     static AppThread()
     {
+        // Every test that waits for its turn holds one. What the app does beside its windows would wait for them.
+        ThreadPool.SetMinThreads(128, 128);
         var thread = new Thread(() =>
         {
             HostApp.Platform = builder => builder.UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
@@ -28,7 +32,7 @@ internal static class AppThread
             foreach (var work in Work.GetConsumingEnumerable())
                 work();
         })
-        { IsBackground = true, Name = "Windows" };
+        { IsBackground = true, Name = Name };
         thread.Start();
     }
 

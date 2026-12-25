@@ -8,14 +8,14 @@ internal static class HomePage
 {
     public static readonly ViewSettings View = new() { View = ViewKind.Grid, GridSize = 64, Group = GroupKey.Kind };
 
-    public static Arranged Build(Finder? finder = null)
+    public static Arranged Build(KnownPlaces.Everything places, Finder? finder = null)
     {
         var items = new List<Item>();
         var groups = new List<Group>();
-        Add(Words.T("Folders"), KnownPlaces.Current.Standard().Where(place => place.Kind != PlaceKind.Trash).Select(place => Of(place.Path, NameOf(place), null, Sidebar.SymbolOf(place.Kind), isPlace: true)));
-        Add(Words.T("Drives"), KnownPlaces.Current.Drives().Where(drive => drive.Kind != DriveKind.Network).Select(OfDrive).Concat(KnownPlaces.Current.Phones().Select(OfPhone)));
-        Add(Words.T("Cloud"), KnownPlaces.Current.Cloud().Select(place => Of(place.Path, place.Name, null, "\uE753")));
-        Add(Words.T("Network"), KnownPlaces.Current.Network().Select(place => Of(place.Path, place.Name, null, "\uE968")));
+        Add(Words.T("Folders"), places.Standard.Where(place => place.Kind != PlaceKind.Trash).Select(place => Of(place.Path, NameOf(place), null, Sidebar.SymbolOf(place.Kind), isPlace: true)));
+        Add(Words.T("Drives"), places.Drives.Where(drive => drive.Kind != DriveKind.Network).Select(OfDrive).Concat(places.Phones.Select(OfPhone)));
+        Add(Words.T("Cloud"), places.Cloud.Select(place => Of(place.Path, place.Name, null, "\uE753")));
+        Add(Words.T("Network"), places.Network.Select(place => Of(place.Path, place.Name, null, "\uE968")));
         // What a file is called is asked of the list of files, not of the disk: it can be on a drive that sleeps.
         if (finder is not null)
             Add(Words.T("Recent files"), finder.Engine.RecentlyOpened(12).Where(row => !row.IsGone && !row.IsFolder).Select(Item.Of));

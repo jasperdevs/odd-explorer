@@ -523,7 +523,9 @@ internal sealed class Pane : Grid, IDisposable
             last = null;
         if (isNew && last is not null)
             ShowIt(last);
-        Task.Run(() => HomePage.Build(Space.Finder)).ContinueWith(made => Dispatcher.BeginInvoke(() =>
+        Task.Run(() => KnownPlaces.Current.All(places => Use(Task.Run(() => HomePage.Build(places, Space.Finder)))));
+
+        void Use(Task<Arranged> making) => making.ContinueWith(made => Dispatcher.BeginInvoke(() =>
         {
             if (turn != _searches)
                 return;
@@ -534,7 +536,7 @@ internal sealed class Pane : Grid, IDisposable
             }
 
             var page = last is null ? made.Result : HomePage.Renew(last, made.Result);
-            Space.LastHome = page;
+            Space.LastHome = last = page;
             if (IsLate || !HomePage.IsSame(page, _items.Whole))
                 ShowIt(page);
         }), TaskScheduler.Default);

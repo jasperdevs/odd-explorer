@@ -137,11 +137,28 @@ internal static class IndexFile
     /// <summary>Fills the index from a saved file. False (and an untouched index) when the file is not there or not trusted.</summary>
     public static bool TryLoad(NameIndex ix, string path, out Dictionary<string, string> meta)
     {
+        try
+        {
+            if (File.Exists(path))
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 0, FileOptions.SequentialScan);
+                return TryLoad(ix, stream, out meta);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+        }
+        meta = new Dictionary<string, string>(StringComparer.Ordinal);
+        return false;
+    }
+
+    /// <summary>The same from any stream that knows its length (the tests damage a copy in memory).</summary>
+    public static bool TryLoad(NameIndex ix, Stream stream, out Dictionary<string, string> meta)
+    {
         meta = new Dictionary<string, string>(StringComparer.Ordinal);
         try
         {
-            if (!BitConverter.IsLittleEndian || !File.Exists(path)) return false;
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 0, FileOptions.SequentialScan);
+            if (!BitConverter.IsLittleEndian) return false;
             long length = stream.Length;
             Span<byte> header = stackalloc byte[HeaderSize];
             if (!ReadAll(stream, header)) return false;

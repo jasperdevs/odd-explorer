@@ -140,13 +140,13 @@ public sealed class SearchOptions
     SortBy Sort = SortBy.Relevance;        // Relevance, Name, Path, Size, Modified
     bool Descending;                       // ignored for Relevance (always best first)
     int First = 0; int Count = 100;        // the window of rows put in SearchResults.Rows
-    bool Typos = true;                     // second pass with typos when fewer than 20 exact results
+    bool Typos = true;                     // second try with typos (letters only, never digits) when nothing matches as typed
 }
 
 public sealed class SearchResults
 {
     int Total { get; }                     // all results, for the virtual list
-    int ExactCount { get; }                // results before the typo pass; rows after this index are typo matches
+    int ExactCount { get; }                // results that match as typed; 0 when UsedTypos (the two are never mixed)
     bool UsedTypos { get; }
     ResultNotice Notice { get; }           // None, ContentNeedsThreeLetters, ContentIndexOff
     TimeSpan Elapsed { get; }

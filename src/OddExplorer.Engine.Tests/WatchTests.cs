@@ -94,6 +94,51 @@ public class WatchTests
     }
 
     [Fact]
+    public async Task New_capitals_are_noticed_also_when_no_rename_is_reported()
+    {
+        if (OperatingSystem.IsLinux()) Assert.Skip("Capitals count on Linux: other capitals are another file.");
+        using var data = new TempFolder("data");
+        using TempFolder tree = Tree();
+        using SearchEngine engine = await EngineTests.Started(data, Live(), tree.Path);
+        engine.Feed!.Stop(tree.Path); // nobody watches now: only the events made up below arrive
+
+        // macOS reports such a rename as two separate events, each a "made" for a file that is there already,
+        // and a path found without minding capitals does not say how the disk spells it. Here: only the old one.
+        File.Move(tree.Sub("docs", "report.txt"), tree.Sub("docs", "REPORT.txt"));
+        engine.Feed.SimulateEvent(tree.Sub("docs", "report.txt"), null, true);
+        await Wait.Until(() => engine.Search("report").Rows is [{ Name: "REPORT.txt" }], "the file has its new capitals");
+        Assert.Equal(5, engine.Search("report").Rows[0].Size);
+
+        // A folder, told as "changed" with the new spelling; what is in it stays.
+        Directory.Move(tree.Sub("docs", "old"), tree.Sub("docs", "Old"));
+        engine.Feed.SimulateEvent(tree.Sub("docs", "Old"), null, false);
+        await Wait.Until(() => engine.Search("kind:folder old").Rows is [{ Name: "Old" }], "the folder has its new capitals");
+        Assert.Equal(tree.Sub("docs", "Old"), engine.Search("notes.txt").Rows.Single().Folder);
+        Assert.Equal(tree.Sub("docs", "Old", "deep", "er"), engine.Search("file.bin").Rows.Single().Folder);
+
+        // Two events for one path in one batch, the second with the right spelling.
+        File.Move(tree.Sub("pics", "photo.jpg"), tree.Sub("pics", "Photo.JPG"));
+        engine.Feed.SimulateEvent(tree.Sub("pics", "photo.jpg"), null, false);
+        engine.Feed.SimulateEvent(tree.Sub("pics", "Photo.JPG"), null, false);
+        await Wait.Until(() => engine.Search("photo").Rows is [{ Name: "Photo.JPG" }], "the picture has its new capitals");
+        Assert.Equal(EngineTests.DiskPaths(tree.Path), EngineTests.AllPaths(engine, tree.Path));
+
+        // Reported as a rename, but with the two names the wrong way round: the disk decides.
+        File.Move(tree.Sub("pics", "Photo.JPG"), tree.Sub("pics", "PHOTO.jpg"));
+        engine.Feed.SimulateEvent(tree.Sub("pics", "Photo.JPG"), tree.Sub("pics", "PHOTO.jpg"), true);
+        await Wait.Until(() => engine.Search("photo").Rows is [{ Name: "PHOTO.jpg" }], "the picture has the capitals of the disk");
+
+        // Many in one folder at once (the folder's names are then read once for all of them).
+        for (int i = 0; i < 30; i++) tree.File($"many/file {i}.txt");
+        engine.Feed.SimulateEvent(tree.Sub("many"), null, true);
+        await Wait.Until(() => engine.Search("in:many ext:txt").Total == 30, "the new folder was read");
+        for (int i = 0; i < 30; i++) File.Move(tree.Sub("many", $"file {i}.txt"), tree.Sub("many", $"FILE {i}.txt"));
+        for (int i = 0; i < 30; i++) engine.Feed.SimulateEvent(tree.Sub("many", $"file {i}.txt"), null, true);
+        await Wait.Until(() => engine.Search("in:many ext:txt").Rows.Count(r => r.Name.StartsWith("FILE ", StringComparison.Ordinal)) == 30, "all thirty have their new capitals");
+        Assert.Equal(EngineTests.DiskPaths(tree.Path), EngineTests.AllPaths(engine, tree.Path));
+    }
+
+    [Fact]
     public async Task A_burst_that_overflows_the_watcher_is_caught_up()
     {
         using var data = new TempFolder("data");

@@ -10,6 +10,9 @@ internal static partial class WindowsNative
 {
     internal const uint FileShareAll = 7, OpenExisting = 3;
     internal const uint BackupSemantics = 0x02000000, OpenReparsePoint = 0x00200000;
+    internal const uint ListDirectory = 1;
+    internal const int FileBasicInfo = 0, FileFullDirectoryInfo = 14, FileFullDirectoryRestartInfo = 15;
+    internal const int NoMoreFiles = 18, FileNotFound = 2;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct ByHandleFileInformation
@@ -25,6 +28,10 @@ internal static partial class WindowsNative
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool GetFileInformationByHandle(SafeFileHandle file, out ByHandleFileInformation information);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern unsafe bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, byte* buffer, uint size);
 
     internal static string Long(string path) =>
         path.Length >= 248 && !path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\" + path : path;

@@ -174,6 +174,91 @@ internal sealed class Scanner
     private static DirEntry Read(ref FileSystemEntry entry)
     {
         int attributes = (int)entry.Attributes;
+        long size = 0, mtime = 0;
+        try
+        {
+            if ((attributes & (int)FileAttributes.Directory) == 0) size = entry.Length;
+            mtime = entry.LastWriteTimeUtc.UtcTicks;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException) { }
+        return Make(entry.FileName, attributes, size, mtime);
+    }
+
+    [ThreadStatic] private static byte[]? t_listBuffer;
+
+    /// <summary>For tests and measurements: false lists Windows folders the ordinary .NET way, like everywhere else.</summary>
+    internal static bool OneHandleListing = true;
+
+    /// <summary>
+    /// Windows: lists a folder through one handle and reads the folder's own time from that same handle. Opening
+    /// a folder is the expensive part of a scan (every open passes the virus scanner); asking for the time by path
+    /// and then listing opened each folder twice. False = did not work here: the caller lists the ordinary way,
+    /// which also gives the proper error, so this is only ever a shortcut.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static unsafe bool TryListWindows(string path, List<DirEntry> listing, out long folderTime)
+    {
+        folderTime = 0;
+        // The \\?\ form takes a path exactly as it is written (long ones, names ending in a dot or a blank), so only
+        // plain full paths go this way.
+        string full;
+        if (path.Length < 3 || path.Contains('/')) return false;
+        if (path.StartsWith(@"\\?\", StringComparison.Ordinal)) full = path;
+        else if (path.StartsWith(@"\\", StringComparison.Ordinal)) full = @"\\?\UNC\" + path[2..];
+        else if (path[1] == ':' && path[2] == '\\') full = @"\\?\" + path;
+        else return false;
+
+        using Microsoft.Win32.SafeHandles.SafeFileHandle handle = WindowsNative.CreateFile(full, WindowsNative.ListDirectory,
+            WindowsNative.FileShareAll, IntPtr.Zero, WindowsNative.OpenExisting, WindowsNative.BackupSemantics, IntPtr.Zero);
+        if (handle.IsInvalid) return false;
+        const long FileTimeToTicks = 504911232000000000; // from the year 1601 to the year 1
+        const int NameAt = 68;                            // FILE_FULL_DIR_INFO up to the name
+        byte[] buffer = t_listBuffer ??= new byte[64 * 1024];
+        fixed (byte* start = buffer)
+        {
+            // FILE_BASIC_INFO: four times of 8 bytes (created, read, written, changed) and the attributes.
+            if (WindowsNative.GetFileInformationByHandleEx(handle, WindowsNative.FileBasicInfo, start, 40))
+            {
+                long written = *(long*)(start + 16);
+                if (written >= 0) folderTime = written + FileTimeToTicks;
+            }
+            int kind = WindowsNative.FileFullDirectoryRestartInfo;
+            while (true)
+            {
+                if (!WindowsNative.GetFileInformationByHandleEx(handle, kind, start, (uint)buffer.Length))
+                {
+                    int error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+                    // "No file" on the very first call is an empty drive: other folders hold at least "." and "..".
+                    if (error == WindowsNative.NoMoreFiles || (error == WindowsNative.FileNotFound && kind == WindowsNative.FileFullDirectoryRestartInfo)) return true;
+                    return false;
+                }
+                kind = WindowsNative.FileFullDirectoryInfo;
+                byte* entry = start;
+                byte* end = start + buffer.Length;
+                while (true)
+                {
+                    if (entry + NameAt > end) return false;
+                    uint next = *(uint*)entry;
+                    uint nameBytes = *(uint*)(entry + 60);
+                    if (nameBytes > (uint)(end - entry - NameAt)) return false;
+                    var name = new ReadOnlySpan<char>(entry + NameAt, (int)(nameBytes / 2));
+                    if (!name.SequenceEqual(".") && !name.SequenceEqual(".."))
+                    {
+                        int attributes = *(int*)(entry + 56);
+                        long written = *(long*)(entry + 24);
+                        long size = (attributes & (int)FileAttributes.Directory) == 0 ? *(long*)(entry + 40) : 0;
+                        listing.Add(Make(name, attributes, size, written >= 0 ? written + FileTimeToTicks : 0));
+                    }
+                    if (next == 0) break;
+                    if (next > (uint)(end - entry)) return false;
+                    entry += next;
+                }
+            }
+        }
+    }
+
+    private static DirEntry Make(ReadOnlySpan<char> name, int attributes, long size, long mtime)
+    {
         bool folder = (attributes & (int)FileAttributes.Directory) != 0;
         ushort flags = folder ? F.Folder : (ushort)0;
         if ((attributes & (int)FileAttributes.Hidden) != 0) flags |= F.Hidden;
@@ -192,15 +277,7 @@ internal sealed class Scanner
             else if ((attributes & CloudFiles.WinAnyRecall) != 0) flags |= F.Cloud;
         }
         else if ((attributes & (int)FileAttributes.ReparsePoint) != 0) { flags |= F.Link; enter = false; }
-
-        long size = 0, mtime = 0;
-        try
-        {
-            if (!folder) size = entry.Length;
-            mtime = entry.LastWriteTimeUtc.UtcTicks;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException) { }
-        return new DirEntry { Name = entry.FileName.ToString(), Size = size, Mtime = mtime, Flags = flags, Enter = enter };
+        return new DirEntry { Name = name.ToString(), Size = size, Mtime = mtime, Flags = flags, Enter = enter };
     }
 
     private void ListFolder(Run run, Item item, List<DirEntry> listing, HashSet<int> seen, List<int> scratch, long folderTime)
@@ -210,10 +287,19 @@ internal sealed class Scanner
         // The folder's own time is asked for directly and before listing. Directly, because the time a parent's
         // listing gives for a subfolder can be out of date on NTFS. Before, because if the folder changes while
         // it is listed, the stored time is then older than the content and the next catch-up lists it again.
+        // Windows gets both, in that order, from one open of the folder.
+        bool listed = false;
+        if (OperatingSystem.IsWindows() && OneHandleListing)
+        {
+            listed = TryListWindows(item.Path, listing, out long time);
+            if (!listed) listing.Clear();
+            else if (time > 0) folderTime = time;
+        }
         if (folderTime < 0) folderTime = FolderTime(item.Path);
         try
         {
-            foreach (DirEntry entry in new FileSystemEnumerable<DirEntry>(item.Path, Read, s_options)) listing.Add(entry);
+            if (!listed)
+                foreach (DirEntry entry in new FileSystemEnumerable<DirEntry>(item.Path, Read, s_options)) listing.Add(entry);
         }
         catch (DirectoryNotFoundException)
         {
@@ -374,6 +460,42 @@ internal sealed class Scanner
     }
 
     /// <summary>What a path is on disk right now, in the index's terms. Null when it is not there.</summary>
+    /// <summary>
+    /// How the disk spells the last name of a path that was found without minding capitals (on macOS also without
+    /// minding the form of accented letters). Asking for the file by path gives back the spelling that was asked
+    /// with, so this reads the names of the folder it is in. Null when it cannot be told.
+    /// </summary>
+    public static string? TrueName(string path)
+    {
+        string? parent = Path.GetDirectoryName(path);
+        string name = Path.GetFileName(path);
+        if (string.IsNullOrEmpty(parent) || name.Length == 0) return null;
+        try
+        {
+            string? other = null;
+            var names = new FileSystemEnumerable<string>(parent, (ref FileSystemEntry entry) => entry.FileName.ToString(), s_options)
+            {
+                ShouldIncludePredicate = (ref FileSystemEntry entry) =>
+                    entry.FileName.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+                    (NameIndex.NormalizationBlind && NameIndex.SameInAnyForm(entry.FileName, name)),
+            };
+            foreach (string found in names)
+            {
+                if (string.Equals(found, name, StringComparison.Ordinal)) return found; // spelled as asked: that is the one
+                other ??= found;
+            }
+            return other;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Every name in a folder, as the disk spells it.</summary>
+    public static IEnumerable<string> Names(string folder) =>
+        new FileSystemEnumerable<string>(folder, (ref FileSystemEntry entry) => entry.FileName.ToString(), s_options);
+
     public static (long Size, long Mtime, ushort Flags, bool Enter)? Probe(string path)
     {
         try

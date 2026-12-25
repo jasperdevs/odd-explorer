@@ -11,7 +11,8 @@ namespace OddExplorer.Engine;
 /// </summary>
 internal sealed class ChangeFeed : IDisposable
 {
-    private readonly record struct Change(string Path, string? OldPath);
+    // Named: the event was about a name (made, removed, renamed), not only about what is in the file.
+    private readonly record struct Change(string Path, string? OldPath, bool Named);
 
     private sealed class Watch
     {
@@ -89,10 +90,10 @@ internal sealed class ChangeFeed : IDisposable
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.Attributes,
                 InternalBufferSize = _bufferBytes,
             };
-            watcher.Created += (_, e) => Enqueue(new Change(e.FullPath, null));
-            watcher.Changed += (_, e) => Enqueue(new Change(e.FullPath, null));
-            watcher.Deleted += (_, e) => Enqueue(new Change(e.FullPath, null));
-            watcher.Renamed += (_, e) => Enqueue(new Change(e.FullPath, e.OldFullPath));
+            watcher.Created += (_, e) => Enqueue(new Change(e.FullPath, null, true));
+            watcher.Changed += (_, e) => Enqueue(new Change(e.FullPath, null, false));
+            watcher.Deleted += (_, e) => Enqueue(new Change(e.FullPath, null, true));
+            watcher.Renamed += (_, e) => Enqueue(new Change(e.FullPath, e.OldFullPath, true));
             watcher.Error += (_, e) => OnError(watch, e.GetException());
             watcher.EnableRaisingEvents = true;
             lock (_watches) watch.Watcher = watcher;
@@ -188,6 +189,9 @@ internal sealed class ChangeFeed : IDisposable
         if (watch is not null) OnError(watch, new InternalBufferOverflowException());
     }
 
+    /// <summary>For tests: an event as a system would report it, without anything watching.</summary>
+    internal void SimulateEvent(string path, string? oldPath, bool named) => Enqueue(new Change(path, oldPath, named));
+
     private void Enqueue(Change change)
     {
         if (_disposed) return;
@@ -227,6 +231,8 @@ internal sealed class ChangeFeed : IDisposable
         public string? OldPath;
         public (long Size, long Mtime, ushort Flags, bool Enter)? Now;
         public (long Size, long Mtime, ushort Flags, bool Enter)? OldNow;
+        public bool NameInDoubt;   // the index has this entry, maybe spelled differently than the disk now
+        public string? TrueName;   // how the disk spells it
     }
 
     private void ApplyBatch()
@@ -241,7 +247,8 @@ internal sealed class ChangeFeed : IDisposable
             return;
         }
         var steps = new List<Step>();
-        var done = new HashSet<string>(_ix.CaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+        // Path -> its place in steps (-1: not our concern).
+        var done = new Dictionary<string, int>(_ix.CaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
         var batch = new List<Change>();
         while (batch.Count < 20_000 && _queue.TryDequeue(out Change change)) batch.Add(change);
         if (batch.Count == 0) return;
@@ -255,8 +262,20 @@ internal sealed class ChangeFeed : IDisposable
             {
                 if (change.OldPath is null)
                 {
-                    if (!done.Add(change.Path)) continue;
-                    if (Concerns(change.Path)) steps.Add(new Step { Path = change.Path });
+                    if (done.TryGetValue(change.Path, out int at))
+                    {
+                        // The same path again, but about its name or written with other capitals: look at the name.
+                        if (at >= 0 && !_ix.CaseSensitive && (change.Named || !string.Equals(steps[at].Path, change.Path, StringComparison.Ordinal)))
+                            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(steps)[at].NameInDoubt = true;
+                        continue;
+                    }
+                    if (!Concerns(change.Path))
+                    {
+                        done[change.Path] = -1;
+                        continue;
+                    }
+                    done[change.Path] = steps.Count;
+                    steps.Add(new Step { Path = change.Path, NameInDoubt = NameInDoubt(change) });
                 }
                 else
                 {
@@ -274,10 +293,18 @@ internal sealed class ChangeFeed : IDisposable
 
         // 2. Ask the disk, without holding any lock.
         Span<Step> span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(steps);
+        Spellings? spellings = null;
         for (int i = 0; i < span.Length; i++)
         {
             span[i].Now = Scanner.Probe(span[i].Path);
-            if (span[i].OldPath is not null) span[i].OldNow = Scanner.Probe(span[i].OldPath!);
+            if (span[i].OldPath is not null)
+            {
+                span[i].OldNow = Scanner.Probe(span[i].OldPath!);
+                // A rename of capitals only: which of the two spellings is the new one is for the disk to say.
+                if (!_ix.CaseSensitive && span[i].Now is not null && string.Equals(span[i].OldPath, span[i].Path, StringComparison.OrdinalIgnoreCase))
+                    span[i].TrueName = (spellings ??= new Spellings()).Of(span[i].Path);
+            }
+            else if (span[i].NameInDoubt && span[i].Now is not null) span[i].TrueName = (spellings ??= new Spellings()).Of(span[i].Path);
         }
 
         // 3. Make the index agree, in one short write lock.
@@ -291,8 +318,8 @@ internal sealed class ChangeFeed : IDisposable
             {
                 ref Step step = ref span[i];
                 if (step.OldPath is not null && TryRename(ref step)) continue;
-                if (step.OldPath is not null) Reconcile(step.OldPath, step.OldNow, ref newFolders);
-                Reconcile(step.Path, step.Now, ref newFolders);
+                if (step.OldPath is not null) Reconcile(step.OldPath, step.OldNow, null, ref newFolders);
+                Reconcile(step.Path, step.Now, step.TrueName, ref newFolders);
             }
             before = _ix.Version - before;
         }
@@ -303,6 +330,70 @@ internal sealed class ChangeFeed : IDisposable
         if (newFolders is not null)
             foreach (string folder in newFolders) NewFolder?.Invoke(folder);
         if (before != 0) Changed?.Invoke();
+    }
+
+    // Where capitals do not count, a rename that only changes them leaves the old path "there": the event's path
+    // finds the entry, and nothing says whether the index or the event has the spelling of the disk. Windows
+    // reports such a rename as one, with both names. macOS often reports two separate events, which arrive here
+    // as "made" for a file the index already has. So: an entry that exists, and an event about its name or with a
+    // different spelling, means asking the disk how the name is written.
+    private bool NameInDoubt(Change change)
+    {
+        if (_ix.CaseSensitive) return false;
+        int id = _ix.FindPath(change.Path);
+        if (id < 0 || (_ix.Flags[id] & F.Root) != 0) return false;
+        return change.Named || !string.Equals(_ix.GetName(id), Path.GetFileName(change.Path), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// How the disk spells names, for one batch. The first question about a folder reads its names and keeps only
+    /// the answer; a second one about the same folder (an archive unpacked over old files asks thousands) reads
+    /// them all once and answers the rest from memory.
+    /// </summary>
+    private sealed class Spellings
+    {
+        private sealed class Folder
+        {
+            public HashSet<string>? Exact;
+            public Dictionary<string, string>? Loose;
+        }
+
+        private readonly Dictionary<string, Folder> _folders = new(StringComparer.Ordinal);
+
+        public string? Of(string path)
+        {
+            string? parent = Path.GetDirectoryName(path);
+            string name = Path.GetFileName(path);
+            if (string.IsNullOrEmpty(parent) || name.Length == 0) return null;
+            if (!_folders.TryGetValue(parent, out Folder? folder))
+            {
+                _folders[parent] = new Folder();
+                return Scanner.TrueName(path);
+            }
+            if (folder.Exact is null)
+            {
+                folder.Exact = new HashSet<string>(StringComparer.Ordinal);
+                folder.Loose = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                try
+                {
+                    foreach (string found in Scanner.Names(parent))
+                    {
+                        folder.Exact.Add(found);
+                        folder.Loose.TryAdd(found, found);
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException or NotSupportedException)
+                {
+                    // What was read so far may not hold the name: then nothing is said about it.
+                }
+            }
+            if (folder.Exact.Contains(name)) return name;
+            if (folder.Loose!.TryGetValue(name, out string? spelled)) return spelled;
+            if (NameIndex.NormalizationBlind)
+                foreach (string found in folder.Exact)
+                    if (NameIndex.SameInAnyForm(found, name)) return found;
+            return null;
+        }
     }
 
     // Is this path in the index, or directly in a folder the index goes into?
@@ -331,7 +422,7 @@ internal sealed class ChangeFeed : IDisposable
         if (string.IsNullOrEmpty(parentPath)) return false;
         int parent = ix.FindPath(parentPath);
         if (parent < 0 || (ix.Flags[parent] & (F.NoEnter | F.Folder)) != F.Folder) return false;
-        string name = Path.GetFileName(step.Path);
+        string name = step.TrueName ?? Path.GetFileName(step.Path);
         if (name.Length == 0) return false;
         int target = ix.Find(parent, name);
         if (target >= 0 && target != id) ix.Remove(target); // it was written over
@@ -349,7 +440,7 @@ internal sealed class ChangeFeed : IDisposable
         return true;
     }
 
-    private void Reconcile(string path, (long Size, long Mtime, ushort Flags, bool Enter)? now, ref List<string>? newFolders)
+    private void Reconcile(string path, (long Size, long Mtime, ushort Flags, bool Enter)? now, string? trueName, ref List<string>? newFolders)
     {
         NameIndex ix = _ix;
         int id = ix.FindPath(path);
@@ -368,6 +459,9 @@ internal sealed class ChangeFeed : IDisposable
         }
         if (id >= 0)
         {
+            // Same entry, other spelling on disk (capitals; on macOS also the form of accented letters).
+            if (trueName is not null && !string.Equals(ix.GetName(id), trueName, StringComparison.Ordinal) && ix.Find(ix.Parent[id], trueName) == id)
+                id = ix.Rename(id, trueName);
             // A folder's stored time is the one its last listing was made against; a change event is no listing.
             ix.SetInfo(id, info.Size, folder ? ix.Mtime[id] : info.Mtime, info.Flags);
             return;

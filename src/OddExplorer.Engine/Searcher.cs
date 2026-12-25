@@ -34,8 +34,6 @@ internal static class Searcher
     /// <summary>Up to this many hits are sorted completely at once; beyond it only the best are, the rest when asked for.</summary>
     internal const int FullSortLimit = 100_000;
     internal const int TopWhenHuge = 1000;
-    /// <summary>Fewer exact results than this starts the pass that allows typos.</summary>
-    internal const int TypoThreshold = 20;
     private const int ExactBase = 1_000_000;
     /// <summary>More results than this are sorted by path through the index's table of path order.</summary>
     internal const int PathRankFrom = 4096;
@@ -73,7 +71,10 @@ internal static class Searcher
                 try
                 {
                     foreach (HitBuffer b in buffers) exact += b.Count;
-                    if (options.Typos && exact < TypoThreshold && pass.CanDoTypos)
+                    // Typos are only a second try for a search that found nothing as it was typed. As soon as
+                    // one name holds the words exactly, look-alikes stay out: next to "Invoice 2026-03" nobody
+                    // wants "Invoice 2026-02", and in a list sorted by name or date they could not be told apart.
+                    if (options.Typos && exact == 0 && pass.CanDoTypos)
                     {
                         typoBuffers = RunPass(pass, env.Threads, true, ct);
                         foreach (HitBuffer b in typoBuffers) usedTypos |= b.Count > 0;
@@ -102,7 +103,7 @@ internal static class Searcher
             int sorted = SortBest(keys, comparer);
             var results = new SearchResults(ix, ix.Epoch, keys, sorted, comparer, pass.Needles, query, env.Refresh)
             {
-                ExactCount = options.Sort == SortBy.Relevance ? exact : keys.Length,
+                ExactCount = exact,
                 UsedTypos = usedTypos,
                 Notice = notice,
             };
@@ -639,26 +640,29 @@ internal static class Glob
 
 /// <summary>
 /// A word that may be found with typos: one wrong, missing, extra or swapped letter for 4 to 7 letters, two from 8.
-/// The check is the bit-parallel one of Wu and Manber with a term for swapped neighbours: a few machine words of
-/// state per letter of the name, no table per name. It works on letters, not bytes, so a Greek or Cyrillic letter
-/// counts as one. Only words in those alphabets and Latin get typos: in Chinese or Japanese one different character
-/// is another word, not a slip of the finger. Numbers get none either (2024 is not 2025).
+/// Counted in letters, not bytes. Only words in Latin, Greek or Cyrillic get typos: in Chinese or Japanese one
+/// different character is a different word.
+/// Only letters can be typos. A digit is never one: "2026-03" is not "2026-02" and "IMG_2041" is not "IMG_2014".
+/// So digits and signs of the typed word must be in the name as typed, no digit of the name may be skipped or
+/// taken for a letter, and how many typos are allowed follows from the number of letters alone.
 /// </summary>
 internal sealed class FuzzyPattern
 {
     private readonly ulong[] _ascii = new ulong[128];
-    private readonly uint[] _others;      // the word's letters beyond ASCII
+    private readonly uint[] _others;      // the word's characters beyond ASCII
     private readonly ulong[] _otherMasks;
     private readonly ulong _last;
+    private readonly ulong _free;         // one bit per character of the word: it is a letter, so it may be a typo
+    private readonly ulong _swap;         // this character and the next are both letters: they may be swapped
     public readonly int MaxErrors;
 
-    private FuzzyPattern(List<uint> letters, int maxErrors)
+    private FuzzyPattern(List<uint> characters, ulong free, int maxErrors)
     {
         var others = new List<uint>();
         var masks = new List<ulong>();
-        for (int i = 0; i < letters.Count; i++)
+        for (int i = 0; i < characters.Count; i++)
         {
-            uint c = letters[i];
+            uint c = characters[i];
             if (c < 128) { _ascii[c] |= 1UL << i; continue; }
             int at = others.IndexOf(c);
             if (at < 0) { at = others.Count; others.Add(c); masks.Add(0); }
@@ -666,26 +670,35 @@ internal sealed class FuzzyPattern
         }
         _others = others.ToArray();
         _otherMasks = masks.ToArray();
-        _last = 1UL << (letters.Count - 1);
+        _last = 1UL << (characters.Count - 1);
+        _free = free;
+        _swap = free & (free >> 1);
         MaxErrors = maxErrors;
     }
 
     public static FuzzyPattern? For(byte[] folded)
     {
-        var letters = new List<uint>();
-        bool onlyDigits = true;
+        var characters = new List<uint>();
+        ulong free = 0;
+        int letters = 0;
         foreach (System.Text.Rune rune in System.Text.Encoding.UTF8.GetString(folded).EnumerateRunes())
         {
             uint c = (uint)rune.Value;
             bool alphabet = c < 0x530 || (c >= 0x1E00 && c <= 0x1FFF);
             if (!alphabet || c == 0xFFFD) return null;
-            if (c - '0' > 9) onlyDigits = false;
-            letters.Add(c);
+            if (characters.Count == 64) return null;
+            if (System.Text.Rune.IsLetter(rune))
+            {
+                free |= 1UL << characters.Count;
+                letters++;
+            }
+            characters.Add(c);
         }
-        if (letters.Count > 64 || onlyDigits) return null;
-        int errors = letters.Count >= 8 ? 2 : letters.Count >= 4 ? 1 : 0;
-        return errors == 0 ? null : new FuzzyPattern(letters, errors);
+        int errors = letters >= 8 ? 2 : letters >= 4 ? 1 : 0;
+        return errors == 0 ? null : new FuzzyPattern(characters, free, errors);
     }
+
+    private static bool IsNumber(uint c) => System.Text.Rune.TryCreate(c, out System.Text.Rune rune) && System.Text.Rune.IsNumber(rune);
 
     /// <summary>
     /// With how many errors the word is found somewhere in the text (folded UTF-8), or -1. Stops at the first
@@ -694,8 +707,9 @@ internal sealed class FuzzyPattern
     public int Errors(ReadOnlySpan<byte> text)
     {
         ulong[] ascii = _ascii;
-        ulong last = _last;
-        ulong r0 = 0, r1 = 1, r2 = 3, t1 = 0, t2 = 0;
+        ulong last = _last, free = _free, swap = _swap;
+        // What is reached before any text: the word's first letters left out (when they are letters).
+        ulong r0 = 0, r1 = 1 & free, r2 = r1 | ((r1 << 1) & free), t1 = 0, t2 = 0;
         bool two = MaxErrors == 2;
         int best = -1;
         int i = 0;
@@ -703,7 +717,12 @@ internal sealed class FuzzyPattern
         {
             uint b = text[i++];
             ulong m;
-            if (b < 0x80) m = ascii[b];
+            ulong letter; // all ones when this character of the name may be a typo, zero for a digit
+            if (b < 0x80)
+            {
+                m = ascii[b];
+                letter = b - '0' <= 9 ? 0 : ulong.MaxValue;
+            }
             else
             {
                 // The pool only holds UTF-8 the engine wrote itself, so the bytes that follow are there.
@@ -716,19 +735,20 @@ internal sealed class FuzzyPattern
                 uint[] others = _others;
                 for (int k = 0; k < others.Length; k++)
                     if (others[k] == c) { m = _otherMasks[k]; break; }
+                letter = IsNumber(c) ? 0 : ulong.MaxValue;
             }
-            ulong s0 = (r0 << 1) | 1;           // one more letter may match after what matched so far
+            ulong s0 = (r0 << 1) | 1;           // one more character may match after what matched so far
             ulong n0 = s0 & m;
             ulong s1 = (r1 << 1) | 1;
-            // match | extra letter in the name | wrong letter | missing letter | swapped pair
-            ulong n1 = (s1 & m) | r0 | s0 | (n0 << 1) | ((t1 & m) << 1);
+            // match | extra character in the name | wrong letter | missing letter | swapped pair
+            ulong n1 = (s1 & m) | (r0 & letter) | (s0 & free & letter) | (((n0 << 1) | 1) & free) | ((t1 & m) << 1);
             if (two)
             {
-                ulong n2 = (((r2 << 1) | 1) & m) | r1 | s1 | (n1 << 1) | ((t2 & m) << 1);
-                t2 = s1 & (m >> 1);
+                ulong n2 = (((r2 << 1) | 1) & m) | (r1 & letter) | (s1 & free & letter) | (((n1 << 1) | 1) & free) | ((t2 & m) << 1);
+                t2 = s1 & (m >> 1) & swap;
                 r2 = n2;
             }
-            t1 = s0 & (m >> 1);
+            t1 = s0 & (m >> 1) & swap;
             r0 = n0;
             r1 = n1;
             if ((r0 & last) != 0) return 0;

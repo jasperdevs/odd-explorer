@@ -344,6 +344,41 @@ public class EngineTests
     }
 
     [Fact]
+    public async Task Both_ways_of_listing_a_folder_on_windows_see_the_same()
+    {
+        // The engine's own listing on Windows (one open per folder) against the ordinary .NET one, which it also
+        // falls back to. Elsewhere there is only one way and this compares it with itself.
+        using var tree = new TempFolder("tree");
+        tree.File("a/one.txt", "12345");
+        tree.File("a/b/two with a long name " + new string('x', 150) + ".bin", "1");
+        tree.File("a/b/c/" + new string('y', 120) + "/" + new string('z', 120) + "/deep.txt", "123"); // a path over 260 letters
+        tree.File("Ünïcödé/файл.txt", "12");
+        tree.File(".hidden/x");
+        tree.Dir("empty");
+        for (int i = 0; i < 700; i++) tree.File($"many/file {i:000}.dat", new string('q', i % 7)); // more than one buffer full
+        var seen = new List<List<string>>();
+        try
+        {
+            foreach (bool oneHandle in new[] { true, false })
+            {
+                Scanner.OneHandleListing = oneHandle;
+                using var data = new TempFolder("data");
+                using SearchEngine engine = await Started(data, null, tree.Path);
+                seen.Add(engine.Search(new SearchQuery { InFolder = tree.Path }, new SearchOptions { Count = int.MaxValue, Sort = SortBy.Path }).Rows
+                    .Select(row => $"{Path.GetRelativePath(tree.Path, row.Path)} | {row.Size} | {row.ModifiedUtc.Ticks} | {row.Flags}").ToList());
+                Assert.Equal(DiskPaths(tree.Path), AllPaths(engine, tree.Path));
+                Assert.Equal(0, engine.Status.UnreadableFolders);
+            }
+        }
+        finally
+        {
+            Scanner.OneHandleListing = true;
+        }
+        Assert.Equal(seen[1], seen[0]);
+        Assert.True(seen[0].Count > 700);
+    }
+
+    [Fact]
     public void Every_single_flipped_byte_is_noticed()
     {
         var ix = new FakeIndex();
@@ -356,18 +391,29 @@ public class EngineTests
         Assert.True(IndexFile.TryLoad(probe, file, out var meta));
         Assert.Equal("v", meta["k"]);
         Assert.Equal(ix.Index.Live, probe.Live);
+        // Every byte, in memory: thousands of files written and read back take minutes where a virus scanner looks
+        // at each one (ten minutes were not enough on the Windows machine of Actions).
+        Assert.True(IndexFile.TryLoad(new NameIndex(ix.Index.CaseSensitive), new MemoryStream(good), out _));
         for (int at = 0; at < good.Length; at++)
         {
             byte[] bad = (byte[])good.Clone();
             bad[at] ^= 0x10;
-            File.WriteAllBytes(file, bad);
-            Assert.False(IndexFile.TryLoad(new NameIndex(ix.Index.CaseSensitive), file, out _), "flip at byte " + at);
+            Assert.False(IndexFile.TryLoad(new NameIndex(ix.Index.CaseSensitive), new MemoryStream(bad), out _), "flip at byte " + at);
         }
-        for (int length = 0; length < good.Length; length += 7)
+        for (int length = 0; length < good.Length; length++)
+            Assert.False(IndexFile.TryLoad(new NameIndex(ix.Index.CaseSensitive), new MemoryStream(good, 0, length), out _), "cut at byte " + length);
+        // A few through the real file as well.
+        for (int at = 3; at < good.Length; at += Math.Max(1, good.Length / 12))
         {
-            File.WriteAllBytes(file, good[..length]);
-            Assert.False(IndexFile.TryLoad(new NameIndex(ix.Index.CaseSensitive), file, out _), "cut at byte " + length);
+            byte[] bad = (byte[])good.Clone();
+            bad[at] ^= 0x10;
+            File.WriteAllBytes(file, bad);
+            Assert.False(IndexFile.TryLoad(new NameIndex(ix.Index.CaseSensitive), file, out _), "flip in the file at byte " + at);
         }
+        File.WriteAllBytes(file, good[..(good.Length / 2)]);
+        Assert.False(IndexFile.TryLoad(new NameIndex(ix.Index.CaseSensitive), file, out _), "half a file");
+        File.WriteAllBytes(file, good);
+        Assert.True(IndexFile.TryLoad(new NameIndex(ix.Index.CaseSensitive), file, out _));
     }
 
     [Fact]

@@ -249,10 +249,9 @@ public class SearchTests
     }
 
     [Fact]
-    public void Typos_only_when_few_exact_results_and_exact_first()
+    public void Typos_only_when_nothing_is_found_as_typed()
     {
         var ix = new FakeIndex();
-        ix.Add("a/report.txt");
         ix.Add("a/reprot.txt");      // swapped
         ix.Add("a/repot.txt");       // missing letter
         ix.Add("a/repport.txt");     // extra letter
@@ -260,12 +259,19 @@ public class SearchTests
         ix.Add("a/unrelated.txt");
         SearchResults results = ix.Run("report");
         Assert.True(results.UsedTypos);
-        Assert.Equal(1, results.ExactCount);
-        List<string> found = results.Rows.Select(ix.Relative).ToList();
-        Assert.Equal("a/report.txt", found[0]);
-        Assert.Equal(new[] { "a/repot.txt", "a/repport.txt", "a/reprot.txt", "a/resort.txt" }, found.Skip(1).OrderBy(x => x));
+        Assert.Equal(0, results.ExactCount);
+        Assert.Equal(new[] { "a/repot.txt", "a/repport.txt", "a/reprot.txt", "a/resort.txt" }, results.Rows.Select(ix.Relative).OrderBy(x => x));
+        Assert.Equal(0, ix.Run("report", new SearchOptions { Typos = false }).Total);
 
-        Assert.Equal(1, ix.Run("report", new SearchOptions { Typos = false }).Total);
+        // One name that holds the word as typed, and the look-alikes are not mixed in: not by relevance and not
+        // in a list sorted by something else, where nobody could tell them apart.
+        ix.Add("a/report.txt");
+        results = ix.Run("report");
+        Assert.False(results.UsedTypos);
+        Assert.Equal(1, results.ExactCount);
+        Assert.Equal(["a/report.txt"], results.Rows.Select(ix.Relative));
+        Assert.Equal(["a/report.txt"], ix.Run("report", new SearchOptions { Sort = SortBy.Name }).Rows.Select(ix.Relative));
+        Assert.Equal(["a/report.txt"], ix.Run("report", new SearchOptions { Sort = SortBy.Modified, Descending = true }).Rows.Select(ix.Relative));
 
         // Short words get no typos; long ones two.
         ix.Add("a/cat.txt");
@@ -274,12 +280,90 @@ public class SearchTests
         Assert.Equal(["a/documentation.txt"], ix.Find("dokumentatoin"));
         Assert.Empty(ix.Find("dokkumentatoinn"));
 
-        // With enough exact results nobody asks for typos.
         for (int i = 0; i < 25; i++) ix.Add($"b/report {i}.txt");
         SearchResults many = ix.Run("report");
         Assert.False(many.UsedTypos);
         Assert.Equal(26, many.Total);
     }
+
+    [Fact]
+    public void Numbers_are_never_typos()
+    {
+        var ix = new FakeIndex();
+        ix.Add("a/Invoice 2026-03 Lindner.txt");
+        ix.Add("a/Invoice 2026-02 Lindner.txt");
+        ix.Add("a/IMG_2041.jpg");
+        ix.Add("a/IMG_2014.jpg");
+        ix.Add("a/holiday2019.mov");
+        ix.Add("a/chapter 12 draft.txt");
+        ix.Add("a/version1.2.3 notes.txt");
+
+        SearchResults march = ix.Run("2026-03");
+        Assert.Equal(1, march.Total);
+        Assert.False(march.UsedTypos);
+        Assert.Equal(["a/Invoice 2026-03 Lindner.txt"], march.Rows.Select(ix.Relative));
+        Assert.Empty(ix.Find("2026-04"));            // nothing as typed, and a digit off is not a typo
+        Assert.Empty(ix.Find("2062-03"));            // swapped digits
+        Assert.Empty(ix.Find("20260-03"));           // an extra digit
+        Assert.Empty(ix.Find("226-03"));             // a missing digit
+        Assert.Equal(["a/IMG_2041.jpg"], ix.Find("IMG_2041"));
+        Assert.Equal(["a/IMG_2014.jpg"], ix.Find("img_2014"));
+        Assert.Empty(ix.Find("IMG_2040"));
+        Assert.Empty(ix.Find("IMG_2401"));
+
+        // Letters next to digits may still be typos; the digits beside them may not.
+        Assert.Equal(["a/holiday2019.mov"], ix.Find("hoilday2019"));
+        Assert.Equal(["a/holiday2019.mov"], ix.Find("holliday2019"));
+        Assert.Empty(ix.Find("holiday2018"));
+        Assert.Empty(ix.Find("hoilday2018"));
+        Assert.Empty(ix.Find("holiday2091"));
+        Assert.Empty(ix.Find("holiday219"));
+        Assert.Empty(ix.Find("holiday20199"));
+        // A digit in the name is not taken for a mistyped or extra letter of the word either.
+        ix.Add("a/rep0rt.txt");
+        ix.Add("a/repo7rt.txt");
+        Assert.Empty(ix.Find("report"));
+        // Several words: the word with letters may be off, the number beside it may not.
+        Assert.Equal(["a/Invoice 2026-03 Lindner.txt"], ix.Find("invocie 2026-03"));
+        Assert.Equal(["a/Invoice 2026-02 Lindner.txt", "a/Invoice 2026-03 Lindner.txt"], ix.Find("invocie lindner").OrderBy(x => x));
+        Assert.Empty(ix.Find("invocie 2026-05"));
+        Assert.Empty(ix.Find("chapter 21 draft"));
+        Assert.Equal(["a/chapter 12 draft.txt"], ix.Find("chatper 12 darft"));
+        Assert.Empty(ix.Find("version1.2.4"));
+        Assert.Equal(["a/version1.2.3 notes.txt"], ix.Find("verison1.2.3"));
+    }
+
+    [Theory]
+    [InlineData("report", "reprot", 1)]
+    [InlineData("report", "rep-ort", 1)]          // a sign too many in the name is a typo, a digit is not
+    [InlineData("report", "rep1ort", -1)]
+    [InlineData("report", "rep0rt", -1)]
+    [InlineData("report", "eport", 1)]
+    [InlineData("report1", "eport1", 1)]
+    [InlineData("report1", "report2", -1)]
+    [InlineData("report1", "report", -1)]
+    [InlineData("report12", "report21", -1)]
+    [InlineData("report-a", "report_a", -1)]      // signs of the typed word must be there as typed
+    [InlineData("1report", "report", -1)]
+    [InlineData("1report", "1eport", 1)]
+    [InlineData("documentation", "dokumentatoin", 2)]
+    [InlineData("documentation9", "dokumentatoin9", 2)]
+    [InlineData("documentation9", "dokumentatoin8", -1)]
+    [InlineData("documentation", "d0kumentation", -1)]
+    public void How_many_typos_between_a_word_and_a_name(string word, string name, int expected)
+    {
+        FuzzyPattern? pattern = FuzzyPattern.For(Folding.FoldToBytes(word));
+        Assert.NotNull(pattern);
+        Assert.Equal(expected, pattern.Errors(Folding.FoldToBytes(name)));
+    }
+
+    [Theory]
+    [InlineData("2026-03")]
+    [InlineData("IMG_2041")]     // three letters: too few for a typo, like any three-letter word
+    [InlineData("12345678")]
+    [InlineData("a1b2c3")]
+    [InlineData("cat")]
+    public void Words_that_get_no_typos_at_all(string word) => Assert.Null(FuzzyPattern.For(Folding.FoldToBytes(word)));
 
     [Fact]
     public void Typos_with_several_words()
@@ -515,7 +599,8 @@ public class FuzzyTests
         Assert.Equal(["a/Ελληνικά.txt"], ix.Find("ελληνηκα"));   // one wrong (8 letters: two allowed)
         Assert.Null(FuzzyPattern.For(Folding.FoldToBytes("がっこう")));
         Assert.Null(FuzzyPattern.For(Folding.FoldToBytes("2024")));
-        Assert.NotNull(FuzzyPattern.For(Folding.FoldToBytes("v2024")));
+        Assert.Null(FuzzyPattern.For(Folding.FoldToBytes("v2024")));      // one letter: nothing that could be a typo
+        Assert.NotNull(FuzzyPattern.For(Folding.FoldToBytes("plan2024")));
     }
 
     [Fact]

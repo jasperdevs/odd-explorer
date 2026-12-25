@@ -529,9 +529,11 @@ internal static class Program
             Row($"plain listing with .NET, one thread, run {round + 1}", entries / seconds, "entries/s", "N0");
             GC.KeepAlive(bytes);
         }
-        foreach (int threads in new[] { 1, 4, 8 })
+        // Twice, in turns, so that a machine that gets busier or quieter in between does not decide the comparison.
+        foreach ((int threads, bool oneHandle) in new[] { (1, false), (1, true), (8, false), (8, true), (4, true), (1, false), (1, true), (8, false), (8, true) })
         {
             string data = Path.Combine(Path.GetTempPath(), "oddexplorer-benchdata-" + Guid.NewGuid().ToString("N"));
+            Scanner.OneHandleListing = oneHandle;
             try
             {
                 using SearchEngine engine = SearchEngine.Open(data, new EngineOptions { BackgroundRefresh = false, Watch = false, ScanThreads = threads });
@@ -541,10 +543,12 @@ internal static class Program
                 engine.WhenIdleAsync().GetAwaiter().GetResult();
                 double seconds = Stopwatch.GetElapsedTime(start).TotalSeconds;
                 EngineStatus status = engine.Status;
-                Row($"first index, {threads} thread{(threads == 1 ? "" : "s")}, not watching", (status.Files + status.Folders) / seconds, "entries/s", "N0");
+                string way = !OperatingSystem.IsWindows() ? "" : oneHandle ? ", each folder opened once" : ", each folder opened twice (.NET listing)";
+                Row($"first index, {threads} thread{(threads == 1 ? "" : "s")}, not watching{way}", (status.Files + status.Folders) / seconds, "entries/s", "N0");
             }
             finally
             {
+                Scanner.OneHandleListing = true;
                 Remove(data);
             }
         }

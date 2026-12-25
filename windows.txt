@@ -1,9 +1,7 @@
-20261225-120445
-double 330 547
-click 400 300
-click 400 360 Ctrl
-click 400 420 Ctrl
-click 400 300
-click 400 420 Shift
-drag 900 700 420 480
-key Ctrl+C
+20261225-120549
+key Esc
+key Alt+Left
+double 420 393
+wheel 700 500 -8
+wheel 700 500 -40
+wheel 700 500 80

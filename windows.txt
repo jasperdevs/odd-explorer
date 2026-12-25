@@ -1,27 +1,5 @@
-20261225-173832
-click 1241 131
-wait 300
-click 1241 131
-wait 300
-click 1241 131
-wait 300
-click 1241 131
-wait 300
-click 1241 131
-wait 300
-click 1241 131
-wait 300
-click 1241 131
-wait 300
-click 1241 131
-wait 300
-click 1241 131
-wait 300
-key Ctrl+Shift+2
-wait 600
-key Ctrl+Shift+6
-wait 600
-wheel 900 500 -1
-wait 500
-wheel 900 500 -1
-wait 500
+20261225-180622
+click 900 703
+wait 1200
+key Escape
+wait 1500

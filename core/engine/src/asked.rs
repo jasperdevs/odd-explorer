@@ -6,7 +6,7 @@ use crate::fill::{read, write};
 use crate::index::{CLOUD, DELETED, FOLDER, Index, LINK, LISTED, NO_ENTER, OFFLINE, ROOT};
 use crate::kept::{Held, INDEXES, flags, rows};
 use crate::rules::{Rules, Units};
-use crate::{bytes_of, store, units};
+use crate::{bytes_of, list, store, units};
 use odd_border::{Answer, Ask, Call, Result};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
@@ -170,6 +170,18 @@ fn seen(ask: &mut Ask) -> Result<Option<Seen>> {
     let (size, changed) = (ask.number()?, ask.number()?);
     let seen = Seen { size, changed, flags: flags(ask)?, enter: ask.yes()? };
     Ok(there.then_some(seen))
+}
+
+/// What the disk says about one path right now, in the order in which `seen` reads it, and whether the disk says
+/// clearly that nothing has this name. The app asks this only about names that .NET cannot ask with (`list::look`).
+pub fn disk_look(ask: &mut Ask, call: &Call) -> Result<Answer> {
+    let path = units(ask)?;
+    call.check()?;
+    let found = list::look(&path);
+    let (flags, size, changed) = found.unwrap_or_default();
+    let enter = flags & (FOLDER | NO_ENTER) == FOLDER;
+    let answer = Answer::new().yes(found.is_ok()).number(size).number(changed);
+    Ok(answer.count((flags & !NO_ENTER).into()).yes(enter).yes(found == Err(true)))
 }
 
 /// One entry was looked at on the disk, and the index is brought in line with what came back: it is there (its

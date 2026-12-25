@@ -67,6 +67,26 @@ internal static class DiskNow
     };
 
     /// <summary>
+    /// On Linux a name can be bytes that are no text. In the index each such byte is half a sign (U+DC80 to U+DCFF,
+    /// see core/engine/src/list.rs; the app's own file work does the same). .NET would ask the system for a "?"
+    /// instead and hear "not there", for a file that is there. So Rust asks about those.
+    /// </summary>
+    private static bool CanAsk(string path) => OperatingSystem.IsWindows() || IsText(path);
+
+    /// <summary>Whether no sign in it is only half there.</summary>
+    internal static bool IsText(string path)
+    {
+        int at = path.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF');
+        for (; at >= 0 && at < path.Length; at++)
+        {
+            if (!char.IsSurrogate(path[at])) continue;
+            if (at + 1 == path.Length || !char.IsSurrogatePair(path[at], path[at + 1])) return false;
+            at++;
+        }
+        return true;
+    }
+
+    /// <summary>
     /// True only when the disk says clearly that nothing with this name is there any more (or, for what was a
     /// folder, that it is a file now), and the root it lies in is there and answers. A stick that is pulled out, a
     /// computer on the network that is off or a root that was moved away give an error for everything in them. That
@@ -76,6 +96,11 @@ internal static class DiskNow
     internal static bool ReallyGone(string path, string? rootPath, bool wasFolder = false)
     {
         if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(rootPath)) return false;
+        if (!CanAsk(path))
+        {
+            bool gone = CoreIndex.LookAt(path, out bool notThere) is { } there ? wasFolder && (there.Flags & F.Folder) == 0 : notThere;
+            return gone && Answers(rootPath);
+        }
         try
         {
             FileAttributes now = File.GetAttributes(path);
@@ -93,6 +118,7 @@ internal static class DiskNow
     /// <summary>Whether a root is there right now. A stick that is pulled out and a computer that is off are not.</summary>
     internal static bool Answers(string rootPath)
     {
+        if (!CanAsk(rootPath)) return CoreIndex.LookAt(rootPath, out _) is { } root && (root.Flags & F.Folder) != 0;
         try { return Directory.Exists(rootPath); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException) { return false; }
     }
@@ -142,6 +168,7 @@ internal static class DiskNow
     /// </summary>
     public static CoreIndex.Seen? Probe(string path, out bool notThere)
     {
+        if (!CanAsk(path)) return CoreIndex.LookAt(path, out notThere);
         notThere = false;
         try
         {

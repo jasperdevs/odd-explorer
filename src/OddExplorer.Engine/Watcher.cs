@@ -40,6 +40,8 @@ internal sealed class ChangeFeed : IDisposable
     public Action<string>? Missed;
     /// <summary>A new folder appeared: read what is in it.</summary>
     public Action<string>? NewFolder;
+    /// <summary>Something in this folder changed, and only a look at all of its names tells what: read it again.</summary>
+    public Action<string>? LookAgainIn;
     /// <summary>The index changed.</summary>
     public Action? Changed;
     /// <summary>Linux ran out of inotify watches: the number is the limit.</summary>
@@ -100,7 +102,15 @@ internal sealed class ChangeFeed : IDisposable
             watcher.Renamed += (_, e) => Enqueue(new Change(e.FullPath, e.OldFullPath, true));
             watcher.Error += (_, e) => OnError(watch, e.GetException());
             watcher.EnableRaisingEvents = true;
-            lock (_watches) watch.Watcher = watcher;
+            // On Linux that took as long as looking into every folder. Meanwhile the root may have been taken out
+            // or everything closed: then nobody would ever end this one.
+            bool wanted;
+            lock (_watches)
+            {
+                wanted = !_disposed && _watches.TryGetValue(root, out Watch? now) && ReferenceEquals(now, watch);
+                if (wanted) watch.Watcher = watcher;
+            }
+            if (!wanted) watcher.Dispose();
             return true;
         }
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException or PlatformNotSupportedException or System.ComponentModel.Win32Exception)
@@ -293,13 +303,16 @@ internal sealed class ChangeFeed : IDisposable
         // 2. Ask the disk, with the index free.
         Spellings? spellings = null;
         Dictionary<string, bool>? answering = null;
+        HashSet<string>? again = null;
         foreach (CoreIndex.Step step in steps)
         {
             step.Now = DiskNow.Probe(step.Path, out bool notThere);
+            if (step.Now is null) Unclear(step.Path, ref again);
             if (notThere) step.Gone = RootAnswers(known[step.Path].Root, ref answering);
             if (step.OldPath is not null)
             {
                 step.OldNow = DiskNow.Probe(step.OldPath, out notThere);
+                if (step.OldNow is null) Unclear(step.OldPath, ref again);
                 if (notThere) step.OldGone = RootAnswers(known[step.OldPath].Root, ref answering);
                 // A rename of capitals only: which of the two spellings is the new one is for the disk to say.
                 if (!_caseSensitive && step.Now is not null && string.Equals(step.OldPath, step.Path, StringComparison.OrdinalIgnoreCase))
@@ -311,7 +324,19 @@ internal sealed class ChangeFeed : IDisposable
         // 3. Make the index agree, in one go with nobody in between (index_apply in core/engine/src/asked.rs).
         (bool changed, string[] newFolders) = _ix.Apply(steps, _excluded(), _mounts ??= Volumes.MountPoints());
         foreach (string folder in newFolders) NewFolder?.Invoke(folder);
+        foreach (string folder in again ?? []) LookAgainIn?.Invoke(folder);
         if (changed) Changed?.Invoke();
+    }
+
+    // On Linux a name can be bytes that are no text. .NET reports it with a "?" sign for them (U+FFFD), which is not
+    // the name of any file: what happened is only seen by reading the names of the folder it is in.
+    private static void Unclear(string path, ref HashSet<string>? folders)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        int at = path.IndexOf('\uFFFD');
+        if (at <= 0) return;
+        int end = path.LastIndexOf(Path.DirectorySeparatorChar, at - 1);
+        if (end > 0) (folders ??= new HashSet<string>(StringComparer.Ordinal)).Add(path[..end]);
     }
 
     /// <summary>

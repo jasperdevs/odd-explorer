@@ -154,6 +154,26 @@ public class PipeTests
         static IEnumerable<string> Find(SearchEngine engine, string words) => engine.Search(new SearchQuery { Content = words }).Rows.Select(row => row.Path);
     }
 
+    [Fact]
+    public void What_was_chosen_is_kept_when_the_file_is_held_for_a_moment()
+    {
+        // A virus scanner looks at a file that was just written. The choice made in that moment was lost.
+        using var data = new TempFolder("data");
+        using TempFolder tree = Tree();
+        using (SearchEngine engine = SearchEngine.Open(data.Path))
+        {
+            engine.AddContentFolder(tree.Path);
+            var scanner = new FileStream(data.Sub("engine.json"), FileMode.Open, FileAccess.Read, FileShare.Read);
+            var leaves = new Thread(() => { Thread.Sleep(100); scanner.Dispose(); });
+            leaves.Start();
+            engine.ContentEnabled = true;
+            leaves.Join();
+        }
+        using SearchEngine again = SearchEngine.Open(data.Path);
+        Assert.True(again.ContentEnabled);
+        Assert.Equal([tree.Path], again.ContentFolders);
+    }
+
     private sealed class Reader : ITextInPictures
     {
         public bool CanRead(string extension) => extension == "png";

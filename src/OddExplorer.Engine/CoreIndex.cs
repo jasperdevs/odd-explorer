@@ -232,6 +232,21 @@ internal sealed class CoreIndex : IDisposable
     private static void Write(Question ask, Seen? now) =>
         ask.Yes(now.HasValue).Number(now?.Size ?? 0).Number(now?.Mtime ?? 0).Count(now?.Flags ?? 0).Yes(now?.Enter ?? false);
 
+    /// <summary>
+    /// One look at the disk for a path that .NET cannot ask with, see DiskNow.CanAsk. Null when nothing came back;
+    /// `notThere` then says whether the disk said clearly that nothing has this name.
+    /// </summary>
+    public static Seen? LookAt(string path, out bool notThere)
+    {
+        (Seen? now, notThere) = Border.Run("disk_look", Named(new Question(), path), static (ref Answer answer) =>
+        {
+            bool there = answer.Yes();
+            var seen = new Seen(answer.Number(), answer.Number(), (ushort)answer.Count(), answer.Yes());
+            return (there ? seen : (Seen?)null, answer.Yes());
+        });
+        return now;
+    }
+
     public readonly record struct Root(int Id, string Path, ushort Flags);
 
     /// <summary>How many entries and folders there are, and the roots.</summary>

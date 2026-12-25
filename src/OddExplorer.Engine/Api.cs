@@ -90,6 +90,10 @@ public sealed class EngineOptions
     /// <summary>False: the text inside files can be asked for but nothing new is read (the command line without the app).</summary>
     internal bool ContentWorker { get; init; } = true;
     internal TimeSpan FallbackRescan { get; init; } = TimeSpan.FromMinutes(5);
+    /// <summary>The first scan of a root does not wait until the root is watched: that takes long on Linux.</summary>
+    internal bool WatchBesideFirstScan { get; init; } = OperatingSystem.IsLinux();
+    /// <summary>For tests: called right before a root is watched, on the thread that does it.</summary>
+    internal Action? WatchingBegins { get; init; }
 }
 
 public sealed class SearchQuery

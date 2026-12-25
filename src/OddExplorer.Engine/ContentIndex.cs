@@ -36,7 +36,11 @@ internal sealed class ContentIndex : IDisposable
         _trigram = trigram;
     }
 
-    /// <summary>Opens or makes the database. A damaged or outdated one is thrown away: it can be built again. Null when even that fails.</summary>
+    /// <summary>
+    /// Opens or makes the database. A damaged or outdated one is thrown away: it can be built again. One that is only
+    /// held by somebody else at the moment is not: the words found in pictures would be gone, and only the app can
+    /// read those again. Null when it cannot be opened.
+    /// </summary>
     public static ContentIndex? Open(string file, bool trigram = true)
     {
         var index = new ContentIndex(file, trigram);
@@ -50,11 +54,16 @@ internal sealed class ContentIndex : IDisposable
             catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 index.Close();
-                DeleteFiles(file);
+                if (e is InvalidOperationException || (e is SqliteException sqlite && IsDamage(sqlite.SqliteErrorCode))) DeleteFiles(file);
+                else if (attempt == 0) Thread.Sleep(100);
             }
         }
         return null;
     }
+
+    // SQLite's numbers for "no": no rights, busy, locked, no memory, read-only, interrupted, disk error, disk full,
+    // cannot be opened. Everything else means that what is in the file is not what should be there.
+    private static bool IsDamage(int code) => code is not (3 or 5 or 6 or 7 or 8 or 9 or 10 or 13 or 14);
 
     internal static void DeleteFiles(string file)
     {

@@ -822,7 +822,13 @@ than the tree has, and then its time must not be used.
 - The Mac with Apple's own processor is not measured at all: its machine never came in the first run.
 - No other program is measured yet.
 - Rows far down a long list, since the whole order is made beside: only measured on the busy computer.
-- On Linux the first result during a first index came after 340 ms, on Windows after 11 ms, and saving the index
-  is several times slower on Windows than on Linux. Both seen in the first run on quiet machines, neither looked into.
+- [On quiet machines](#on-quiet-machines) still shows two numbers from before they were looked into (run
+  51781691643, before and after in turns on one machine, 200,000 files):
+  - On Linux the first result during a first index waited until the system watched every folder. Both now run at
+    once: 115 to 119 ms before, 9 ms after. The whole first index took 0.30 to 0.32 s before and 0.24 s after.
+  - Saving on Windows wrote the whole file in one call, and that took twice as long as pieces of 1 MB: 73 MB took
+    about 890 ms and now 440 ms, 367 MB 5.0 s and now 2.3 s (the parts measured alone, in Rust). What is left is
+    the disk of the machine: the Linux machine of the same run took 400 ms and 2.0 s. Nobody waits for it, the index can be
+    searched and changed meanwhile.
 - Rust loses the middle key press among 100,000 names by 0.02 to 0.04 ms on Windows and Linux (the border and
   the waking of the threads). Nothing was done about it.

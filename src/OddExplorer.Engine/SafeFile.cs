@@ -40,12 +40,34 @@ internal static class SafeFile
     public static void WriteAtomic(string path, Action<Stream> write)
     {
         string temp = path + ".tmp";
-        using (FileStream stream = CreateUserOnly(temp))
+        using (FileStream stream = Patiently(() => CreateUserOnly(temp)))
         {
             write(stream);
             stream.Flush(true);
         }
-        File.Move(temp, path, true);
+        Patiently(() =>
+        {
+            File.Move(temp, path, true);
+            return true;
+        });
+    }
+
+    public static byte[] Read(string path) => Patiently(() => File.ReadAllBytes(path));
+
+    /// <summary>
+    /// On Windows a virus scanner opens a file that was just written, and for that moment nobody can replace it. One
+    /// of 12,000 settings written right after each other was lost that way. So this tries again for up to 0.6 s.
+    /// </summary>
+    private static T Patiently<T>(Func<T> work)
+    {
+        for (int wait = 10; ; wait *= 2)
+        {
+            try { return work(); }
+            catch (Exception e) when (OperatingSystem.IsWindows() && wait < 700 && e is IOException or UnauthorizedAccessException && e is not (FileNotFoundException or DirectoryNotFoundException))
+            {
+                Thread.Sleep(wait);
+            }
+        }
     }
 
     public static void WriteAtomic(string path, byte[] bytes) => WriteAtomic(path, s => s.Write(bytes));

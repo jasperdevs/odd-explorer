@@ -227,7 +227,7 @@ internal sealed class UsageStore
             try
             {
                 if (!File.Exists(_file)) return;
-                using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(_file));
+                using JsonDocument document = JsonDocument.Parse(SafeFile.Read(_file));
                 JsonElement root = document.RootElement;
                 if (root.TryGetProperty("opened", out JsonElement opened) && opened.ValueKind == JsonValueKind.Array)
                 {

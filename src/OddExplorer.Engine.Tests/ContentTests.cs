@@ -184,6 +184,21 @@ public class ContentTests
     }
 
     [Fact]
+    public void A_database_that_somebody_holds_is_not_thrown_away()
+    {
+        if (!OperatingSystem.IsWindows()) return; // elsewhere nobody can keep a file from others
+        using var data = new TempFolder("data");
+        string file = data.Sub("content.db");
+        using (ContentIndex index = ContentIndex.Open(file)!)
+        {
+            index.Put("a picture", 1, 1, "words that only the app can read in it");
+            index.Commit();
+        }
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None)) Assert.Null(ContentIndex.Open(file));
+        using (ContentIndex index = ContentIndex.Open(file)!) Assert.Equal(["a picture"], index.Search("words").Paths);
+    }
+
+    [Fact]
     public void Trigram_and_word_tables_answer_alike_for_whole_words()
     {
         using var data = new TempFolder("data");

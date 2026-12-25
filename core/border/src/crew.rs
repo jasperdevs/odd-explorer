@@ -8,6 +8,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
 
 type Job = &'static (dyn Fn() + Sync);
 
@@ -18,10 +19,12 @@ struct State {
     open: usize,
     /// How many are in it right now.
     running: usize,
-    /// How many threads there are.
-    threads: usize,
+    /// The threads that there are.
+    threads: Vec<JoinHandle<()>>,
     /// Whether one of them ended in a panic.
     failed: bool,
+    /// Whether they are to go home.
+    closing: bool,
 }
 
 /// Threads that wait for work. One for the whole program is enough: `static CREW: Crew = Crew::new();`
@@ -43,7 +46,14 @@ impl Crew {
     pub const fn new() -> Self {
         Self {
             turn: Mutex::new(()),
-            state: Mutex::new(State { job: None, open: 0, running: 0, threads: 0, failed: false }),
+            state: Mutex::new(State {
+                job: None,
+                open: 0,
+                running: 0,
+                threads: Vec::new(),
+                failed: false,
+                closing: false,
+            }),
             work: Condvar::new(),
             ended: Condvar::new(),
         }
@@ -64,13 +74,11 @@ impl Crew {
         let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
         {
             let mut state = self.state();
-            while state.threads < helpers {
+            while state.threads.len() < helpers {
                 let started = std::thread::Builder::new().name("search".to_owned()).spawn(move || self.wait_and_work());
                 // No more threads to be had: the ones that are there do it.
-                if started.is_err() {
-                    break;
-                }
-                state.threads += 1;
+                let Ok(started) = started else { break };
+                state.threads.push(started);
             }
             // SAFETY: only the lifetime changes. A helper takes the job out of `state` while `open` is above zero
             // and counts itself in `running` in the same step. `Leave` below, which is dropped before this function
@@ -78,7 +86,7 @@ impl Crew {
             // then takes the job away. So nobody holds or can get the reference once this function has returned,
             // which is when the borrow ends.
             state.job = Some(unsafe { std::mem::transmute::<&(dyn Fn() + Sync), Job>(work) });
-            state.open = helpers.min(state.threads);
+            state.open = helpers.min(state.threads.len());
             state.failed = false;
         }
         self.work.notify_all();
@@ -88,9 +96,26 @@ impl Crew {
         !self.state().failed
     }
 
+    /// Ends the threads and waits until they are gone. The next `run` starts new ones. A program does not need it:
+    /// waiting threads cost nothing and end with it.
+    pub fn stop(&'static self) {
+        let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
+        let threads = {
+            let mut state = self.state();
+            state.closing = true;
+            std::mem::take(&mut state.threads)
+        };
+        self.work.notify_all();
+        for thread in threads {
+            // They catch every panic of the work, so there is nothing to hear from them.
+            let _ = thread.join();
+        }
+        self.state().closing = false;
+    }
+
     fn wait_and_work(&self) {
         let mut state = self.state();
-        loop {
+        while !state.closing {
             let job = match state.job {
                 Some(job) if state.open > 0 => job,
                 _ => {
@@ -132,9 +157,20 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    /// Ends the threads with the test, also when it fails: a thread that is left when the program ends is an error
+    /// to Miri, which cannot know that it only waits.
+    struct Home(&'static Crew);
+
+    impl Drop for Home {
+        fn drop(&mut self) {
+            self.0.stop();
+        }
+    }
+
     #[test]
     fn every_piece_is_done_once_by_whoever_is_there() {
         static CREW: Crew = Crew::new();
+        let _home = Home(&CREW);
         for round in 0..300 {
             let pieces = 1 + round % 97;
             let next = AtomicUsize::new(0);
@@ -160,6 +196,7 @@ mod tests {
     #[test]
     fn a_panic_in_a_helper_is_told_and_the_next_work_runs() {
         static CREW: Crew = Crew::new();
+        let _home = Home(&CREW);
         let main = std::thread::current().id();
         let entered = AtomicUsize::new(0);
         // The work waits until a helper is in it, so that one of them panics for sure.
@@ -185,6 +222,7 @@ mod tests {
     #[test]
     fn a_panic_on_the_calling_thread_still_waits_for_the_helpers() {
         static CREW: Crew = Crew::new();
+        let _home = Home(&CREW);
         let main = std::thread::current().id();
         let (inside, left) = (AtomicUsize::new(0), AtomicUsize::new(0));
         let caught = catch_unwind(AssertUnwindSafe(|| {
@@ -209,6 +247,7 @@ mod tests {
     #[test]
     fn two_callers_at_once_take_turns() {
         static CREW: Crew = Crew::new();
+        let _home = Home(&CREW);
         let total = AtomicUsize::new(0);
         std::thread::scope(|scope| {
             for _ in 0..4 {
@@ -225,5 +264,28 @@ mod tests {
             }
         });
         assert_eq!(total.load(Ordering::Relaxed), 4 * 50 * 100);
+    }
+
+    #[test]
+    fn after_a_stop_nobody_is_left_and_the_next_work_starts_new_threads() {
+        static CREW: Crew = Crew::new();
+        let _home = Home(&CREW);
+        CREW.stop(); // with nobody there it does no harm
+        for _ in 0..3 {
+            let main = std::thread::current().id();
+            let helped = AtomicUsize::new(0);
+            assert!(CREW.run(2, &|| {
+                if std::thread::current().id() != main {
+                    helped.fetch_add(1, Ordering::SeqCst);
+                }
+                let patience = std::time::Instant::now();
+                while helped.load(Ordering::SeqCst) == 0 && patience.elapsed().as_secs() < 30 {
+                    std::thread::yield_now();
+                }
+            }));
+            assert!(helped.load(Ordering::SeqCst) >= 1);
+            CREW.stop();
+            assert!(CREW.state().threads.is_empty());
+        }
     }
 }

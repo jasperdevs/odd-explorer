@@ -27,7 +27,7 @@ jobs:
       ODDEXPLORER_TEST_PICTURES: ${{ github.workspace }}/pictures
       ODDEXPLORER_TEST_GLASS: 1
       ODDEXPLORER_TEST_SCALE: 2
-      ODDEXPLORER_TEST_ONLY: ExplorerGrid,ExplorerFull,ExplorerColumns,ExplorerJobs,Search,QuickPicture,RenameMany,SpaceDuplicates,Settings
+      ODDEXPLORER_TEST_ONLY: ExplorerGrid,ExplorerFull,ExplorerColumns,ExplorerJobs,ExplorerPictures,Search,QuickPicture,RenameMany,SpaceDuplicates,Settings
     steps:
       - uses: actions/checkout@v4
         with: { submodules: true }

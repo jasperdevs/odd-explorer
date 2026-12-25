@@ -11,7 +11,7 @@ namespace OddExplorer.Tests;
 internal static class Rooms
 {
     public static readonly string[] All = ["Search", "SearchEmpty", "SearchNothing", "SearchPicture", "SearchFilter", "SearchLarge", "SearchNarrow", "Settings", "SettingsExplorer", "SettingsFolders", "SettingsInside", "SettingsAbout", "SettingsLinks", "Setup", "SetupFiles", "SetupDone", "Space", "SpaceFolders", "SpaceDuplicates", "Rename", "Question",
-        "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerGroups", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "ExplorerJobs", "ExplorerFull", "QuickPicture", "QuickText", "RenameMany", "Exists"];
+        "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerGroups", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "ExplorerJobs", "ExplorerFull", "ExplorerPictures", "QuickPicture", "QuickText", "RenameMany", "Exists"];
 
     public static Window Open(string name, MadeUpFiles files)
     {
@@ -88,10 +88,18 @@ internal static class Rooms
     {
         var space = files.Space;
         space.Explorer.ShowPreview = name == "ExplorerPreview";
-        if (name == "ExplorerFull" || IsForSite)
+        if (name is "ExplorerFull" or "ExplorerPictures" || IsForSite)
         {
             files.AddMore();
             space.Memory.Keep(files.PathOf("Pictures/2026 Lake trip"), new ViewSettings { View = ViewKind.Grid, GridSize = 144 });
+        }
+
+        if (name == "ExplorerPictures")
+        {
+            File.Delete(files.PathOf("Pictures/Invoice photo.png"));
+            foreach (string picture in Directory.GetFiles(files.PathOf("Pictures/2026 Lake trip")))
+                File.Copy(picture, files.PathOf("Pictures/" + Path.GetFileName(picture)));
+            space.Memory.Keep(files.PathOf("Pictures"), new ViewSettings { View = ViewKind.Grid, GridSize = 144 });
         }
 
         var start = name switch
@@ -100,6 +108,7 @@ internal static class Rooms
             "ExplorerGrid" or "ExplorerPreview" or "QuickPicture" => Location.Folder(files.PathOf("Pictures/2026 Lake trip")),
             "ExplorerList" => Location.Folder(files.Root),
             "ExplorerFull" => Location.Folder(files.PathOf("Documents")),
+            "ExplorerPictures" => Location.Folder(files.PathOf("Pictures")),
             "ExplorerGroups" => Location.Folder(files.PathOf("Downloads")),
             "ExplorerEmpty" => Location.Folder(files.PathOf("Desktop")),
             "ExplorerColumns" when IsForSite => Location.Folder(files.PathOf("Documents")),
@@ -113,7 +122,7 @@ internal static class Rooms
             space.Memory.Keep(start.Path, new ViewSettings { View = ViewKind.Columns });
         if (name == "ExplorerGroups")
             space.Memory.Keep(start.Path, new ViewSettings { Group = GroupKey.Kind });
-        var window = new ExplorerWindow(space, [start, Location.Folder(files.PathOf("Pictures")), Location.Folder(files.PathOf("Projects/weather-station"))]);
+        var window = new ExplorerWindow(space, [start, Location.Folder(files.PathOf(name == "ExplorerPictures" ? "Documents" : "Pictures")), Location.Folder(files.PathOf("Projects/weather-station"))]);
         window.Show();
         if (name == "ExplorerNarrow")
             window.Width = window.MinWidth;

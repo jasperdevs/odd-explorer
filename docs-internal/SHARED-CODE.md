@@ -56,4 +56,3 @@ From `odd-suite/design`, and why. Rules that are missing there are marked, so th
 | Missing: contrast themes | Every surface has the same color there, so what is chosen could not be told apart. It gets an outline of 2 in the highlight color: file, tab, place, filter, switched-on button (`UI/Marks.cs`) |
 | Missing: things chosen in a list | 24 % of the accent, 12 % when the list does not have the keyboard |
 | On a Mac 46 above the first line of the sidebar | The same in Settings. In the main window the sidebar goes from top to bottom, beside the tabs |
-| `all-three.webp`: the Mac is 826 x 585 | Settings is opened 895 wide for that picture, because its usual size is narrower |

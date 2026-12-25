@@ -155,11 +155,11 @@ def main():
         if at:
             pointer(picture, *at)
         save(picture, target, name)
-    if all(has(look, "Settings") for look in ("windows", "linux", "mac")):
+    if all(has(look, "ExplorerPictures") for look in ("windows", "linux", "mac")):
         # The same places and sizes as in OddSnap's picture, which is 2400 wide.
         picture = ground(1600, 827)
         for look, x, y, width in (("windows", 70, 70, 1060), ("linux", 1270, 70, 1060), ("mac", 580, 291, 1240)):
-            put(picture, window(look, "Settings"), x / 1.5, y / 1.5, width / 1.5, look)
+            put(picture, window(look, "ExplorerPictures"), x / 1.5, y / 1.5, width / 1.5, look)
         save(picture, target, "all-three")
 
 

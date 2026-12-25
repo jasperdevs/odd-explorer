@@ -1,16 +1,12 @@
-20261225-121937
-key Ctrl+Shift+Tab
+20261225-122019
 click 1208 130
-wait 300
 key Ctrl+L
-type C:\Users\runneradmin\Files\Target
+type C:\Users\runneradmin\Files\Try
 key Enter
-click 420 235
-key End
-wait 300
-drag 440 730 1000 450
-wait 600
-key Ctrl+Z
-wait 600
-drag 440 730 1000 450 Ctrl
-wait 500
+click 420 297
+click 420 361 Shift
+right 420 297
+wait 200
+click 540 625
+wait 900
+wait 100

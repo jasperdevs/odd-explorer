@@ -324,7 +324,8 @@ public sealed class CarefulTests : IDisposable
     public async Task An_app_that_does_not_answer_is_not_waited_for_for_ever()
     {
         using var stop = new CancellationTokenSource();
-        AppTalk.Listen(_room.Home.Data, _ => new TaskCompletionSource<AppReply>().Task, _ => { }, stop.Token);
+        var never = new TaskCompletionSource<AppReply>(); // held, or it is cleaned up together with the one who waits for it
+        AppTalk.Listen(_room.Home.Data, _ => never.Task, _ => { }, stop.Token);
         Assert.True(SpinWait.SpinUntil(() => AppTalk.IsThere(_room.Home.Data), 5000));
         // A new version takes as long as it takes.
         var update = AppTalk.AskAsync(_room.Home.Data, new AppMessage("update", []), stop.Token);
@@ -334,6 +335,7 @@ public sealed class CarefulTests : IDisposable
         Assert.False(update.IsCompleted);
         stop.Cancel();
         await Assert.ThrowsAnyAsync<Exception>(() => update);
+        GC.KeepAlive(never);
     }
 
     // Undo

@@ -100,8 +100,6 @@ for _ in $(seq 1 20); do pgrep -x OddExplorer > /dev/null || break; sleep 0.5; d
 pgrep -x OddExplorer > /dev/null && fail "OddExplorer did not quit when the command said so."
 new_terminal search invoice > "$out/found.txt"
 grep -q 'Invoice 2026-03 Lindner.txt' "$out/found.txt" || fail "The command did not find a file in the saved list."
-new_terminal settings terminal off
-[ ! -L "$command" ] || fail "The command is still there after it was turned off."
 cp -R "$settings/logs" "$out/logs" 2>/dev/null || true
 grep -h ERROR "$settings"/logs/* 2>/dev/null && fail "There are errors in the log." || true
 echo "It started, searched, showed its settings and quit."
@@ -126,15 +124,18 @@ before=$(number)
 run --background
 sleep 6
 alive "after an update"
-new_terminal settings terminal on
 new_terminal search invoice > "$out/found.txt"
 grep -q 'Invoice 2026-03 Lindner.txt' "$out/found.txt" || fail "The command did not find a file after an update."
 echo "It was updated."
+link=$(readlink "$command")
+new_terminal settings terminal off
+[ ! -L "$command" ] || fail "The command is still there after it was turned off."
 if [ "$(uname)" = Darwin ]; then
     quit
     exit 0
 fi
 
+ln -s "$link" "$command" # Removing takes it away too.
 # With the keyboard: the setting is looked for, its button pressed, and the question answered.
 run settings
 sleep 4

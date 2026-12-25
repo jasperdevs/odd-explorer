@@ -1,10 +1,25 @@
-20261225-123650
-click 1206 160
+20261225-123716
+key Esc
 key Ctrl+,
-wait 900
-wheel 900 500 -30
-wait 300
-click 1274 160
+wait 700
+click 420 303
+wait 400
+click 420 343
+wait 400
+click 420 383
+wait 400
+click 420 440
+wait 400
+click 430 214
+type dark
+wait 600
+key Esc
+key Esc
+wait 500
+key Ctrl+A
+key Ctrl+Shift+A
+key Delete
+wait 400
+right 700 700
 wait 400
 key Esc
-wait 300

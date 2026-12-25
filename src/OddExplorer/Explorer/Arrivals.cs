@@ -257,6 +257,7 @@ internal sealed class Arrivals(FileJobs jobs, string notes) : IDisposable
     {
         if (!Directory.Exists(notes))
             return;
+        jobs.LookNow(); // another window can have left some
         var needed = jobs.Interrupted.SelectMany(job => job.Sources).ToList();
         foreach (string file in Directory.GetFiles(notes, "*.txt"))
         {

@@ -14,6 +14,7 @@ public sealed class SharedUndoTests
         await window.Ready;
         await room.Do("rename", room["a.txt"], "b.txt");
 
+        window.LookNow();
         Assert.Equal("a.txt", window.NextUndo?.FirstName);
         await window.Undo()!.Completion;
         Assert.Equal(["a.txt"], room.Names());
@@ -29,6 +30,7 @@ public sealed class SharedUndoTests
         await room.Do("undo");
         Assert.Equal(["a.txt"], room.Names());
 
+        window.LookNow();
         Assert.Null(window.NextUndo);
         Assert.NotNull(window.NextRedo);
     }
@@ -44,11 +46,42 @@ public sealed class SharedUndoTests
         await using var command = room.Home.Jobs();
         await command.Ready;
 
-        var jobs = new[] { window.Undo(), command.Undo() };
+        // Each means the step that it showed. Both showed the last one, so one of them has it. The other does nothing and says so, and never takes the one below unasked,
+        // or it has seen in time what is the last one now.
+        var jobs = new[] { window.Undo()!, command.Undo()! };
         foreach (var job in jobs)
-            await (job?.Completion ?? Task.CompletedTask);
+            await job.Completion;
+        Assert.All(jobs, job => Assert.Empty(job.Problems));
+        int done = jobs.Count(job => !job.FoundNothing);
+        Assert.InRange(done, 1, 2);
+        Assert.Equal(done, jobs.Where(job => job.TakenBack is not null).Select(job => job.TakenBack!.FirstName).Distinct().Count());
+        Assert.Equal([done == 2 ? "a.txt" : "b.txt"], room.Names());
+
+        // What is left can be undone in either, once.
+        window.LookNow();
+        if (done == 1)
+            await window.Undo()!.Completion;
         Assert.Equal(["a.txt"], room.Names());
-        Assert.All(jobs, job => Assert.Empty(job?.Problems ?? []));
+        command.LookNow();
+        Assert.Null(command.NextUndo);
+        Assert.Null(window.NextUndo);
+    }
+
+    /// <summary>A command is asked for one step, whatever is the last one by then: when the window is faster it takes the next one.</summary>
+    [Fact]
+    public async Task A_command_that_comes_second_takes_the_step_that_is_the_last_one_then()
+    {
+        using var room = new Room();
+        room.File("a.txt");
+        await using var window = room.Home.Jobs();
+        await window.Rename(room["a.txt"], "b.txt").Completion;
+        await window.Rename(room["b.txt"], "c.txt").Completion;
+
+        var undo = window.Undo()!;
+        await room.Do("undo");
+        await undo.Completion;
+        Assert.Empty(undo.Problems);
+        Assert.Equal([undo.FoundNothing ? "b.txt" : "a.txt"], room.Names());
     }
 
     [Fact]

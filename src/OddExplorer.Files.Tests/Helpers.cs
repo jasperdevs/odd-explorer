@@ -135,13 +135,16 @@ internal sealed class Bench : IDisposable
     public FileJobs Jobs;
     public readonly ConcurrentQueue<Question> Asked = new();
 
-    public Bench(bool verify = true)
+    private readonly int _patience;
+
+    public Bench(bool verify = true, int patience = 10_000)
     {
+        _patience = patience;
         Trash = new FreedesktopTrash(Disk, Temp["_trash"], true);
         Jobs = Open(verify);
     }
 
-    public FileJobs Open(bool verify = true) => new(new FileJobsOptions { JournalFolder = Temp["_journal"], Trash = Trash, Disk = Disk, Verify = verify, IsCut = () => Disk.IsCut, BeforeShelf = Disk.ShelfStep, BootTime = Disk.BootTime });
+    public FileJobs Open(bool verify = true) => new(new FileJobsOptions { JournalFolder = Temp["_journal"], Trash = Trash, Disk = Disk, Verify = verify, Patience = _patience, IsCut = () => Disk.IsCut, BeforeShelf = Disk.ShelfStep, BootTime = Disk.BootTime });
 
     /// <summary>As if the app had been closed and started again.</summary>
     public void Restart()
@@ -153,6 +156,9 @@ internal sealed class Bench : IDisposable
         Jobs.Ready.Wait();
         Quiet();
     }
+
+    /// <summary>The next start, without waiting for what it still has to do.</summary>
+    public void Reopen() { Disk.IsCut = false; Disk.CutAt = 0; Jobs = Open(); Jobs.Ready.Wait(); }
 
     /// <summary>Until nothing goes on behind the jobs. Reading back lets everybody else use the disk first, so on a busy computer it can take minutes.
     /// What must not happen is that it stands still.</summary>
@@ -225,6 +231,8 @@ internal sealed class FaultDisk : Disk
     public readonly List<FakeDrive> Drives = [];
     /// <summary>Called before every step with its name and path; what it returns is thrown.</summary>
     public Func<string, string, DiskException?>? Fault;
+    /// <summary>The same, only for what goes on behind the jobs.</summary>
+    public Func<string, string, DiskException?>? FaultBehind;
     /// <summary>Changes what is written: a bad cable.</summary>
     public Action<string, long, byte[]>? Spoil;
     public Action<string, long>? OnRead;
@@ -251,17 +259,26 @@ internal sealed class FaultDisk : Disk
         if (Interlocked.Increment(ref StepCount) == CutAt) { IsCut = true; if (!CutAfter) throw new CutException(); }
         if (name == "shelf") return;
         if (On(path) is { Gone: true }) throw new DiskException(name is "look" or "list" ? ProblemKind.Gone : ProblemKind.DriveGone, 1167, path);
+        if (Thread.CurrentThread.Name == "Files behind" && FaultBehind?.Invoke(name, path) is { } late) throw late;
         if (Fault?.Invoke(name, path) is { } error) throw error;
     }
 
     /// <summary>A change in the journal folder is a step too, after which the app may be gone.</summary>
     public void ShelfStep() { try { Step("shelf", ""); } catch (CutException) { throw new IOException("The app is gone."); } }
 
-    private Info? Move(string path, Info? info) => info is { } i && On(path) is { } drive ? i with { Volume = drive.Id } : info;
+    private Info? Move(string path, Info? info)
+    {
+        if (info is not { } i) return info;
+        if (On(path) is { } drive) i = i with { Volume = drive.Id };
+        return Ids.TryGetValue(path, out var id) ? i with { Id = id } : i;
+    }
+    /// <summary>The number that a file has, whatever the system says.</summary>
+    public readonly ConcurrentDictionary<string, UInt128> Ids = new();
 
     public override void List(string folder, Action<Entry> each, CancellationToken ct = default) { Step("list", folder); _real.List(folder, each, ct); }
     public override Entry? Get(string path) { if (On(path) is { Gone: true }) return null; Step("get", path); return _real.Get(path); }
     public override Info? Look(string path) { if (On(path) is { Gone: true }) return null; Step("look", path); return Move(path, _real.Look(path)); }
+    public override bool IsAway(string folder) => On(folder) is { Gone: true } || base.IsAway(folder);
     public override Info? LookThrough(string path) { if (On(path) is { Gone: true }) return null; return Move(path, _real.LookThrough(path)); }
     public override void CheckFolder(string path) => _real.CheckFolder(path);
     public override bool IsNetwork(string path) => _real.IsNetwork(path);
@@ -283,16 +300,28 @@ internal sealed class FaultDisk : Disk
         Step("rename", from); Step("rename to", to);
         if (On(from) != On(to)) return Renaming.OtherDrive;
         var done = _real.Rename(from, to);
+        if (done == Renaming.Done && from != to) Forget(to);
+        // A copy that was taken back is not followed for ever: when that cannot be done again any more, no paper says that it went to the trash (FILES-NOTES, Known limits).
+        if (ForgetsTrash && done == Renaming.Done && to.Contains("_trash")) foreach (string path in _loose.Keys.Union(_bad.Keys)) if (path == from || Paths.IsInside(path, from)) Forget(path);
         // Another name brings nothing to the disk.
         if (done == Renaming.Done) foreach (string path in _loose.Keys) if ((path == from || Paths.IsInside(path, from)) && _loose.TryRemove(path, out bool handed)) _loose[to + path[from.Length..]] = handed;
+        if (done == Renaming.Done) foreach (string path in _bad.Keys) if ((path == from || Paths.IsInside(path, from)) && _bad.TryRemove(path, out _)) _bad[to + path[from.Length..]] = true;
         return done;
     }
     public override bool MakeFolder(string path) { Step("make folder", path); return _real.MakeFolder(path); }
     public override void DeleteFile(string path, Info? expected)
     {
         Step("delete", path);
-        if (expected is { } e && On(path) != null) expected = e with { Volume = _real.Look(path)?.Volume ?? 0 };
+        if (expected is { } e && (On(path) != null || Ids.ContainsKey(path)) && _real.Look(path) is { } real) expected = e with { Volume = real.Volume, Id = Ids.TryGetValue(path, out var id) && id == e.Id ? real.Id : e.Id };
         _real.DeleteFile(path, expected);
+        Forget(path);
+    }
+    public override bool DeleteWhen(string path, Func<Source, bool> check)
+    {
+        Step("delete", path);
+        if (!_real.DeleteWhen(path, file => check(new FaultSource(this, file)))) return false;
+        Forget(path);
+        return true;
     }
     public override bool DeleteEmptyFolder(string path) { Step("delete folder", path); return _real.DeleteEmptyFolder(path); }
     public override bool CopyLink(string from, string to) { Step("copy link", to); return _real.CopyLink(from, to); }
@@ -311,41 +340,65 @@ internal sealed class FaultDisk : Disk
     /// <summary>As on Windows: each file has to be handed over, and then all are waited for.</summary>
     public override void FlushContent(string path, bool alone, Func<bool>? hurry = null)
     {
-        Step("flush content", path);
+        Bad("flush content", path, () => _loose.ContainsKey(path) ? [path] : []);   // what is there already does not go
         if (RealFlush) _real.FlushContent(path, alone, hurry); else if (_real.Look(path) == null) throw new DiskException(ProblemKind.Gone, 2, path);
         if (alone) _loose.TryRemove(path, out _); else if (_loose.ContainsKey(path)) _loose[path] = true;
     }
     public override void SettleAll(string folder)
     {
-        Step("settle all", folder);
+        Bad("settle all", folder, () => _loose.Where(f => f.Value).Select(f => f.Key));
         if (RealFlush) _real.SettleAll(folder);
         SettleHanded();
     }
     private void SettleHanded() { foreach (var (path, handed) in _loose) if (handed) _loose.TryRemove(path, out _); }
-    public override Source OpenPastMemory(string path) { Step("read back", path); return new FaultSource(this, _real.OpenPastMemory(path)); }
+    public override Source OpenPastMemory(string path) { Bad("read back", path, () => [path]); return new FaultSource(this, _real.OpenPastMemory(path)) { IsBad = _bad.ContainsKey(path) }; }
+
+    /// <summary>
+    /// What the disk could not write once stays bad, also when it says the next time that all is well: some systems throw away what they could not write. In their
+    /// memory it looks right until the power goes away. Only a new copy helps.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, bool> _bad = new(AsHere);
+    private void Bad(string step, string path, Func<IEnumerable<string>> files)
+    {
+        try { Step(step, path); }
+        catch (DiskException e) when (step == "read back" ? e.Kind == ProblemKind.ReadError : e.Kind is ProblemKind.WriteError or ProblemKind.NoSpace) { foreach (string file in files().ToList()) if (File.Exists(file)) _bad[file] = true; throw; }
+    }
+    public bool ForgetsTrash;
+    public bool NumbersComeBack = OperatingSystem.IsLinux();
+    protected override bool ReusesNumbers => NumbersComeBack;
+    /// <summary>Another file has this name now, or none.</summary>
+    public void Forget(string path) { _loose.TryRemove(path, out _); _bad.TryRemove(path, out _); }
+    /// <summary>The disk has it, whatever happens now.</summary>
+    public bool IsSafe(string path) => !_loose.ContainsKey(path) && !_bad.ContainsKey(path);
 
     /// <summary>Files that have their name, and whose content is only in the memory of the system. true: handed over, but not waited for.</summary>
-    private readonly ConcurrentDictionary<string, bool> _loose = new();
+    private readonly ConcurrentDictionary<string, bool> _loose = new(AsHere);
+    /// <summary>As names are compared here: "C.TXT" is written into c.txt.</summary>
+    private static readonly StringComparer AsHere = OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
     public int LooseFiles => _loose.Count;
     private long _boots;
     public long BootTime() => Journal.BootTime() + Interlocked.Read(ref _boots) * TimeSpan.TicksPerDay;
     /// <summary>A minute or so: then the system has written everything by itself, also what somebody had locked when it was to be flushed.</summary>
     public void TimePasses() => _loose.Clear();
     public int Torn;
+    /// <summary>The computer was started again, and all was on the disk.</summary>
+    public void MoreBoots() { _boots++; _loose.Clear(); _bad.Clear(); }
     /// <summary>The power went away, not only the app: what was not settled lost its content. Zeros, only the beginning, or nothing at all.</summary>
     public void LosePower()
     {
         _boots++;
-        foreach (string path in _loose.Keys.Order())
+        foreach (string path in _loose.Keys.Union(_bad.Keys).Order())
         {
-            if (!File.Exists(path) || Torn++ % 4 == 3) continue;   // and some had arrived
+            if (!File.Exists(path) || Torn++ % 4 == 3 && !_bad.ContainsKey(path)) continue;   // and some had arrived
             var date = File.GetLastWriteTimeUtc(path);
             byte[] data = File.ReadAllBytes(path);
-            if (Torn % 4 == 0) data = []; else Array.Clear(data, Torn % 4 == 1 ? 0 : data.Length / 2, Torn % 4 == 1 ? data.Length : data.Length - data.Length / 2);
+            // No disk writes half a sector.
+            if (Torn % 4 == 0) data = []; else if (data.Length <= 512) Array.Clear(data); else Array.Clear(data, Torn % 4 == 1 ? 0 : data.Length / 2, Torn % 4 == 1 ? data.Length : data.Length - data.Length / 2);
             using (var file = new FileStream(path, FileMode.Open, FileAccess.Write)) { file.SetLength(0); file.Write(data); }   // parts are hidden, and WriteAllBytes refuses those
             File.SetLastWriteTimeUtc(path, date);
         }
         _loose.Clear();
+        _bad.Clear();
     }
 
     public override Source Open(string path)
@@ -365,9 +418,11 @@ internal sealed class FaultDisk : Disk
     private sealed class FaultSource(FaultDisk disk, Source inner) : Source(inner.Path)
     {
         public Source Inner => inner;
+        /// <summary>What the disk has is not what the memory of the system has.</summary>
+        public bool IsBad;
         public override Info Info => disk.Move(Path, inner.Info)!.Value;
         public override Info Now() => disk.Move(Path, inner.Now())!.Value;
-        public override int Read(long offset, Span<byte> buffer) { disk.Step("read", Path); disk.OnRead?.Invoke(Path, offset); return inner.Read(offset, buffer); }
+        public override int Read(long offset, Span<byte> buffer) { disk.Step("read", Path); disk.OnRead?.Invoke(Path, offset); int n = inner.Read(offset, buffer); if (IsBad) buffer[..n].Clear(); return n; }
         public override IReadOnlyList<(long Offset, long Length)>? Data() => inner.Data();
         public override void Dispose() => inner.Dispose();
     }
@@ -414,6 +469,7 @@ internal sealed class FaultDisk : Disk
         {
             disk.Step("place", target);
             bool done = inner.Place(target);
+            if (done) disk._bad.TryRemove(target, out _);   // another file had that name
             if (done && disk._loose.TryRemove(Path, out bool handed)) disk._loose[target] = handed;
             if (done) Keep();
             return done;

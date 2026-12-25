@@ -283,6 +283,17 @@ internal sealed unsafe class WindowsDisk : Disk
         Delete(file, info.Mode, path);
     }
 
+    public override bool DeleteWhen(string path, Func<Source, bool> check)
+    {
+        var file = CreateFile(Paths.Raw(path), GenericRead | DeleteRight, ShareRead, 0, OpenExisting, OpenReparsePoint | Sequential, 0);
+        if (file.IsInvalid) { var e = Error(path, true); file.Dispose(); throw e; }
+        using var source = new WindowsSource(path, file);
+        if (source.Info.Entry.IsLink) throw new DiskException(ProblemKind.KindDiffers, 0, path);
+        if (!check(source)) return false;
+        Delete(file, source.Info.Mode, path);
+        return true;
+    }
+
     /// <summary>Marks the open file or folder as deleted. Also works when it is read-only.</summary>
     internal static void Delete(SafeFileHandle file, uint attributes, string path)
     {

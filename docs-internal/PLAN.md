@@ -28,13 +28,36 @@ The owner wants more than "finished": as good to use as the best others. What th
 - [x] The points of COMPARE.md
 - [ ] The real app filmed on Windows and Linux while a mouse and keys use it (`film.yml`), and every flash, jump and dead button fixed
 - [x] The first start of the family: two pages, and the second one is used, not read
-- [ ] Somebody new does everyday jobs with it and does not get stuck. The first one found 19 things (25 December), the second one 20, all of them fixed or left out with a reason. The third one found 7 larger things and 12 small ones (a menu on Linux that stayed for good, clicks on Windows that came to nothing), fixed or left out as well. A fourth one follows. How: [TRY.md](TRY.md)
+- [ ] Somebody new does everyday jobs with it and does not get stuck. The first one found 19 things (25 December), the second one 20, all of them fixed or left out with a reason. The third one found 7 larger things and 12 small ones (a menu on Linux that stayed for good, clicks on Windows that came to nothing), fixed or left out as well. The fourth one found that slow disks and drives held the window, and more: what matters is fixed, the rest is below. No fifth one. How: [TRY.md](TRY.md)
 - [ ] Every test green on Windows, Linux and macOS
 - [ ] Pictures of every window looked at, light and dark, on all three
 - [ ] Six packages made, and installed, used, updated and removed by `packages.yml`
 - [x] Download size, memory and search measured, and written on the website. The start time is not on it: a runner takes 0.9 seconds, and a real computer was not measured
 - [ ] README and website with the pictures from a real Mac, every claim on the website checked against the app
 - [x] Somebody who did not build it looked for faults: 30 found, and 12 the second time. Those that matter are fixed
+
+## For the next version
+
+What the fourth tester found and what we know ourselves. None of it damages a file that this app wrote, except where it says so.
+
+Files (more in [FILES-NOTES.md](FILES-NOTES.md), "Not certain, or not done"):
+
+- Linux and macOS: who writes into a copy that went wrong, in the last microseconds before it is replaced by a good one, can lose what they wrote
+- After a crash while a folder made room for a file out of itself, a hidden `.oddexplorer-part` file can stay. Nothing is lost
+- Two OddExplorer programs that undo at the same moment: one can say that a file is gone, although Undo works right after
+- What another program writes into a copy that was already named as perhaps not complete can be lost when the power goes away
+
+The window:
+
+- Undo after another program deleted the copies: the panel of what did not work is long
+- With one conflict left "Only newer" goes away, and the buttons move
+- Changing the settings of the search can wait for the index
+- Dragging out of a ZIP unpacks up to 64 MB when the drag begins
+- On the Windows test computer menus took about 0.3 s and the start 3.8 s. A real computer was not measured
+- Linux: what was found is not bold in the list on the test computer, probably because it has no bold font. The ticks in menus were not looked at in a picture. Choosing another app when none is found
+
+Never tried by anybody: Mac and Linux with a real person, network drives, real cloud files, real phones, ReFS, a drive that is really pulled out, a real power cut, a screen
+reader on a Mac, dragging from Outlook and browsers, Win+E on a real computer, printing and sharing, Wayland, GNOME and KDE, several screens, hard disks.
 
 ## After it
 

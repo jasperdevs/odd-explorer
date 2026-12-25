@@ -87,8 +87,8 @@ public class FaultTests
         string drive = bench.Drive("drive");
         string a = bench.Temp.File("a", new string('a', 50_000)), large = bench.Temp.File("large", new byte[6 << 20]);
         var spoiled = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
-        bench.Disk.Spoil = (path, _, data) => { if (spoiled.TryAdd(Path.GetFileName(path).Split('.')[1], true)) data[^1] ^= 1; };
-        bench.Fine(bench.Jobs.Copy([a, large], drive));   // the second try is good
+        bench.Disk.Spoil = (path, _, data) => { if (spoiled.TryAdd(Path.GetFileName(path).Split('.')[1], true)) data.AsSpan(data.Length / 2).Clear(); };
+        bench.Fine(bench.Jobs.Copy([a, large], drive));   // something is missing, and the second try is good
         Assert.Equal(2, spoiled.Count);
         Assert.Equal(bench.Temp.Text("a"), bench.Temp.Text("drive/a"));
         bench.Fine(bench.Jobs.Undo(), _ => Choice.Continue);
@@ -97,14 +97,16 @@ public class FaultTests
         Assert.Equal([ProblemKind.CheckFailed, ProblemKind.CheckFailed], job.Problems.Select(p => p.Kind));
         Assert.True(bench.Temp.Has("a") && bench.Temp.Has("large"));
         Assert.Empty(bench.Temp.Names("drive"));
-        // A copy has its name first, and is checked behind the job. A wrong one goes, and Undo does not look for it.
+        // A copy has its name first, and is checked behind the job. When something is missing each time, the wrong one goes, and Undo does not look for it.
+        void Lacks(string path, long offset, byte[] data) => data.AsSpan(data.Length / 2).Clear();
+        a = bench.Temp.File("a", new string('a', 50_000)); large = bench.Temp.File("large", [.. Enumerable.Repeat((byte)5, 6 << 20)]);
+        bench.Disk.Spoil = Lacks;
         job = bench.Run(bench.Jobs.Copy([a, large], drive));
-        Assert.Equal((JobState.DoneWithProblems, false), (job.State, job.IsChecking));
         Assert.Equal([ProblemKind.CheckFailed, ProblemKind.CheckFailed], job.Problems.Select(p => p.Kind));
         Assert.Empty(bench.Temp.Names("drive"));
         Assert.Null(bench.Jobs.NextUndo);
         bench.Temp.File("from/a", "A"); bench.Temp.File("from/b", new string('b', 5000));
-        bench.Disk.Spoil = (path, _, data) => { if (path.Contains(".b.")) data[data.Length / 2] ^= 4; };
+        bench.Disk.Spoil = (path, _, data) => { if (path.Contains(".b.")) Lacks(path, 0, data); };
         job = bench.Run(bench.Jobs.Copy([bench.Temp["from"]], drive));
         Assert.Equal(bench.Temp["from/b"], Assert.Single(job.Problems).Path);
         Assert.Equal(["a"], bench.Temp.Names("drive/from"));
@@ -121,6 +123,22 @@ public class FaultTests
         Assert.Empty(bench.Temp.Names("drive"));
         bench.Fine(bench.Jobs.Copy([a], drive, new JobOptions(Verify: false)));
         Assert.Single(bench.Temp.Names("drive"));
+    }
+
+    /// <summary>Other bytes than in the original could be somebody's work (GateTests): the copy stays, and is told. Trying again asks, and makes it right.</summary>
+    [Fact]
+    public void A_copy_with_other_bytes_is_told_and_stays()
+    {
+        using var bench = new Bench();
+        string drive = bench.Drive("drive"), a = bench.Temp.File("a", new string('a', 50_000));
+        bench.Disk.Spoil = (_, _, data) => data[data.Length / 2] ^= 4;
+        var job = bench.Run(bench.Jobs.Copy([a], drive));
+        Assert.Equal((JobState.DoneWithProblems, false), (job.State, job.IsChecking));
+        Assert.Equal((ProblemKind.MayBeTorn, bench.Temp["drive/a"]), Assert.Single(job.Problems) is var told ? (told.Kind, told.Path) : default);
+        Assert.NotEqual(bench.Temp.Text("a"), bench.Temp.Text("drive/a"));
+        bench.Disk.Spoil = null;
+        bench.Fine(job.Retry(), _ => Choice.Replace);
+        Assert.Equal(bench.Temp.Text("a"), bench.Temp.Text("drive/a"));
     }
 
     [Fact]

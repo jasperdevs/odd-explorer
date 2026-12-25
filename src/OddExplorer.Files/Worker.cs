@@ -56,7 +56,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
     {
         Actions.Add(done);
         journal.Did(done);
-        if (done.What is Did.Moved or Did.Renamed or Did.Carried) jobs.Behind.HasMoved(done.Path, done.Other!);
+        if (done.What is Did.Moved or Did.Renamed or Did.Carried or Did.Trashed or Did.Restored && done.Other != null) jobs.Behind.HasMoved(done.Path, done.Other!);
     }
 
     private readonly List<(string Name, string Path, bool IsFolder)> _came = [];

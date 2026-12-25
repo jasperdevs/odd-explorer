@@ -27,6 +27,7 @@ internal sealed partial class Worker
         public readonly Tree? Tree = tree;
         public readonly Item Again = again;
         public string PartPath = "";
+        public int PartNumber;
         public Part? Part;
         public Info Before;                      // the original, when it was read
         public Info? After;
@@ -691,7 +692,8 @@ internal sealed partial class Worker
     {
         var fresh = new List<Fresh>();
         foreach (var file in files)
-            if (file.Straight && file.After is { } after) fresh.Add(new Fresh(file.Source, file.Target, after, file.Read, file.Hash, file.Data, file.Checks, file.Again));
+            if (file.Straight && file.After is { } after) fresh.Add(new Fresh(file.Source, file.Target, after, file.Read, file.Hash, file.Data, file.Checks, file.Again) { Part = file.PartNumber, Original = file.Before, Drive = Facts(file.Folder).Id });
+        journal.Named(fresh.Select(f => (f.Part, _disk.Mark(f.After), f.Original)));
         _isLate |= fresh.Count > 0;
         jobs.Behind.Keep(_late, fresh);
     }
@@ -709,7 +711,7 @@ internal sealed partial class Worker
             foreach (var file in files)
             {
                 file.PartPath = Paths.Join(file.Folder, Parts.Name(file.Name, journal.Token, ++_number, Parts.PartEnd));
-                journal.Part(file.PartPath, file.Source, file.Target, file.Old != null, GoesStraight(file) ? file.Entry : null);
+                file.PartNumber = journal.Part(file.PartPath, file.Source, file.Target, file.Old != null, GoesStraight(file) ? file.Entry : null);
             }
             journal.Flush();
             job.CurrentPath = files[^1].Source;
@@ -864,8 +866,9 @@ internal sealed partial class Worker
                             (file.Straight, file.Checks) = (true, check);
                             file.Part = null;
                             part.Dispose();
-                            file.After = _disk.Need(file.Target);
-                            return;
+                            for (int look = 1; ; look++)
+                                try { file.After = _disk.Need(file.Target); return; }
+                                catch (DiskException) when (look < 3) { Thread.Sleep(20 * look); }   // a drive that does not answer for a moment is no reason to trouble anybody
                         }
                     }
                     return;   // also when the name is taken by now, which is asked about when the others are done

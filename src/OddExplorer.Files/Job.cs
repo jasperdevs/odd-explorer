@@ -119,6 +119,11 @@ public sealed class Job
     public IReadOnlyList<string> Sources { get; }
     /// <summary>Undo and Redo, when they have ended: the step they worked on, if something of it was really taken back (or done again). null: nothing was.</summary>
     public UndoStep? TakenBack { get; internal set; }
+    /// <summary>
+    /// Undo and Redo, when they have ended: what they were for is not there any more, or not the last one, because another app or a command was faster. Nothing was done,
+    /// and NextUndo knows what is next now.
+    /// </summary>
+    public bool FoundNothing { get; internal set; }
     /// <summary>When it has ended: something on the disk is another way now. False when all was skipped.</summary>
     public bool HasChanged { get; internal set; }
     /// <summary>When it has ended: Undo can take something of it back.</summary>
@@ -230,7 +235,15 @@ public sealed class Job
 
     // ---- For the worker ----
 
-    internal IReadOnlyList<Item> Work { get; }
+    internal IReadOnlyList<Item> Work { get; private set; }
+    /// <summary>Finds out what there is to do, when that takes the disk.</summary>
+    internal Func<IReadOnlyList<Item>>? FindWork { get; init; }
+    internal void Prepare()
+    {
+        if (FindWork == null) return;
+        Work = FindWork();
+        ToFolder = Work.Count > 0 ? Work[0].ToFolder : null;
+    }
     internal JobOptions Options { get; }
     internal CancellationToken Token => _cancel.Token;
     /// <summary>What is still to do after Cancel, or when the drive went away.</summary>
@@ -246,6 +259,10 @@ public sealed class Job
     internal bool TakesOver { get; init; }
     /// <summary>For Undo and Redo: the step that is taken back.</summary>
     internal StoredStep? Step { get; set; }
+    /// <summary>For Undo and Redo: the name of the step that it is going to take. null: the last one at that time.</summary>
+    internal string? Wants { get; set; }
+    /// <summary>What was the last one then.</summary>
+    internal string? Newest { get; init; }
     /// <summary>A new try of this very step, and never another one.</summary>
     internal bool OnlyThisStep { get; init; }
     /// <summary>Undo or Redo. Its Step can still be missing: see FileJobs.Choose.</summary>

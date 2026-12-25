@@ -270,6 +270,14 @@ internal abstract unsafe class UnixDisk : Disk
         }
     }
 
+    public override bool DeleteWhen(string path, Func<Source, bool> check)
+    {
+        using var source = Open(path);
+        if (!check(source)) return false;
+        DeleteFile(path, source.Info);   // as it was before the check. Whatever writes into it changes a date that nobody can put back
+        return true;
+    }
+
     protected abstract int NotEmpty { get; }
 
     public override bool DeleteEmptyFolder(string path)

@@ -20,16 +20,11 @@ public class SharedTests
         public void Dispose() => Jobs.DisposeAsync().AsTask().Wait();
     }
 
-    /// <summary>The window never waits longer than 0.1 s for an answer, and takes the old one then: Changed comes later. On a busy computer that happens, and is no fault.</summary>
-    private static UndoStep? Ask(Func<UndoStep?> next)
-    {
-        for (int i = 0; ; i++)
-        {
-            var clock = Stopwatch.StartNew();
-            var step = next();
-            if (clock.ElapsedMilliseconds < 90 || i == 50) return step;
-        }
-    }
+    /// <summary>As a command asks: what the other has done up to now counts.</summary>
+    private static UndoStep? Undone(FileJobs jobs) { jobs.LookNow(); return jobs.NextUndo; }
+    private static Job? Back(FileJobs jobs) { jobs.LookNow(); return jobs.Undo(); }
+    private static Job? Again(FileJobs jobs) { jobs.LookNow(); return jobs.Redo(); }
+    private static UndoStep? Redone(FileJobs jobs) { jobs.LookNow(); return jobs.NextRedo; }
 
     private static string Story(Bench bench) => string.Join("\n", Files(bench, "").Select(Path.GetFileName)) + "\n" + bench.Disk.Trail();
 
@@ -46,21 +41,21 @@ public class SharedTests
         for (int i = 0; i < 20; i++)
         {
             bench.Fine(other.Jobs.Rename(temp["a"], "b"));
-            var next = Ask(() => bench.Jobs.NextUndo);
+            var next = Undone(bench.Jobs);
             Assert.True(next is { Kind: JobKind.Rename, Count: 1, FirstName: "a" }, $"Round {i}: {next}\n{Story(bench)}");
-            Assert.Null(Ask(() => bench.Jobs.NextRedo));
-            bench.Fine(bench.Jobs.Undo());
-            Assert.Null(Ask(() => other.Jobs.NextUndo));
-            Assert.NotNull(Ask(() => other.Jobs.NextRedo));
-            bench.Fine(other.Jobs.Redo());
-            Assert.Null(Ask(() => bench.Jobs.NextRedo));
+            Assert.Null(Redone(bench.Jobs));
+            bench.Fine(Back(bench.Jobs));
+            Assert.Null(Undone(other.Jobs));
+            Assert.NotNull(Redone(other.Jobs));
+            bench.Fine(Again(other.Jobs));
+            Assert.Null(Redone(bench.Jobs));
             Assert.True(temp.Has("b"));
-            bench.Fine(bench.Jobs.Undo());
+            bench.Fine(Back(bench.Jobs));
             // Something new in one ends what the other could do again.
             bench.Fine(other.Jobs.NewFile(temp.Root, "new"));
-            Assert.Null(Ask(() => bench.Jobs.NextRedo));
-            Assert.Null(bench.Jobs.Redo());
-            bench.Fine(bench.Jobs.Undo());
+            Assert.Null(Redone(bench.Jobs));
+            Assert.Null(Again(bench.Jobs));
+            bench.Fine(Back(bench.Jobs));
         }
         Assert.Equal("A", temp.Text("a"));
     }
@@ -83,11 +78,11 @@ public class SharedTests
         {
             held.Write(Encoding.UTF8.GetBytes(text));
             held.Flush();
-            Assert.Null(Ask(() => bench.Jobs.NextUndo));
+            Assert.Null(Undone(bench.Jobs));
             held.Write(Encoding.UTF8.GetBytes(Journal.Encode("E")));
             held.Flush();
-            Assert.NotNull(Ask(() => bench.Jobs.NextUndo));
-            bench.Fine(bench.Jobs.Undo());
+            Assert.NotNull(Undone(bench.Jobs));
+            bench.Fine(Back(bench.Jobs));
         }
         Assert.Equal("A", temp.Text("a"));
     }
@@ -104,7 +99,7 @@ public class SharedTests
         var temp = bench.Temp;
         temp.File("0", "A");
         for (int i = 0; i < 2; i++) bench.Fine(other.Jobs.Rename(temp[$"{i}"], $"{i + 1}"));
-        if (redo) for (int i = 0; i < 2; i++) bench.Fine(other.Jobs.Undo());
+        if (redo) for (int i = 0; i < 2; i++) bench.Fine(Back(other.Jobs));
         string[] name = Path.GetFileNameWithoutExtension(Files(bench, ".step").Order().Last()).Split('-');
         string diary = temp[$"_journal/{name[0]}-{name[1]}-other.job"];
         Job mine;
@@ -113,7 +108,7 @@ public class SharedTests
         {
             held.Write(Encoding.UTF8.GetBytes(Journal.Encode("H", "1", "Rename", "Rename", "0", "639000000000000000", "")));
             held.Flush();
-            mine = (redo ? bench.Jobs.Redo() : bench.Jobs.Undo())!;
+            mine = (redo ? Again(bench.Jobs) : Back(bench.Jobs))!;
             Thread.Sleep(100);
             Assert.False(mine.IsFinished);
             held.Write(Encoding.UTF8.GetBytes(Journal.Encode("E")));
@@ -121,7 +116,7 @@ public class SharedTests
             bench.Fine(mine);
         }
         Assert.Equal("A", temp.Text("1"));
-        bench.Fine(redo ? bench.Jobs.Redo() : bench.Jobs.Undo());
+        bench.Fine(redo ? Again(bench.Jobs) : Back(bench.Jobs));
         Assert.Equal("A", temp.Text(redo ? "2" : "0"));
     }
 
@@ -142,7 +137,7 @@ public class SharedTests
         for (int i = 1; i < 30; i++)
         {
             bench.Fine(other.Jobs.Rename(temp[$"{i}"], $"{i + 1}"));
-            Assert.Equal($"{i}", Ask(() => late.NextUndo)?.FirstName);
+            Assert.Equal($"{i}", Undone(late)?.FirstName);
         }
         late.DisposeAsync().AsTask().Wait();
     }
@@ -163,7 +158,14 @@ public class SharedTests
         {
             go.Reset();
             if (what == "redo") bench.Disk.Fault = (name, path) => { if (path.Contains($"{Path.DirectorySeparatorChar}0{Path.DirectorySeparatorChar}")) go.Wait(); return null; };
-            var jobs = Enumerable.Range(0, 6).Select(i => i % 2 == 0 ? bench.Jobs : other.Jobs).Select(j => what == "undo" ? j.Undo()! : j.Redo()!).ToList();
+            var jobs = new List<Job>();
+            for (int i = 0; i < 6; i++)
+            {
+                var one = i % 2 == 0 ? bench.Jobs : other.Jobs;
+                jobs.Add((what == "undo" ? Back(one) : Again(one))!);
+                // The job takes it, a moment later.
+                for (var clock = Fair.Start(); Files(bench, ".step@").Length <= i; Thread.Sleep(1)) Assert.True(clock.Seconds < 20, Story(bench));
+            }
             Assert.Equal(6, Files(bench, ".step@").Length);
             Assert.Equal(2, Files(bench, ".step@").Select(f => f.Split('@')[1]).Distinct().Count());
             Thread.Sleep(100);
@@ -186,11 +188,11 @@ public class SharedTests
         var temp = bench.Temp;
         temp.File("0", "A");
         for (int i = 0; i < 3; i++) bench.Fine(bench.Jobs.Rename(temp[$"{i}"], $"{i + 1}"));
-        if (redo) for (int i = 0; i < 3; i++) bench.Fine(bench.Jobs.Undo());
+        if (redo) for (int i = 0; i < 3; i++) bench.Fine(Back(bench.Jobs));
         using var go = new ManualResetEventSlim();
         using var here = new ManualResetEventSlim();
         other.Disk.Fault = (name, _) => { here.Set(); go.Wait(); other.Disk.IsCut = true; return new DiskException(ProblemKind.NoAccess, 5, ""); };
-        Job Next(FileJobs jobs) => (redo ? jobs.Redo() : jobs.Undo())!;
+        Job Next(FileJobs jobs) => (redo ? Again(jobs) : Back(jobs))!;
         Next(other.Jobs);
         here.Wait();
         var mine = Next(bench.Jobs);
@@ -221,9 +223,9 @@ public class SharedTests
         var other = new FileJobs(new FileJobsOptions { JournalFolder = temp["_journal"], Trash = bench.Trash, Disk = bench.Disk, BeforeShelf = () => { if (Volatile.Read(ref isHeld)) throw new IOException("Held."); } });
         other.Ready.Wait();
         temp.File("d/x", "in the way");
-        var newer = other.Undo()!;
+        var newer = Back(other)!;
         while (newer.Question == null) Thread.Sleep(1);
-        var older = bench.Jobs.Undo()!;
+        var older = Back(bench.Jobs)!;
         Volatile.Write(ref isHeld, true);
         newer.Question.Answer(givenBack ? Choice.Skip : Choice.KeepBoth);
         newer.Completion.Wait();
@@ -248,15 +250,22 @@ public class SharedTests
             var temp = bench.Temp;
             temp.File("0", "A");
             for (int i = 0; i < 12; i++) bench.Fine((i % 2 == 0 ? bench.Jobs : other.Jobs).Rename(temp[$"{i}"], $"{i + 1}"));
-            var jobs = new System.Collections.Concurrent.ConcurrentBag<Job>();
-            Parallel.For(0, 16, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => { if ((i % 2 == 0 ? bench.Jobs : other.Jobs).Undo() is { } job) jobs.Add(job); });
-            Assert.Equal(12, jobs.Count);
-            foreach (var job in jobs) bench.Fine(job);
-            Assert.Equal("A", temp.Text("0"));
-            Assert.Null(bench.Jobs.NextUndo);
-            Parallel.For(0, 16, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => { if ((i % 2 == 0 ? bench.Jobs : other.Jobs).Redo() is { } job) { jobs.Add(job); } });
-            foreach (var job in jobs) bench.Fine(job);
-            Assert.Equal("A", temp.Text("12"));
+            // Each press is for what that app knows as the last one. Only one can have it, and the other does nothing.
+            void All(bool back, string at)
+            {
+                for (int turn = 0; (back ? Undone(bench.Jobs) : Redone(bench.Jobs)) != null; turn++)
+                {
+                    Assert.True(turn < 30, Story(bench));
+                    var jobs = new System.Collections.Concurrent.ConcurrentBag<Job>();
+                    Parallel.For(0, 16, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => { var one = i % 2 == 0 ? bench.Jobs : other.Jobs; if ((back ? one.Undo() : one.Redo()) is { } job) jobs.Add(job); });
+                    foreach (var job in jobs) bench.Fine(job);
+                    Assert.Equal(jobs.Count(j => !j.FoundNothing), jobs.Count(j => j.TakenBack != null));
+                    other.Jobs.LookNow();
+                }
+                Assert.Equal("A", temp.Text(at));
+            }
+            All(true, "0");
+            All(false, "12");
         }
     }
 
@@ -291,9 +300,9 @@ public class SharedTests
         bench.Fine(bench.Jobs.Rename(temp["a"], "a1"));
         bench.Fine(bench.Jobs.Move([temp["from/a"]], temp["to"]));
         temp.File("from/a", "in the way");
-        var asks = other.Jobs.Undo()!;
+        var asks = Back(other.Jobs)!;
         while (asks.Question == null) Thread.Sleep(1);
-        var older = bench.Jobs.Undo()!;
+        var older = Back(bench.Jobs)!;
         // Something new does not wait for a person in another window.
         bench.Fine(bench.Jobs.NewFolder(temp.Root, "new"));
         Assert.False(older.Completion.Wait(300));
@@ -304,10 +313,10 @@ public class SharedTests
         Assert.Equal("A", temp.Text("a"));
         // Skip means that it stays where it is, for now. What was in the way was not touched.
         Assert.Equal(("B", "in the way"), (temp.Text("to/a"), temp.Text("from/a")));
-        bench.Fine(other.Jobs.Undo());
+        bench.Fine(Back(other.Jobs));
         Assert.False(temp.Has("new"));
         File.Delete(temp["from/a"]);
-        bench.Fine(bench.Jobs.Undo());
+        bench.Fine(Back(bench.Jobs));
         Assert.Equal("B", temp.Text("from/a"));
         Assert.Null(bench.Jobs.NextUndo);
     }
@@ -353,9 +362,9 @@ public class SharedTests
                 for (int i = 0; next() is { } job; i++) { Assert.True(i < 12, where + " never ends"); bench.Fine(job); }
                 Assert.True(bench.Tree().SequenceEqual(end), $"{where}: {string.Join(" | ", bench.Tree().Keys)}\ninstead of {string.Join(" | ", end.Keys)}");
             }
-            All(other.Jobs.Undo, first, "undone");
-            All(bench.Jobs.Redo, last, "done again");
-            All(bench.Jobs.Undo, first, "undone again");
+            All(() => Back(other.Jobs), first, "undone");
+            All(() => Again(bench.Jobs), last, "done again");
+            All(() => Back(bench.Jobs), first, "undone again");
             temp.NoLeftovers();
             Assert.Empty(Files(bench, "@"));
             Assert.Empty(Files(bench, ".job"));
@@ -383,8 +392,107 @@ public class SharedTests
         Assert.Throws<InvalidOperationException>(here.Forget);
         Assert.Empty(bench.Jobs.Interrupted);
         Assert.Equal(temp.Tree("d"), temp.Tree("to/d"));
-        bench.Fine(bench.Jobs.Undo());
+        bench.Fine(Back(bench.Jobs));
         Assert.Empty(temp.Names("to"));
+    }
+
+    /// <summary>The window shows a step, and another app was faster: it has taken that one, or done something after it. Nothing else is taken back then, because nobody has asked for that.</summary>
+    [Theory, InlineData("taken"), InlineData("something new"), InlineData("not shown yet")]
+    public void Only_what_was_shown_is_taken_back(string what)
+    {
+        using var bench = new Bench();
+        using var other = new Other(bench);
+        var temp = bench.Temp;
+        temp.File("0", "A");
+        bench.Fine(bench.Jobs.Rename(temp["0"], "1"));
+        bench.Fine(bench.Jobs.Rename(temp["1"], "2"));
+        other.Jobs.LookNow();
+        // The window has not heard of the other one yet, as when its disk is busy: it asks for nothing here.
+        bench.Fine(what == "taken" ? other.Jobs.Undo() : other.Jobs.NewFolder(temp.Root, "new"));
+        if (what == "not shown yet") bench.Jobs.LookNow();
+        var job = bench.Fine(bench.Jobs.Undo());
+        Assert.Equal((what != "not shown yet", what == "not shown yet", what == "not shown yet"), (job.FoundNothing, job.HasChanged, job.TakenBack != null));
+        Assert.Equal("A", temp.Text(what == "taken" ? "1" : "2"));
+        Assert.Equal(what == "something new", temp.Has("new"));
+        // Now it knows, and the next press is for that.
+        Assert.Equal(what == "something new" ? JobKind.New : JobKind.Rename, bench.Jobs.NextUndo?.Kind);
+        while (Back(bench.Jobs) is { } next) bench.Fine(next);
+        Assert.Equal("A", temp.Text("0"));
+    }
+
+    private sealed class Ending(ManualResetEventSlim goes) : IDisposable { public void Dispose() => goes.Set(); }
+
+    /// <summary>
+    /// A disk that is busy for a long time, or a server that hangs, and the journal folder is on it. Somebody stands there with everything in hand, and still the window
+    /// gets its answers at once.
+    /// </summary>
+    [Fact]
+    public void Nothing_that_the_window_calls_waits_for_the_journal_folder()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        using var hangs = new ManualResetEventSlim();
+        using var goes = new ManualResetEventSlim(true);
+        temp.File("a", "A"); temp.File("torn", "half"); temp.File("other", "B");
+        bench.Jobs.Ready.Wait();
+        File.WriteAllText(temp["_journal/1-abc.report"], Journal.Encode("MayBeTorn", temp["torn"]));
+        var jobs = new FileJobs(new FileJobsOptions
+        {
+            JournalFolder = temp["_journal"], Trash = bench.Trash, Disk = bench.Disk,
+            BeforeShelf = () => { if (!goes.IsSet) { hangs.Set(); goes.Wait(); } },
+        });
+        using var ending = new Ending(goes);
+        jobs.Ready.Wait();
+        for (int i = 0; i < 3; i++) bench.Fine(jobs.Rename(temp[i == 0 ? "a" : $"{i}"], $"{i + 1}"));
+        bench.Fine(jobs.Undo());
+        jobs.Changed += () => { _ = jobs.NextUndo; };
+        var report = Assert.Single(jobs.All, j => j.IsReport);
+        goes.Reset();
+        var first = jobs.NewFile(temp.Root, "new");
+        Assert.True(Fair.Wait(Task.Run(() => hangs.Wait(30_000)), 30));
+
+        double longest = 0;
+        string slow = "";
+        T AtOnce<T>(string what, Func<T> call)
+        {
+            // It hangs until the end of this test, so who waits for it does not come back at all.
+            var one = Task.Run(() => { var clock = Stopwatch.StartNew(); var answer = call(); return (Answer: answer, clock.Elapsed.TotalMilliseconds); });
+            Assert.True(Fair.Wait(one, 10), $"{what} waits for the disk.");
+            if (one.Result.TotalMilliseconds > longest) (longest, slow) = (one.Result.TotalMilliseconds, what);
+            return one.Result.Answer;
+        }
+        Assert.Equal("1", AtOnce("NextUndo", () => jobs.NextUndo)?.FirstName);
+        Assert.Equal("2", AtOnce("NextRedo", () => jobs.NextRedo)?.FirstName);
+        Assert.Empty(AtOnce("Interrupted", () => jobs.Interrupted));
+        AtOnce("Forget", () => { report.Forget(); return 0; });
+        Assert.DoesNotContain(report, AtOnce("All", () => jobs.All));
+        AtOnce("ForgetFinished", () => { jobs.ForgetFinished(); return 0; });
+        var undo = AtOnce("Undo", jobs.Undo)!;
+        // It is not offered a second time, though nobody has taken it yet.
+        Assert.Equal("a", AtOnce("NextUndo", () => jobs.NextUndo)?.FirstName);
+        var second = AtOnce("Undo", jobs.Undo)!;
+        Assert.Null(AtOnce("NextUndo", () => jobs.NextUndo));
+        Assert.Null(AtOnce("Undo", jobs.Undo));
+        var redo = AtOnce("Redo", jobs.Redo)!;
+        var copy = AtOnce("Copy", () => jobs.Copy([temp["other"]], temp["to"]));
+        var canceled = AtOnce("Delete", () => jobs.Delete([temp["other"]]));
+        AtOnce("Cancel", () => { canceled.Cancel(); return 0; });
+        AtOnce("Restore", () => jobs.Restore([new TrashedItem(temp["_trash/files/x"], null, DateTime.MinValue, new Entry("x", 1, 0, 0, default))]));
+        AtOnce("LetGo", () => jobs.LetGo(temp["to"]));
+        Assert.All([first, undo, second, redo], j => Assert.False(j.IsFinished));
+        TestContext.Current.TestOutputHelper!.WriteLine($"The longest was {slow}: {longest:0.0} ms");
+
+        goes.Set();
+        foreach (var job in new[] { first, undo, second, redo }) bench.Fine(job);
+        Assert.Equal("A", temp.Text("1"));   // both are back, and the last one of them is done again
+        for (var clock = Fair.Start(); File.Exists(temp["_journal/1-abc.report"]); Thread.Sleep(5)) Assert.True(clock.Seconds < 30);
+        goes.Reset(); hangs.Reset();
+        var last = jobs.NewFile(temp.Root, "last");
+        Assert.True(Fair.Wait(Task.Run(() => hangs.Wait(30_000)), 30));
+        var end = AtOnce("DisposeAsync", () => jobs.DisposeAsync().AsTask());
+        Assert.False(end.IsCompleted);
+        goes.Set();
+        Assert.True(Fair.Wait(end, 60));
     }
 
     [Fact]
@@ -396,11 +504,11 @@ public class SharedTests
         temp.File("a", "A"); temp.File("b", "B");
         bench.Fine(bench.Jobs.Delete([temp["a"], temp["b"]]));
         bench.Fine(other.Jobs.Restore([.. other.Jobs.InTrash().Where(t => t.Entry.Name == "a")]));
-        bench.Fine(bench.Jobs.Undo());
+        bench.Fine(Back(bench.Jobs));
         Assert.False(temp.Has("a"));
-        bench.Fine(other.Jobs.Undo());
+        bench.Fine(Back(other.Jobs));
         Assert.Equal(("A", "B"), (temp.Text("a"), temp.Text("b")));
-        Assert.Null(bench.Jobs.NextUndo);
+        Assert.Null(Undone(bench.Jobs));
     }
 
     /// <summary>One app dies at every single step of taking something back, also between the renames in the journal folder. The other one is open all the time.</summary>
@@ -432,14 +540,14 @@ public class SharedTests
             {
                 bench.Fine(Work(bench.Jobs));
                 last = bench.Tree();
-                if (what == "redo") bench.Fine(bench.Jobs.Undo());
+                if (what == "redo") bench.Fine(Back(bench.Jobs));
             }
             string where = $"{what}, killed {(after ? "after" : "before")} step {cut}";
             using (var other = new Other(bench))
             {
                 other.Disk.StepCount = 0; other.Disk.CutAfter = after; other.Disk.CutAt = cut;
                 Job? job = null;
-                try { job = what switch { "undo" => other.Jobs.Undo(), "redo" => other.Jobs.Redo(), _ => other.Jobs.Interrupted[0].Continue() }; } catch (Exception) when (other.Disk.IsCut) { }
+                try { job = what switch { "undo" => Back(other.Jobs), "redo" => Again(other.Jobs), _ => other.Jobs.Interrupted[0].Continue() }; } catch (Exception) when (other.Disk.IsCut) { }
                 if (job != null) bench.Run(job, _ => Choice.Replace);
                 if (!other.Disk.IsCut) { ended[0] = true; loop.Stop(); return; }
             }
@@ -454,13 +562,14 @@ public class SharedTests
             var clock = Fair.Start();
             while (Files(bench, "@").Length + Files(bench, ".job").Length > 0) { _ = bench.Jobs.NextUndo; Assert.True(clock.Seconds < 30, $"{where}: still there: {string.Join(", ", Files(bench, ""))}"); Thread.Sleep(10); }
             temp.NoLeftovers();
+            bench.Jobs.LookNow();
             Assert.True(bench.Jobs.Interrupted.Count <= (what == "continue" ? 1 : 0), where);
             foreach (var one in bench.Jobs.Interrupted) Good(one.Continue(), "continue");
-            if (what == "redo" && bench.Jobs.NextRedo != null) { while (bench.Jobs.Redo() is { } again) Good(again, "redo"); Assert.True(last.SequenceEqual(bench.Tree()), where + ", done again"); }
-            for (int i = 0; bench.Jobs.NextUndo is { Kind: not JobKind.Rename }; i++) { Assert.True(i < 3, where + " never ends"); Good(bench.Jobs.Undo(), "undo"); }
+            if (what == "redo" && bench.Jobs.NextRedo != null) { while (Again(bench.Jobs) is { } again) Good(again, "redo"); Assert.True(last.SequenceEqual(bench.Tree()), where + ", done again"); }
+            for (int i = 0; bench.Jobs.NextUndo is { Kind: not JobKind.Rename }; i++) { Assert.True(i < 3, where + " never ends"); Good(Back(bench.Jobs), "undo"); }
             Assert.True(renamed.SequenceEqual(bench.Tree()), $"{where}: {string.Join(" | ", bench.Tree())}");
             // The older step below it is still there, and only once.
-            bench.Fine(bench.Jobs.Undo());
+            bench.Fine(Back(bench.Jobs));
             Assert.True(first.SequenceEqual(bench.Tree()), where + ", all undone");
             Assert.Null(bench.Jobs.NextUndo);
         });
@@ -476,7 +585,7 @@ public class SharedTests
         Assert.Equal([temp["a"], temp["b"]], bench.Fine(bench.Jobs.Copy([temp["a"], temp["b"]], temp.Folder("to"))).Sources);
         Assert.Equal([temp["a"]], bench.Fine(bench.Jobs.Rename(temp["a"], "c")).Sources);
         Assert.Equal([temp["new"]], bench.Fine(bench.Jobs.NewFile(temp.Root, "new")).Sources);
-        Assert.Empty(bench.Fine(bench.Jobs.Undo()).Sources);
+        Assert.Empty(bench.Fine(Back(bench.Jobs)).Sources);
     }
 
     /// <summary>After a kill the system still has the files of the dead app open for a moment. Who starts just then must not be told that nothing was cut off.</summary>

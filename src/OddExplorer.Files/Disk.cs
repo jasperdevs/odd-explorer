@@ -59,6 +59,21 @@ internal abstract class Disk
     public abstract void CheckFolder(string path);
     /// <summary>The identity of the folder that a path really leads to, links followed.</summary>
     public abstract Info? LookThrough(string path);
+
+    /// <summary>The drive is not plugged in, which is something else than a folder that somebody removed.</summary>
+    public virtual bool IsAway(string folder)
+    {
+        try
+        {
+            if (LookThrough(folder) != null) return false;
+            if (OperatingSystem.IsWindows()) return LookThrough(Paths.Root(folder)) == null;
+            string[] names = folder.Split('/');
+            int depth = folder.StartsWith("/run/media/") ? 5 : folder.StartsWith("/media/") ? 4 : folder.StartsWith("/Volumes/") || folder.StartsWith("/mnt/") ? 3 : 0;
+            return depth > 0 && names.Length >= depth && LookThrough(string.Join('/', names.Take(depth))) == null;
+        }
+        catch (DiskException) { return true; }
+    }
+
     public abstract DriveFacts Facts(string folder);
     public abstract bool IsNetwork(string path);
     /// <summary>Which programs have the file open. Empty: not known.</summary>
@@ -66,10 +81,24 @@ internal abstract class Disk
 
     // Changing.
     public abstract Renaming Rename(string from, string to);
+    /// <summary>
+    /// By this a file can be told for certain from another one, also after it was moved: the number that the system gave to it, and its date. "": the drive gives no numbers.
+    /// Linux gives a number again when its file is gone, and there the date of creation tells the two apart. Windows does not, but it gives a file that takes the name of
+    /// one that is just gone the date of creation of that one, so there it says nothing.
+    /// </summary>
+    public string Mark(Info file) => file.Id == 0 ? "" : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{file.Id:x} {file.Modified} {(ReusesNumbers ? file.Entry.CreatedTicksUtc : 0)}");
+    protected virtual bool ReusesNumbers => OperatingSystem.IsLinux();
     /// <summary>false: the name is taken.</summary>
     public abstract bool MakeFolder(string path);
     /// <summary>Removes one file or link for good. With <paramref name="expected"/>: only when it is still exactly that one.</summary>
     public abstract void DeleteFile(string path, Info? expected);
+    /// <summary>
+    /// Removes a file for good, but only when <paramref name="check"/> has read it and says so. Windows: from before the check until it is gone nobody can write into it, and when
+    /// somebody has it open for writing, this throws Locked. Elsewhere no system can keep others out, so it is looked at once more right before it goes, and what was
+    /// touched stays (Changed).
+    /// </summary>
+    /// <returns>false: the check said no.</returns>
+    public abstract bool DeleteWhen(string path, Func<Source, bool> check);
     /// <summary>false: it is not empty, and stays.</summary>
     public abstract bool DeleteEmptyFolder(string path);
     /// <summary>false: the name is taken.</summary>

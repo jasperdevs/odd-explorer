@@ -16,32 +16,36 @@ public class RandomTests
     {
         int seed = Environment.GetEnvironmentVariable("ODDEXPLORER_SEED") is { Length: > 0 } text ? int.Parse(text) : Environment.TickCount & 0xFFFFFF;
         var clock = Stopwatch.StartNew();
-        int jobs = 0, faults = 0, cuts = 0, questions = 0;
+        int jobs = 0, faults = 0, behind = 0, told = 0, cuts = 0, questions = 0;
         Parallel.For(0, 8 * Rounds, new ParallelOptions { MaxDegreeOfParallelism = 8 }, n =>
         {
             var world = new World(seed + n);
             try { world.Run(40); }
             catch (Exception e) { throw new Xunit.Sdk.XunitException($"ODDEXPLORER_SEED={seed + n} (first one of {8 * Rounds}): {e.Message}\n{string.Join("\n", world.Story.TakeLast(40))}\n{e.StackTrace}"); }
-            finally { world.Dispose(); Interlocked.Add(ref jobs, world.Jobs); Interlocked.Add(ref faults, world.Faults); Interlocked.Add(ref cuts, world.Cuts); Interlocked.Add(ref questions, world.Questions); }
+            finally { world.Dispose(); Interlocked.Add(ref jobs, world.Jobs); Interlocked.Add(ref faults, world.Faults); Interlocked.Add(ref behind, world.FaultsBehind); Interlocked.Add(ref told, world.Told); Interlocked.Add(ref cuts, world.Cuts); Interlocked.Add(ref questions, world.Questions); }
         });
-        TestContext.Current.TestOutputHelper!.WriteLine($"{jobs} jobs, {faults} faults, {cuts} ends of the app, {questions} questions in {clock.Elapsed.TotalSeconds:0} s, seed {seed}");
+        TestContext.Current.TestOutputHelper!.WriteLine($"{jobs} jobs, {faults} faults, {behind} behind the jobs, {told} copies told as perhaps torn, {cuts} ends of the app, {questions} questions in {clock.Elapsed.TotalSeconds:0} s, seed {seed}");
     }
 
     private sealed class World : IDisposable
     {
         private readonly Random _random;
-        private readonly Bench _bench = new();
-        private readonly HashSet<string> _must = [], _known = [];
+        private readonly Bench _bench = new(patience: 40);
+        private readonly Random _behind;
+        private readonly HashSet<string> _must = [], _known = [], _told = [];
+        private readonly HashSet<UInt128> _toldFiles = [];
         private int _written;
         private bool _forAll;
         public readonly List<string> Story = [];
-        public int Jobs, Faults, Cuts, Questions;
+        public int Jobs, Faults, FaultsBehind, Told, Cuts, Questions;
         private static readonly string[] Names = ["a", "b", "c.txt", "C.TXT", "d", "e.tar.gz"];
         private static readonly string[] Places = ["home", "home/d", "other", "stick", "stick/d", "home/d/e"];
 
         public World(int seed)
         {
             _random = new Random(seed);
+            _behind = new Random(~seed);
+            _bench.Disk.ForgetsTrash = true;
             _bench.Temp.Folder("home/d/e"); _bench.Temp.Folder("other");
             _bench.Drive("stick");
             _bench.Temp.Folder("stick/d");
@@ -61,33 +65,46 @@ public class RandomTests
             if (File.Exists(path))
             {
                 // The person changes a file: that the old content is gone then is what they wanted.
-                string old = File.ReadAllText(path);
-                File.WriteAllText(path, content);
+                string old = Again(() => File.Exists(path) ? File.ReadAllText(path) : "");
+                Again(() => { File.WriteAllText(path, content); return 0; });
+                _bench.Disk.Forget(path);
                 Story.Add($"write {Short(path)}: {content.TrimEnd('.')} instead of {old.TrimEnd('.')}");
-                if (!Everything().Contains(old)) _must.Remove(old);
+                // Nobody can make another program wait until the copy of what it overwrites is on the disk.
+                if (!Everything(true).Contains(old)) _must.Remove(old);
             }
-            else { File.WriteAllText(path, content); Story.Add($"write {Short(path)}: {content.TrimEnd('.')}"); }
+            else { Again(() => { File.WriteAllText(path, content); return 0; }); _bench.Disk.Forget(path); Story.Add($"write {Short(path)}: {content.TrimEnd('.')}"); }
             // Many have one date and often one size too, so that nothing but the content tells them apart.
-            if (_random.Next(2) == 0) File.SetLastWriteTimeUtc(path, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            if (_random.Next(2) == 0) Again(() => { File.SetLastWriteTimeUtc(path, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc)); return 0; });
             _known.Add(content); _must.Add(content);
         }
 
-        private List<string> Everything() => [.. _bench.Temp.Tree().Where(f => !f.Key.StartsWith("_journal") && !f.Key.EndsWith(".trashinfo") && !f.Key.EndsWith('/') && !f.Key.EndsWith("oddexplorer-part")).Select(f => f.Value)];
+        private List<string> Everything(bool safe = false) => [.. Tree().Where(f => (!safe || _bench.Disk.IsSafe(_bench.Temp[f.Key])) && !f.Key.StartsWith("_journal") && !f.Key.EndsWith(".trashinfo") && !f.Key.EndsWith('/') && !f.Key.EndsWith("oddexplorer-part")).Select(f => f.Value)];
+
+        /// <summary>A copy that went wrong is made again behind the job, in a hidden part. When that gets its name between the list and the reading, the list is old.</summary>
+        private static T Again<T>(Func<T> what)
+        {
+            for (int i = 0; ; i++)
+                try { return what(); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException && i < 200) { Thread.Sleep(2); }
+        }
+        private IDictionary<string, string> Tree(string name = "") => Again(() => _bench.Temp.Tree(name));
+
+        private static bool IsOurs(string path) => path.Contains(".oddexplorer-");
 
         private List<string> All()
         {
             var list = new List<string>();
             foreach (string top in new[] { "home", "other", "stick" })
-                foreach (string key in _bench.Temp.Tree(top).Keys) list.Add(_bench.Temp[top + "/" + key.TrimEnd('/')]);
+                foreach (string key in Tree(top).Keys.Where(k => !IsOurs(k))) list.Add(_bench.Temp[top + "/" + key.TrimEnd('/')]);
             return list;
         }
 
         /// <summary>Somebody said yes to losing this.</summary>
         private void MayGo(string path)
         {
-            if (Disk.Real.Look(path) is not { } info) return;
-            if (!info.Entry.IsRealFolder) { _must.Remove(File.ReadAllText(Paths.Raw(path))); return; }
-            foreach (var (key, content) in _bench.Temp.Tree(Path.GetRelativePath(_bench.Temp.Root, path))) if (!key.EndsWith('/')) _must.Remove(content);
+            if (Seen(path) is not { } info) return;
+            if (!info.Entry.IsRealFolder) { _must.Remove(Again(() => File.Exists(path) ? File.ReadAllText(Paths.Raw(path)) : "")); return; }
+            foreach (var (key, content) in Tree(Path.GetRelativePath(_bench.Temp.Root, path))) if (!key.EndsWith('/')) _must.Remove(content);
         }
 
         private Choice Answer(Question q)
@@ -134,6 +151,24 @@ public class RandomTests
                     };
                 }
                 if (kind == 1) { _bench.Disk.CutAfter = _random.Next(2) == 0; _bench.Disk.CutAt = at; }
+                // The disk also fails behind the jobs, or somebody has a copy for themselves.
+                _bench.Disk.FaultBehind = null;
+                if (_random.Next(2) == 0)
+                {
+                    var locked = new HashSet<string>();
+                    _bench.Disk.FaultBehind = (name, path) =>
+                    {
+                        if (name is not ("flush content" or "settle all" or "read back")) return null;
+                        lock (_behind)
+                        {
+                            if (!locked.Contains(path) && _behind.Next(name == "settle all" ? 6 : 2) != 0) return null;
+                            var why = name == "read back" ? ProblemKind.ReadError : name == "settle all" ? ProblemKind.WriteError
+                                : locked.Contains(path) || _behind.Next(2) == 0 ? ProblemKind.Locked : _behind.Next(2) == 0 ? ProblemKind.WriteError : ProblemKind.NoSpace;
+                            if (why != ProblemKind.Locked || locked.Add(path)) { FaultsBehind++; lock (Story) Story.Add($"  behind: {why} at {name} {Short(path)}"); }
+                            return new DiskException(why, 5, path);
+                        }
+                    };
+                }
                 var job = Start(all);
                 bool closes = kind == 2 && job != null && _random.Next(2) == 0;
                 if (closes)
@@ -189,7 +224,7 @@ public class RandomTests
                 }
                 // What is left on a drive that was pulled out goes at the next start.
                 if (job?.Problems.Any(p => p.Kind == ProblemKind.DriveGone) == true || _random.Next(12) == 0) { Story.Add("restart"); _bench.Restart(); }
-                _bench.Temp.NoLeftovers();
+                if (Tree().Keys.Any(IsOurs)) { _bench.Quiet(); _bench.Temp.NoLeftovers(); }
             }
         }
 
@@ -223,11 +258,27 @@ public class RandomTests
             }
         }
 
+        /// <summary>It may be made again in this moment.</summary>
+        private static Info? Seen(string path)
+        {
+            for (int look = 1; ; look++) try { return Disk.Real.Look(path); } catch (DiskException) when (look < 100) { Thread.Sleep(5); }
+        }
+
+        private void Listen()
+        {
+            foreach (var problem in _bench.Jobs.All.SelectMany(j => j.Problems).Where(p => p.Kind == ProblemKind.MayBeTorn))
+                if (Seen(problem.Path) is { } told && _toldFiles.Add(told.Id)) Told++;
+        }
+
         private void Check()
         {
             var now = Everything().ToHashSet();
             foreach (string content in _must) if (!now.Contains(content)) throw new Exception($"\"{content.TrimEnd('.')}\" is lost");
-            foreach (string content in now) if (!_known.Contains(content)) throw new Exception($"Nobody wrote \"{content[..Math.Min(40, content.Length)]}\" ({content.Length})");
+            // What the person was told about is no surprise, also when it has another name since, and is torn only later.
+            Listen();
+            foreach (var (name, content) in Tree()) if (Seen(_bench.Temp[name]) is { } file && _toldFiles.Contains(file.Id)) _told.Add(content);
+            now.ExceptWith(_told);
+            foreach (string content in now) if (!_known.Contains(content)) throw new Exception($"Nobody wrote \"{content[..Math.Min(40, content.Length)].Replace('\0', '0')}\" ({content.Length}) in {string.Join(", ", Tree().Where(f => f.Value == content).Select(f => f.Key))}");
         }
 
         public void Dispose() => _bench.Dispose();

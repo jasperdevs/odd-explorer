@@ -335,6 +335,7 @@ public class CopySpeedTests
         public override Renaming Rename(string from, string to) => Watch("rename", () => Real.Rename(from, to));
         public override bool MakeFolder(string path) => Watch("make folder", () => Real.MakeFolder(path));
         public override void DeleteFile(string path, Info? expected) => Watch("delete", () => Real.DeleteFile(path, expected));
+        public override bool DeleteWhen(string path, Func<Source, bool> check) => Watch("delete", () => Real.DeleteWhen(path, check));
         public override bool DeleteEmptyFolder(string path) => Watch("delete", () => Real.DeleteEmptyFolder(path));
         public override bool CopyLink(string from, string to) => Real.CopyLink(from, to);
         public override bool MakeLink(string target, string path, bool toFolder) => Real.MakeLink(target, path, toFolder);

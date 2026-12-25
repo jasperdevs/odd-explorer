@@ -548,6 +548,7 @@ internal sealed class FileCommands(Home home)
     {
         await using var jobs = home.Jobs();
         await jobs.Ready.WaitAsync(run.Stop).ConfigureAwait(false);
+        await Task.Run(jobs.LookNow, run.Stop).ConfigureAwait(false);
         int times = run.Number("--times", 1, 50) ?? 1;
         for (int i = 0; i < times; i++)
         {
@@ -560,6 +561,13 @@ internal sealed class FileCommands(Home home)
 
             var job = await StepAsync().ConfigureAwait(false);
             bool isRefused = job is not null && await Working.FollowAsync(run, job, isBack: true).ConfigureAwait(false);
+            // The app or another command was faster: what is last now is meant.
+            for (int tries = 0; job is { FoundNothing: true } && tries < 200; tries++)
+            {
+                job = await StepAsync().ConfigureAwait(false);
+                isRefused = job is not null && await Working.FollowAsync(run, job, isBack: true).ConfigureAwait(false);
+            }
+
             // Several can do this at once, so only the job knows which step it was.
             if (job?.TakenBack is { } step)
                 run.Result(new StepRow(Say.What(step.Kind), step.Count, step.FirstName, job.Results), RowJson.Rows.StepRow, Text);
@@ -580,17 +588,18 @@ internal sealed class FileCommands(Home home)
         // Null: there is none. When another one takes the step in the same moment, the next one is meant.
         async Task<Job?> StepAsync()
         {
-            for (int tries = 0; (redo ? jobs.NextRedo : jobs.NextUndo) is not null; tries++)
+            for (int tries = 0; ; tries++)
             {
                 run.Stop.ThrowIfCancellationRequested();
+                await Task.Run(jobs.LookNow, run.Stop).ConfigureAwait(false);
+                if ((redo ? jobs.NextRedo : jobs.NextUndo) is null)
+                    return null;
                 if ((redo ? jobs.Redo() : jobs.Undo()) is { } job)
                     return job;
                 if (tries == 200)
                     throw new IOException("The app or another command is just doing this. Try it again.");
                 await Task.Delay(10, run.Stop).ConfigureAwait(false);
             }
-
-            return null;
         }
 
         static string Text(StepRow step) => $"{step.Step}: {step.Name}" + (step.Count > 1 ? $" and {Say.Number(step.Count - 1)} more" : "");
@@ -600,6 +609,7 @@ internal sealed class FileCommands(Home home)
     {
         await using var jobs = home.Jobs();
         await jobs.Ready.WaitAsync(run.Stop).ConfigureAwait(false);
+        await Task.Run(jobs.LookNow, run.Stop).ConfigureAwait(false);
         var all = jobs.Interrupted;
         var torn = jobs.All.Where(job => job.IsReport).ToList();
         if (run.Words.Count == 0)

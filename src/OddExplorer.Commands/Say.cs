@@ -58,6 +58,7 @@ internal static class Say
         ProblemKind.WriteError => ("not-written", "It could not be written. The drive may be damaged or write-protected."),
         ProblemKind.CheckFailed => ("check-failed", "The copy was not the same as the original, so it was removed. The original is still there."),
         ProblemKind.MayBeTorn => ("may-be-torn", "This copy may not be complete, or may have errors. It was left as it is, so please look at it."),
+        ProblemKind.CopyNotSafe => ("copy-not-safe", "Not deleted: its copy isn't safely on the disk yet. Try again in a moment."),
         ProblemKind.DriveGone => ("drive-gone", "The drive or the network went away. The originals are still there."),
         ProblemKind.NameNotAllowed => ("name-not-allowed", "That drive does not take this name."),
         ProblemKind.TooLargeForDrive => ("too-large", "That drive takes no files over 4 GB."),

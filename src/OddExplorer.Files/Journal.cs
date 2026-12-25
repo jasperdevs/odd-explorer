@@ -197,17 +197,35 @@ internal sealed class Journal : IDisposable
     /// <summary>A part is about to be made. Write or Flush before it is.</summary>
     /// <param name="isTaken">Another file has the name now, and is to be replaced. Then the target counts as ours only after Replacing.</param>
     /// <param name="straight">The original, when the copy gets its name before the disk has it. After a power cut this tells how it should be.</param>
-    public void Part(string part, string source, string target, bool isTaken = false, Entry? straight = null)
+    /// <returns>Its number.</returns>
+    public int Part(string part, string source, string target, bool isTaken = false, Entry? straight = null)
     {
         string folder = Paths.Parent(part)!, sourceFolder = Paths.Parent(source)!;
         if (folder != _folder || sourceFolder != _sourceFolder) Line("D", _folder = folder, _sourceFolder = sourceFolder);
         if (straight is { } whole) Line("P", Paths.Name(part), Paths.Name(source), Paths.Name(target), "", whole.Size.ToString(CultureInfo.InvariantCulture), whole.ModifiedTicksUtc.ToString(CultureInfo.InvariantCulture));
         else Line("P", Paths.Name(part), Paths.Name(source), Paths.Name(target), isTaken ? "1" : "");
-        PartCount++;
+        return PartCount++;
+    }
+
+    /// <summary>
+    /// Copies that have their names now, what only they have (Disk.Mark), and what their originals were like when they were read. The line "P" is older: in the same job an
+    /// original can have been replaced since.
+    /// </summary>
+    public void Named(IEnumerable<(int Part, string Mark, Info Original)> copies)
+    {
+        foreach (var (part, mark, original) in copies) Line("n", part.ToString(CultureInfo.InvariantCulture), mark, original.Size.ToString(CultureInfo.InvariantCulture), original.Modified.ToString(CultureInfo.InvariantCulture));
+        Write();
     }
 
     /// <summary>Of the first so many parts, all that got their names are on the disk. Before this line a file can lose its content with the power, though its name is there.</summary>
-    public void Settled(int parts) { Line("Y", parts.ToString(CultureInfo.InvariantCulture)); Write(); }
+    /// <param name="open">Except these. true: the disk could not take it.</param>
+    public void Settled(int parts, IReadOnlyDictionary<int, bool> open)
+    {
+        Line(Settling(parts, open));
+        Flush();
+    }
+    internal static string[] Settling(int parts, IReadOnlyDictionary<int, bool> open) =>
+        ["Y", parts.ToString(CultureInfo.InvariantCulture), string.Join(' ', open.Select(o => o.Key.ToString(CultureInfo.InvariantCulture) + (o.Value ? "!" : "")))];
     /// <summary>The part is complete and on the disk, and what has its name now is about to be put away.</summary>
     public void Replacing(string part, string target) { Line("R", part, target); Flush(); }
     /// <summary>A file of the person gets a name for a moment.</summary>
@@ -348,7 +366,7 @@ internal sealed class Journal : IDisposable
             foreach (string[] f in onlyHead ? lines.Take(2) : lines)
                 switch (f[0])
                 {
-                    case "N": step.Count = int.Parse(f[1], CultureInfo.InvariantCulture); step.FolderCount = f.Length > 7 ? int.Parse(f[7], CultureInfo.InvariantCulture) : 0; step.FirstName = f[2]; step.WasBack = f.Length > 3 && f[3] == "1"; step.HalfOf = f.Length > 4 && f[4] != "" ? f[4] : null; step.Folder = f.Length > 5 && f[5] != "" ? f[5] : null; step.From = f.Length > 6 && f[6] != "" ? f[6] : null; break;
+                    case "N": step.Count = int.Parse(f[1], CultureInfo.InvariantCulture); step.FolderCount = int.Parse(f[7], CultureInfo.InvariantCulture); step.FirstName = f[2]; step.WasBack = f[3] == "1"; step.HalfOf = f[4] != "" ? f[4] : null; step.Folder = f[5] != "" ? f[5] : null; step.From = f[6] != "" ? f[6] : null; break;
                     case "W": step.Work.Add(ToItem(f)); break;
                     case "M": step.Folders[f[1]] = f[2] == "1"; break;
                     case "A": step.Actions.Add(ToDone(f)); break;

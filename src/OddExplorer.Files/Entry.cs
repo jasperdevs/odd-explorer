@@ -87,6 +87,8 @@ public enum ProblemKind
     NeedsPassword,
     /// <summary>A copy that the power cut short, perhaps: a part of it is empty, and its original was not found. It was left as it is. Only in a job with IsReport.</summary>
     MayBeTorn,
+    /// <summary>It was to be deleted or replaced, but the disk could not take a copy of it that was made just before. So it stays, for now: that copy is made again.</summary>
+    CopyNotSafe,
 }
 
 /// <summary>What did not work with one file, and why. Job.Retry tries exactly these again.</summary>

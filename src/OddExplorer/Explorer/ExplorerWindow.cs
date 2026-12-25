@@ -886,6 +886,8 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             FollowCheck(job);
             if (job.Problems.FirstOrDefault(problem => !problem.IsNote) is { } problem && job.Items <= 1)
                 Say($"{Path.GetFileName(problem.Path)}: {JobsPanel.Why(problem)}");
+            else if (job.FoundNothing)
+                Say(Words.T("Something else was done meanwhile, so nothing was changed"));
             else if (job.Kind is JobKind.Undo or JobKind.Redo && job.TakenBack is null && job.State != JobState.Canceled)
                 Say(Words.T("Nothing was changed")); // everything was skipped, and it can be tried again
             else if (job.State is JobState.Done or JobState.DoneWithProblems && done is not null)

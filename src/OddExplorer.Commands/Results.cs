@@ -98,7 +98,7 @@ public static class JsonFields
 
     /// <summary>All that `error` can be.</summary>
     public static IReadOnlyList<string> Problems { get; } =
-        ["not-found", "no-access", "in-use", "name-taken", "name-empty", "name-not-allowed", "name-too-long", "no-space", "too-large", "not-read", "not-written", "check-failed", "may-be-torn", "changed", "drive-gone", "into-itself", "kind-differs",
+        ["not-found", "no-access", "in-use", "name-taken", "name-empty", "name-not-allowed", "name-too-long", "no-space", "too-large", "not-read", "not-written", "check-failed", "may-be-torn", "copy-not-safe", "changed", "drive-gone", "into-itself", "kind-differs",
          "no-trash", "not-in-trash", "place-unknown", "online-only", "damaged", "needs-password", "needs-rights", "lost-parts", "not-a-file", "not-a-folder", "not-ready", "offline", "other"];
 }
 

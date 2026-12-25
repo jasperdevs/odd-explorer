@@ -3,6 +3,40 @@ namespace OddExplorer.Files.Tests;
 /// <summary>How a job ends: what Cancel leaves, what was counted, and what is said while the system still works.</summary>
 public class EndTests
 {
+    /// <summary>A job says that it is over, and hands over what is still to do right after that. The app can be closed in between: nothing breaks, and the diary stays for the next start.</summary>
+    [Fact]
+    public void A_job_may_hand_over_its_end_while_the_app_is_closed()
+    {
+        using var bench = new Bench();
+        bench.Jobs.Ready.Wait();
+        for (int round = 0; round < 100; round++)
+        {
+            using var behind = new Behind(bench.Jobs);
+            using var begin = new Barrier(3);
+            var jobs = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+            {
+                begin.SignalAndWait();
+                for (int i = 0; i < 300; i++) { var late = new Late(null, null); behind.TakeInHand(late, [("a", "b")]); behind.Add(late, i % 2 == 0); }
+            })).ToArray();
+            begin.SignalAndWait();
+            Thread.SpinWait(round * 200);
+            behind.Dispose();
+            Task.WaitAll(jobs);
+        }
+        // One that comes after that.
+        bench.Temp.File("a", "text"); bench.Temp.Folder("to");
+        var closed = new Behind(bench.Jobs);
+        closed.Dispose();
+        var job = bench.Run(bench.Jobs.Copy([bench.Temp["a"]], bench.Temp["to"]));
+        var journal = new Journal(bench.Temp["_journal"], JobKind.Copy, JobKind.Copy, false, [new Item(bench.Temp["a"], bench.Temp["to"])], null);
+        string diary = journal.Path;
+        closed.Add(new Late(job, journal), true);
+        Assert.True(File.Exists(diary));
+        using (new FileStream(diary, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }   // nobody holds it any more
+        Assert.False(job.IsChecking);
+        File.Delete(diary);
+    }
+
     /// <summary>The question about "x" comes before anything was copied, though the folders are made already.</summary>
     [Fact]
     public void Cancel_leaves_no_empty_folder_that_the_job_has_made()
@@ -98,6 +132,8 @@ public class EndTests
         var temp = bench.Temp;
         byte[] data = new byte[150 << 20];
         Array.Fill(data, (byte)7);
+        // From another drive: one that can clone would have nothing to write.
+        bench.Drive("from");
         temp.File("from/large", data);
         temp.Folder("to");
         if (replaces) temp.File("to/large", "old");
@@ -107,13 +143,14 @@ public class EndTests
         var said = new System.Collections.Concurrent.ConcurrentDictionary<string, JobState>();
         bench.Disk.Fault = (step, path) =>
         {
-            if (Thread.CurrentThread.Name == "Files behind" || job == null) return null;
+            if (Thread.CurrentThread.Name == "Files behind" || !path.Contains("large")) return null;
+            SpinWait.SpinUntil(() => job != null);   // on a quick computer the copy is done before the test has the job in its hand
             if (step == "write out") Interlocked.Increment(ref portions);
             if (step is "copy look" or "settle" && path.Contains("oddexplorer-part")) said[step] = job.State;
             if (step == cancelAt) { job.Cancel(); Assert.True(job.IsStopping); }
             return null;
         };
-        Job Start() => job = bench.Jobs.Copy([temp["from/large"]], temp["to"], new JobOptions(Choice.Replace));
+        Job Start() { job = null; return job = bench.Jobs.Copy([temp["from/large"]], temp["to"], new JobOptions(Choice.Replace)); }
         bench.Fine(Start());
         if (replaces) { Assert.Equal(JobState.Finishing, said["settle"]); Assert.InRange(portions, 1, 3); }
         else { Assert.Equal(0, portions); if (said.ContainsKey("copy look")) Assert.Equal(JobState.Finishing, said["copy look"]); }

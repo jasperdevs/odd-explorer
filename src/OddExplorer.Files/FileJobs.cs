@@ -18,6 +18,8 @@ public sealed class FileJobsOptions
     internal Func<bool>? IsCut { get; init; }
     /// <summary>For tests: when the computer was started.</summary>
     internal Func<long>? BootTime { get; init; }
+    /// <summary>For how long the thread behind the jobs tries to write a copy that another program has for itself, in milliseconds.</summary>
+    internal int Patience { get; init; } = 10_000;
     /// <summary>For tests: before each change in the journal folder. What it throws is as if that change had failed.</summary>
     internal Action? BeforeShelf { get; init; }
 }
@@ -26,9 +28,9 @@ public sealed class FileJobsOptions
 /// <param name="Count">How many things: see Job.DoneCount.</param>
 public sealed record UndoStep(JobKind Kind, int Count, string FirstName)
 {
-    /// <summary>How many of them are folders. 0 also when that is not known, as for steps of older versions.</summary>
+    /// <summary>How many of them are folders. 0 also when that is not known.</summary>
     public int Folders { get; init; }
-    /// <summary>The folder it happened in, or that things went to. null: not known, as for steps of older versions.</summary>
+    /// <summary>The folder it happened in, or that things went to. null: not one folder, or not known.</summary>
     public string? Folder { get; init; }
     /// <summary>Where they came from, when that is another one.</summary>
     public string? From { get; init; }
@@ -60,6 +62,7 @@ public sealed class InterruptedJob
 /// <summary>
 /// Everything that changes files. Long jobs on the same drive run one after another, on different drives beside each other.
 /// Quick things (rename, new, trash, move inside a drive) never wait behind a long copy.
+/// The window calls this from its own thread, so nothing here waits for a disk, or for a lock that somebody holds while a disk works (_files). What does wait says so.
 /// </summary>
 public sealed class FileJobs : IAsyncDisposable
 {
@@ -67,19 +70,13 @@ public sealed class FileJobs : IAsyncDisposable
     private readonly object _gate = new();
     private readonly List<Job> _all = [];
     private readonly Shelf _shelf;
-    /// <summary>Held by whoever compares the lists with the folder or changes both. Never waited for with _gate in hand.</summary>
+    /// <summary>Held by whoever compares the lists with the folder or changes both. Never waited for with _gate in hand, and with _gate nobody asks the disk.</summary>
     private readonly object _files = new();
     private volatile bool _isRead;
-    /// <summary>What whoever holds _files is doing.</summary>
-    private volatile Busy _busy;
-    private enum Busy
-    {
-        No,
-        /// <summary>Looks at the others, or sorts out what they left. That is over in a moment, and what it finds is news.</summary>
-        WithOthers,
-        /// <summary>Saves something of our own. Changed comes right after.</summary>
-        Saving,
-    }
+    /// <summary>Whoever holds _files is just changing something. Only read with _files.</summary>
+    private bool _isInside;
+    /// <summary>The names of the steps that this app has written.</summary>
+    private readonly HashSet<string> _ours = [];
     // What the folder says, only the heads; and complete ones that could not be saved. The last one is the next.
     private List<StoredStep> _undo = [], _redo = [];
     private List<InterruptedJob> _interrupted = [];
@@ -122,7 +119,7 @@ public sealed class FileJobs : IAsyncDisposable
     internal void ShowAgain(Job job) { lock (_gate) if (job.IsFinished && !_all.Contains(job)) _all.Add(job); }
     internal void Drop(string file) => Changing(() => _shelf.Delete(file));
 
-    internal Trail NewTrail() => new(Options.JournalFolder);
+    internal Trail NewTrail() => new(Options.JournalFolder, WasOff);
 
     private readonly object _othersCopies = new();
     private List<(Recovery.HalfCopy Copy, bool IsAlive, bool IsMoved)> _copies = [];
@@ -157,8 +154,10 @@ public sealed class FileJobs : IAsyncDisposable
                 bool isOpen = these.Any(c => c is { IsAlive: true, IsMoved: false } && Options.Disk.Look(c.Copy.At) != null && Options.Disk.Look(c.Copy.Target) == null);
                 if (!isOpen)
                 {
-                    Behind.WriteNow([.. these.Select(c => c.Copy.Target)]);
                     _copies.RemoveAll(these.Contains);
+                    var failed = Behind.WriteNow([.. these.Select(c => c.Copy.Target)]);
+                    // Its app makes it again, or the next start does.
+                    if (failed.Count > 0 || these.Any(c => c.Copy.IsWrong && !c.IsMoved)) throw new DiskException(ProblemKind.CopyNotSafe, 0, original);
                     return;
                 }
                 _copiesRead = -1_000_000;
@@ -217,11 +216,12 @@ public sealed class FileJobs : IAsyncDisposable
     internal void Forget(Job job)
     {
         lock (_gate) if (!job.IsFinished || !_all.Remove(job)) return;
-        if (job.Report != null) Drop(job.Report);
+        if (job.Report is { } report) lock (_gate) _dropping = _dropping.ContinueWith(_ => Drop(report), TaskScheduler.Default);
         Tell(null, true);
     }
+    private Task _dropping = Task.CompletedTask;
     /// <summary>Jobs that were cut off. Known when Ready has ended.</summary>
-    public IReadOnlyList<InterruptedJob> Interrupted { get { LookAgain(); lock (_gate) return [.. _interrupted]; } }
+    public IReadOnlyList<InterruptedJob> Interrupted { get { LookBehind(); lock (_gate) return [.. _interrupted]; } }
     /// <summary>The journal was read and leftovers were removed. Jobs can be started before; they wait for it.</summary>
     public Task Ready { get; }
 
@@ -283,9 +283,13 @@ public sealed class FileJobs : IAsyncDisposable
     public Job Link(IReadOnlyList<string> sources, string toFolder) => Start(JobKind.Link, Into(sources, toFolder));
 
     /// <summary>Out of the trash, to where it was. The folder is made again when it is gone, and when the name is taken it becomes "Name (2)": see Results.</summary>
-    public Job Restore(IReadOnlyList<TrashedItem> items) =>
+    public Job Restore(IReadOnlyList<TrashedItem> items)
+    {
         // Folders before what was in them, so that this finds its folder and does not take its name.
-        Start(JobKind.Restore, [.. WithOldPlaces(items).Select(OldPlace).OrderBy(w => w.ToFolder?.Count(c => c == Paths.Separator) ?? 0)]);
+        static List<Item> Work(IReadOnlyList<TrashedItem> items) => [.. items.Select(OldPlace).OrderBy(w => w.ToFolder?.Count(c => c == Paths.Separator) ?? 0)];
+        // To look for the old places takes the disk, so the job does that.
+        return Start(new Job(this, JobKind.Restore, Work(items), new JobOptions()) { FindWork = items.All(t => t.From != null) ? null : () => Work(WithOldPlaces(items)) });
+    }
 
     /// <summary>
     /// What is in the trash. Like ITrash.List, and where the system does not tell the old place (Trash on a Mac), the steps for Undo often know it.
@@ -297,7 +301,7 @@ public sealed class FileJobs : IAsyncDisposable
     {
         if (items.All(t => t.From != null)) return items;
         var known = new Dictionary<string, (Done Done, DateTime When)>();
-        LookAgain();
+        LookNow();
         List<StoredStep> steps;
         lock (_gate) steps = [.. _redo, .. _interrupted.Select(i => i.Step), .. _undo];
         foreach (var step in steps)
@@ -366,29 +370,32 @@ public sealed class FileJobs : IAsyncDisposable
 
     // ---- Undo ----
 
-    public UndoStep? NextUndo { get { LookAgain(); lock (_gate) return Show(_undo); } }
-    public UndoStep? NextRedo { get { LookAgain(); lock (_gate) return Show(_redo); } }
-    private static UndoStep? Show(List<StoredStep> steps) => steps.Count == 0 ? null : Show(steps[^1]);
+    /// <summary>What is known, at once. Another app may have done something meanwhile: that is looked at behind, and Changed comes when it is so. See LookNow.</summary>
+    public UndoStep? NextUndo { get { LookBehind(); lock (_gate) return Next(JobKind.Undo) is { } step ? Show(step) : null; } }
+    public UndoStep? NextRedo { get { LookBehind(); lock (_gate) return Next(JobKind.Redo) is { } step ? Show(step) : null; } }
+    private List<StoredStep> List(JobKind kind) => kind == JobKind.Undo ? _undo : _redo;
+    /// <summary>The last one that no job is going to take. Only with _gate.</summary>
+    private StoredStep? Next(JobKind kind) => List(kind).FindLast(s => !_all.Any(j => j.Wants == s.Name && j.Step == null && j.Kind == kind && !j.IsFinished));
     private static UndoStep Show(StoredStep step) => new(step.Kind, step.Count, step.FirstName) { Folders = step.FolderCount, Folder = step.Folder, From = step.From, StartedUtc = step.StartedUtc };
 
-    /// <summary>Takes back the last job, also one of another app or of the last run. When that is no longer safe the job does nothing and says why. null: there is nothing.</summary>
+    /// <summary>
+    /// Takes back what NextUndo says, also something of another app or of the last run. When that is no longer safe the job does nothing and says why, and when
+    /// somebody else has taken it meanwhile: see Job.FoundNothing. null: there is nothing.
+    /// </summary>
     public Job? Undo() => TakeStep(JobKind.Undo);
     public Job? Redo() => TakeStep(JobKind.Redo);
 
     /// <param name="only">This one or none.</param>
     private Job? TakeStep(JobKind kind, string? only = null)
     {
-        bool isLater = false;
-        var step = Changing(() =>
+        lock (_gate)
         {
             // Undo is still at work and Redo is pressed: what it means is what is being undone just now, and not what is on top of the list yet.
-            bool waits;
-            lock (_gate) waits = _all.Any(j => j.IsStep && !j.IsFinished && (j.Kind != kind || j.Step == null));
-            isLater = waits || OthersGoBack(kind);
-            return isLater ? null : Claim(kind, only);
-        });
-        if (isLater && only == null) return Start(new Job(this, kind, [], new JobOptions()) { SameIsArrived = true });
-        return step == null ? null : StartStep(step, kind, only != null);
+            bool isLater = !_isRead || _all.Any(j => j.IsStep && !j.IsFinished && (j.Kind != kind || j.Step == null && j.Wants == null));
+            var next = isLater ? null : Next(kind);
+            if (only != null ? next?.Name != only : next == null && !isLater) { LookBehind(); return null; }
+            return Start(new Job(this, kind, [], new JobOptions()) { Wants = next?.Name, Newest = List(kind).LastOrDefault()?.Name, OnlyThisStep = only != null, SameIsArrived = true, Items = next?.Count ?? 0 });
+        }
     }
 
     /// <summary>
@@ -398,31 +405,40 @@ public sealed class FileJobs : IAsyncDisposable
     private bool OthersGoBack(JobKind kind) =>
         _hidden.Any(p => Journal.Load(p.File, p.Name, true)?.ForRedo == (kind == JobKind.Redo)) || _othersUndo && _shelf.List()?.Any(p => p.Kind == ".step" && IsOthers(p) && (Journal.Load(p.File, p.Name, true)?.ForRedo ?? false) == (kind == JobKind.Undo)) == true;
 
-    private StoredStep? Claim(JobKind kind, string? only = null)
+    /// <param name="wanted">This one or none. null: the last one.</param>
+    /// <param name="newest">The last one when somebody asked for it. When another app has done something since then, the one below that must stay where it is.</param>
+    private StoredStep? Claim(JobKind kind, string? wanted = null, string? newest = null)
     {
         StoredStep? next;
-        lock (_gate) next = (kind == JobKind.Undo ? _undo : _redo).LastOrDefault();
-        if (next == null || only != null && next.Name != only) return null;
+        lock (_gate)
+        {
+            if (wanted != null && List(kind).Any(s => string.CompareOrdinal(s.Name, newest) > 0 && !_ours.Contains(s.Name))) return null;
+            next = List(kind).FindLast(s => wanted == null || s.Name == wanted);
+        }
+        if (next == null) return null;
         if (next.File != null)
         {
             if (_shelf.Claim(next.File) is not { } mine) return null;
             next.File = mine;
         }
-        lock (_gate) (kind == JobKind.Undo ? _undo : _redo).Remove(next);   // it comes back when something of it is left
+        lock (_gate) List(kind).Remove(next);   // it comes back when something of it is left
         next.Newer = _othersUndo ? TheirNewer(next) : [];
         return next;
     }
 
-    /// <summary>For a job that was asked for while the opposite was still at work: takes its step when all that was asked for before has ended.</summary>
+    /// <summary>
+    /// Takes the step that the job is for, as soon as those before it have theirs: WaitForNewer keeps the order after that. A job that was asked for while the opposite was
+    /// still at work takes the last one, when all that was asked for before has ended.
+    /// </summary>
     private void Choose(Job job)
     {
         while (job.IsStep && job.Step == null)
         {
             bool isTurn = Changing(() =>
             {
-                lock (_gate) if (_all.TakeWhile(j => j != job).Any(j => j.IsStep && !j.IsFinished)) return false;
-                if (OthersGoBack(job.Kind)) return false;
-                job.Step = Claim(job.Kind);
+                lock (_gate) if (_all.TakeWhile(j => j != job).Any(j => j.IsStep && !j.IsFinished && (job.Wants == null || j.Step == null))) return false;
+                if (OthersGoBack(job.Kind)) { if (!job.OnlyThisStep) job.Wants = null; return false; }   // what comes of that is the last one then
+                job.Step = Claim(job.Kind, job.Wants, job.Newest);
                 return true;
             });
             if (isTurn) return;
@@ -509,34 +525,47 @@ public sealed class FileJobs : IAsyncDisposable
     // ---- The folder that all apps share ----
 
     /// <summary>Changes the lists and the folder together. Nobody else does it at the same time, in this app or another, and what others did is known.</summary>
-    private T Changing<T>(Func<T> change, bool aboutOthers = false)
+    private T Changing<T>(Func<T> change)
     {
         lock (_files)
         {
-            if (_busy != Busy.No) return change();   // called from within
-            _busy = aboutOthers ? Busy.WithOthers : Busy.Saving;
+            if (_isInside) return change();   // called from within
+            _isInside = true;
             try
             {
                 using var alone = _shelf.Lock();
                 if (_shelf.Owes) _shelf.PayDebts();
-                Refresh(true, true);
+                Refresh(true);
                 return change();
             }
-            finally { _stamp = 0; _busy = Busy.No; if (_shelf.Owes) LookSoon(_shelf.Patience); }
+            finally { _stamp = 0; _isInside = false; if (_shelf.Owes) LookSoon(_shelf.Patience); }
         }
     }
 
-    /// <summary>For the window's own thread: one question to the system when nothing has changed, and never a wait for a slow disk.</summary>
-    private void LookAgain()
+    /// <summary>
+    /// What other apps have done up to now is in NextUndo, NextRedo and Interrupted after this. For a command, which asks only once. After Ready.
+    /// Reads the disk, and waits for whoever changes something: not for the window's own thread.
+    /// </summary>
+    public void LookNow()
     {
         if (!_isRead) return;
-        for (int i = 0; !Monitor.TryEnter(_files, 5); i++) if (_busy is var busy && (busy == Busy.Saving || busy == Busy.WithOthers && i > 20)) return;
-        try { if (_busy == Busy.No) Refresh(false, false); } finally { Monitor.Exit(_files); }
+        lock (_files) if (!_isInside) Refresh(false);
     }
 
+    /// <summary>The same, on another thread. Who asks while one looks has that one look once more, so a disk that hangs never holds more than one thread.</summary>
+    private void LookBehind()
+    {
+        if (!_isRead || _disposed || Interlocked.Exchange(ref _looking, 2) != 0) return;
+        Task.Run(() =>
+        {
+            do { Volatile.Write(ref _looking, 1); if (!_disposed) LookNow(); }
+            while (Interlocked.CompareExchange(ref _looking, 0, 1) != 1);
+        });
+    }
+    private int _looking;
+
     /// <summary>Makes the lists what the folder says. Only with _files.</summary>
-    /// <param name="all">Also reads large files. Otherwise that is done soon, on another thread.</param>
-    private void Refresh(bool always, bool all)
+    private void Refresh(bool always)
     {
         long stamp = _shelf.Stamp();
         if (!always && stamp != 0 && stamp == _stamp) return;
@@ -553,7 +582,6 @@ public sealed class FileJobs : IAsyncDisposable
         var now = steps.Values.Where(s => s.File == null).ToList();
         var nowCut = oldCut.Where(i => i.Step.File == null).ToList();
         var seen = new Dictionary<string, (long, long)>();
-        bool later = false;
         foreach (var paper in papers)
         {
             if (paper.Owner != null || unfinished.Contains(paper.Token) || _shelf.IsGoing(paper.File)) continue;
@@ -570,7 +598,6 @@ public sealed class FileJobs : IAsyncDisposable
                 cuts.TryGetValue(paper.Name, out var one);
                 if (one == null || !isSame)
                 {
-                    if (!all && paper.Length > 1 << 20) { later = true; if (one != null) nowCut.Add(one); continue; }
                     if (Journal.Load(paper.File, paper.Name) is not { } step) continue;
                     if (one == null) one = new InterruptedJob(this, step); else one.Step = step;
                 }
@@ -585,11 +612,11 @@ public sealed class FileJobs : IAsyncDisposable
         bool isNew = !undo.Select(s => s.Name).SequenceEqual(oldUndo.Select(s => s.Name)) || !redo.Select(s => s.Name).SequenceEqual(oldRedo.Select(s => s.Name)) || !nowCut.SequenceEqual(oldCut);
         lock (_gate) { _undo = undo; _redo = redo; _interrupted = nowCut; }
         _seen = seen;
-        _stamp = later ? 0 : stamp;
+        _stamp = stamp;
         _hidden = [.. papers.Where(p => p.Kind == ".step" && p.Owner == null && unfinished.Contains(p.Token))];
         _hasOthers = papers.Any(IsOthers);
         _othersUndo = papers.Any(p => p.Kind == ".step" && IsOthers(p));
-        if (later || _hasOthers) LookSoon(later ? 1 : 2000);
+        if (_hasOthers) LookSoon(2000);
         if (isNew) Tell(null, true);
     }
 
@@ -622,7 +649,7 @@ public sealed class FileJobs : IAsyncDisposable
 
     private bool SomebodyDied()
     {
-        return Changing(() => _hasOthers && _shelf.List() is { } papers && papers.Any(p => IsOthers(p) && !(p.Kind == ".job" ? IsRunning(p) : _shelf.IsAlive(p.Owner!))), true);
+        return Changing(() => _hasOthers && _shelf.List() is { } papers && papers.Any(p => IsOthers(p) && !(p.Kind == ".job" ? IsRunning(p) : _shelf.IsAlive(p.Owner!))));
     }
 
     /// <summary>A diary is held open by its job. One that has just gone away had ended well, and there is nothing to sort out.</summary>
@@ -635,10 +662,10 @@ public sealed class FileJobs : IAsyncDisposable
     private void Watch()
     {
         FolderWatcher? watcher = null;
-        try { watcher = new FolderWatcher(Options.JournalFolder, _ => { if (!_disposed) LookAgain(); }); } catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { }
+        try { watcher = new FolderWatcher(Options.JournalFolder, _ => LookBehind()); } catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { }
         lock (_gate) if (!_disposed) { _watcher = watcher; watcher = null; }
         watcher?.Dispose();
-        if (!_disposed) LookAgain();   // for what another app did since the first look
+        LookBehind();   // for what another app did since the first look
     }
 
     // The rest of this part is only called from within Changing.
@@ -662,6 +689,7 @@ public sealed class FileJobs : IAsyncDisposable
         // Taking back something that was only deleted for good is no step at all.
         if (step.Actions.All(a => a.What == Did.Final)) { _shelf.Delete(step.File); return; }
         step.Name = NewName(token, number);
+        lock (_gate) _ours.Add(step.Name);
         step.WasBack = step.IsBack;
         if (!Rename(step, Path.Combine(_shelf.Folder, step.Name))) step.File = null;   // only in memory then
         Put(step);
@@ -791,6 +819,7 @@ public sealed class FileJobs : IAsyncDisposable
             // Quick jobs one after another, in the order they were asked for. One that takes longer, or has become a long one, lets the others by.
             before?.LeftLane.Wait(2000, job.Token);
             before = null;
+            job.Prepare();
             Choose(job);
             if (job.IsStep && job.Step == null) throw new NothingLeftException();
             WaitForNewer(job);
@@ -815,7 +844,7 @@ public sealed class FileJobs : IAsyncDisposable
             worker.Run();
         }
         catch (OperationCanceledException) { end = JobState.Canceled; }
-        catch (NothingLeftException) { }   // the opposite did not work, so there is nothing to do
+        catch (NothingLeftException) { job.FoundNothing = true; }   // or the opposite did not work, so there is nothing to do
         catch (StoppedException) { driveIsGone = true; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { job.Add(new Problem(job.CurrentPath ?? job.FromFolder ?? "", (e as DiskException)?.Kind ?? ProblemKind.Other, null, e.Message)); }
         catch (Exception e)
@@ -1037,7 +1066,9 @@ public sealed class FileJobs : IAsyncDisposable
         }
         bool Swap()
         {
-            lock (_gate) if (!(step.ForRedo ? _redo : _undo).Any(s => step.Newer.TryGetValue(s.Name, out string? owner) && !_shelf.IsAlive(owner))) return false;
+            List<string> owners = [];
+            lock (_gate) foreach (var s in step.ForRedo ? _redo : _undo) if (step.Newer.TryGetValue(s.Name, out string? owner)) owners.Add(owner);
+            if (owners.TrueForAll(_shelf.IsAlive)) return false;
             GiveBack(step);
             job.Step = Claim(job.Kind);
             return true;
@@ -1092,17 +1123,28 @@ public sealed class FileJobs : IAsyncDisposable
     }
 
     /// <summary>Stops what is running or waiting, soon, and waits until every file is in a clean state. The next start offers the rest: see Interrupted.</summary>
-    public async ValueTask DisposeAsync()
+    /// <remarks>
+    /// Usually over in a moment. The disk is waited for at most 2 s behind the jobs, and 2 s for another app that has the list. But one call of the system cannot be cut
+    /// short, and with a server that hangs that can take a minute. To end the app then is safe: it is what a crash is.
+    /// </remarks>
+    public ValueTask DisposeAsync()
     {
-        FolderWatcher? watcher;
-        lock (_gate) { _disposed = true; watcher = _watcher; _watcher = null; }
-        watcher?.Dispose();
+        lock (_gate) _disposed = true;
         foreach (var job in All) job.EndForNow();
         lock (_gate) Monitor.PulseAll(_gate);
+        return new(Task.Run(CloseAsync));
+    }
+
+    private async Task CloseAsync()
+    {
+        FolderWatcher? watcher;
+        lock (_gate) { watcher = _watcher; _watcher = null; }
+        watcher?.Dispose();
         await Ready.ConfigureAwait(false);
         await _cleaning.ConfigureAwait(false);
         await Task.WhenAll(All.Select(j => j.Completion)).ConfigureAwait(false);
-        await Task.Run(Behind.Dispose).ConfigureAwait(false);
+        Behind.Dispose();
+        await _dropping.ConfigureAwait(false);
         await _lookAtOthers.DisposeAsync().ConfigureAwait(false);
         await _tell.DisposeAsync().ConfigureAwait(false);
         lock (_files) _shelf.Dispose();
@@ -1139,15 +1181,15 @@ public sealed class FileJobs : IAsyncDisposable
             {
                 if (paper.Kind != ".job" || paper.Owner == _shelf.Session) continue;
                 // On this side of the lock a new diary is held as soon as it can be seen.
-                using var held = Changing(() => Shelf.Hold(paper.File), true);
+                using var held = Changing(() => Shelf.Hold(paper.File));
                 if (held == null) continue;   // a job of another running app
                 bool? isDone = false;
                 // One file that cannot be read must not hide the others. It stays where it is.
                 try { isDone = Recover(paper, held); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or ArgumentException or IndexOutOfRangeException or OverflowException) { }
                 lock (_files) if (isDone == false) _setAside.Add(paper.Name);
             }
-            Changing(FreeClaims, true);
-            Changing(() => { DropEmpty(null); return 0; }, true);
+            Changing(FreeClaims);
+            Changing(() => { DropEmpty(null); return 0; });
             foreach (string file in _shelf.Late()) Behind.Add(() => SortOutLate(file));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -1167,7 +1209,7 @@ public sealed class FileJobs : IAsyncDisposable
             else _shelf.Release(paper.File);
         }
         _shelf.Tidy(papers);
-        Refresh(true, true);
+        Refresh(true);
         return 0;
     }
 
@@ -1209,14 +1251,62 @@ public sealed class FileJobs : IAsyncDisposable
         using var held = Shelf.Hold(file);
         if (held == null) return;   // that app is alive
         var lines = Journal.ReadLines(held);
-        if (WasOff(lines))
+        bool wasOff = WasOff(lines);
+        var open = new Dictionary<int, bool>();
+        // For what follows here, and for the next start if it does not get that far.
+        void Note()
         {
-            var recovery = new Recovery(Options.Disk, Options.Trash, lines, held, true, NewTrail());
+            string[] line = Journal.Settling(lines.Count(l => l[0] == "P"), open);
+            if (lines[^1].SequenceEqual(line)) return;
+            held.Write(System.Text.Encoding.UTF8.GetBytes(Journal.Encode(line)));
+            held.Flush(true);
+            lines.Add(line);
+        }
+        if (!wasOff)
+        {
+            var trail = NewTrail();
+            var fresh = Recovery.Unsettled(lines);
+            var failed = Behind.WriteNow([.. fresh.Where(p => !p.IsWrong).SelectMany(p => trail.From(p.Target))]).ToLookup(f => f.Path, f => f.Kind);
+            foreach (var part in fresh)
+            {
+                var kinds = trail.From(part.Target).SelectMany(at => failed[at]).ToList();
+                open[part.Number] = part.IsWrong || kinds.Any(k => k != ProblemKind.Locked);
+            }
+            Note();
+            // That the disk takes it now proves nothing: it may have said no already, to an app that did not live to write that down, and some systems say it once only.
+            // So what is really there is compared with the original.
+            bool later = false;
+            try
+            {
+                foreach (var part in fresh)
+                    if (!open[part.Number])
+                        if (Behind.IsThere(part, trail) is not { } isThere) continue;
+                        else if (isThere) open.Remove(part.Number);
+                        else open[part.Number] = true;
+            }
+            catch (Behind.LaterException) { later = true; }
+            Note();
+            // Somebody needs the disk now. What is done is written down, and the rest comes after that.
+            if (later) { Behind.Add(() => { Thread.Sleep(50); SortOutLate(file); }); return; }
+        }
+        if (wasOff || open.ContainsValue(true))
+        {
+            var recovery = new Recovery(Options.Disk, Options.Trash, lines, held, wasOff, NewTrail());
             if (!recovery.Run()) return;
             Report(recovery.Problems, file);
+            foreach (int number in open.Where(o => o.Value).Select(o => o.Key).ToList()) open.Remove(number);
         }
-        else Behind.WriteNow([.. Recovery.Unsettled(lines).Select(p => p.Target)]);
+        // Somebody has these for themselves. The diary stays, and the next start tries again.
+        if (open.Count > 0) { Note(); return; }
         Drop(file);
+    }
+
+    /// <summary>The job of a dead app is sorted out, but its copies are not certainly on the disk. That goes on behind, with a diary of its own (SortOutLate), so that nothing can come between.</summary>
+    private void KeepLate(List<string[]> lines, Shelf.Paper paper)
+    {
+        if (Recovery.Unsettled(lines).Count == 0) return;
+        string late = Path.ChangeExtension(paper.File, ".late");
+        Changing(() => { _shelf.Write(late, string.Concat(lines.Append(["E"]).Select(l => Journal.Encode(l)))); return 0; });
     }
 
     /// <summary>false: not in this run. null: soon, another app has something of it in hand.</summary>
@@ -1227,20 +1317,20 @@ public sealed class FileJobs : IAsyncDisposable
         var loose = lines.Any(l => l[0] == "E") ? Recovery.Unsettled(lines) : null;
         if (loose != null && (loose.Count == 0 || !WasOff(lines)))
         {
-            if (loose.Count > 0) Behind.Write([.. loose.Select(p => p.Target)]);
+            KeepLate(lines, paper);
             _shelf.Delete(paper.File);
             return true;
         }
         if (lines.FirstOrDefault(l => l[0] == "O")?[1] is { } continues)
         {
             var old = _shelf.List()?.FirstOrDefault(p => p.Name == continues);
-            if (lines.Any(l => l[0] == "o")) { if (old != null) Changing(() => _shelf.Delete(old.File), true); }
+            if (lines.Any(l => l[0] == "o")) { if (old != null) Changing(() => _shelf.Delete(old.File)); }
             else if (old != null) { _shelf.Delete(paper.File); return true; }   // it had not begun, and that file says it all
         }
         var recovery = new Recovery(Options.Disk, Options.Trash, lines, held, WasOff(lines), NewTrail());
         if (!recovery.Run()) return false;   // a drive is not there now: next time
         Report(recovery.Problems, paper.File);
-        if (!WasOff(lines) && Recovery.Unsettled(lines) is { Count: > 0 } fresh) Behind.Write([.. fresh.Select(p => p.Target)]);
+        if (!WasOff(lines)) KeepLate(lines, paper);
         if (recovery.OnlyLeftovers) { _shelf.Delete(paper.File); return true; }
         var step = recovery.Step;
         string number = paper.Name.Split('-')[0];
@@ -1293,8 +1383,8 @@ public sealed class FileJobs : IAsyncDisposable
                 }
             }
             _shelf.Delete(paper.File);
-            Refresh(true, true);
+            Refresh(true);
             return true;
-        }, true);
+        });
     }
 }

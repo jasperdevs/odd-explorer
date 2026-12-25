@@ -338,6 +338,7 @@ internal sealed class JobsPanel : Border
         ProblemKind.WriteError => Words.T("It could not be written. The drive may be damaged or write-protected."),
         ProblemKind.CheckFailed => Words.T("The copy was not the same as the original, so it was removed. The original is still there."),
         ProblemKind.MayBeTorn => Words.T("This copy may not be complete, or may have errors. It was left as it is, so please look at it."),
+        ProblemKind.CopyNotSafe => Words.T("Not deleted: its copy isn't safely on the disk yet. Try again in a moment."),
         ProblemKind.DriveGone => Words.T("The drive or the network went away. The originals are still there."),
         ProblemKind.NameNotAllowed => Words.T("That drive does not take this name"),
         ProblemKind.TooLargeForDrive => Words.T("That drive takes no files over 4 GB"),

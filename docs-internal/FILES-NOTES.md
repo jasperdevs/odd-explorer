@@ -51,7 +51,7 @@ still does after the last byte (closing a file on a slow drive, a virus scanner)
 its source is done, and stays.
 
 **One count.** `DoneCount`/`DoneFolders` and `UndoStep.Count`/`Folders` count what was chosen and done, without what was skipped or failed. The step has
-the number of folders at the end of its line `N`; older versions do not read it.
+the number of folders at the end of its line `N`.
 
 **Nobody is refused a copy because of that work.** From its name on a copy belongs to the person: they open it, start it, rename its folder,
 delete it, while `Behind` still flushes it. On Windows, to flush a file it must be open for writing, and most programs do not open what somebody
@@ -72,18 +72,47 @@ Linux and Mac refuse nobody a file that is open. But they do not start a program
 is closed before it gets its name, and later it is only opened for reading. `NeighborTests` has all of this. It allows a few refusals: files that .NET
 had copied, without us, were refused 3 to 6 times in 130,000 openings on the owner's PC, most likely because of the virus scanner.
 
-**When the power goes away before that.** The diary of such a copy lives on as `.late` until all is on the disk (a line `Y` counts what is).
-After a crash of the app alone the system still has everything, and the next start only flushes. After the power was gone (the diary has
-the time the computer was started) every copy that was not settled is compared with its original: same date, but shorter or with
-zeros where the original has none means torn, and it is copied again without a question. Anything else in it is somebody's work and stays.
+**When the power goes away before that.** The diary of such a copy lives on as `.late` until all is on the disk.
+What it says is what is NOT proven: `Y n "3 7!"` means that of the first n copies all are on the disk, but 3 is still open, and 7 is known to be wrong.
+Everything that is not proven stays open, whatever the reason: the disk said no, the file was locked, the app was closed meanwhile, the drive is away.
+Trying to flush a second time proves nothing: Linux
+reports an error once and then forgets it. So a copy that is known to be wrong is made again from its original, now or at the next start, also without a power cut.
+After a crash of the app alone the system still has everything, and the next start flushes. That proves nothing yet: the disk may have said no to the app that
+died, and some systems say it once only. So what is there is read back and compared with the original (`Behind.IsThere`). The same for copies on another drive that
+were on the disk, but not read back yet when the app was closed. Whoever needs the disk goes first; then it begins again with what is left.
+**A drive that is gone** is something else than a copy that somebody deleted, though both are only "not found". The path does not tell: on Linux and Mac its start is
+always there. So a copy knows the number of its drive, and the folder where the drive was has another one then (`Behind.IsDriveThere`). At a start the number may be new,
+and `Disk.IsAway` goes by the place (`/media/…`, a letter). Its copies stay open in the diary until a start with the drive (for 60 days).
+When the app is closed, nothing is taken into the work behind any more (`Behind.Dispose`); a job that ends then leaves its diary for the next start.
+After the power was gone (the diary has the time the computer was started) every copy that was not settled is compared with its original: same date, but shorter or
+with zeros where the original has none means torn, and it is copied again without a question. Anything else in it is somebody's work and stays.
 Original and copy can have another name or place by then: `Trail` follows both through the papers in the journal folder, also to another drive.
 When no original is found, and the copy is too short or has an empty sector, the person is told (`Job.IsReport`, `MayBeTorn`, a `.report` file until
 `Forget`). Such a copy is never deleted: it may be all there is.
 
+**The gate.** Every repair that deletes a copy or puts a new one in its place goes through one method, `Renewal.Remove`, and it reads the file: each part has to be the same as in the
+original at that place, or zeros, or missing at the end. Then nothing can be lost with it, whoever it belongs to. If anything else is in it, nothing is touched, and
+the file is told (`MayBeTorn`). So a copy that a cable has really spoiled, with other bytes, is told and not made again: that is less bad than work that is gone.
+(Some programs write into a file and put its date back; VeraCrypt does with a container. By date and number alone that was taken for a bad copy.) On Windows the file is
+held from before it is read until it is gone, and nobody can write into it (`Disk.DeleteWhen`). Elsewhere it is looked at once more right before it goes.
+
+What is known otherwise only says where to look, and makes the gate stricter. It is needed too: by its content alone, a shorter version of a text would pass for a torn
+copy of the longer one.
+- A trail also leads to what had the place before, in the trash say. So the diary has a line `n part mark size date` for each copy. The mark is the number that the system gave to it and
+  its date (`Disk.Mark`); size and date are those of the original when it was read (the job may have replaced it after the line `P`). Linux gives a number again when its file is gone, so there the date of creation belongs to it too. Not on Windows: a file that takes the name of
+  one that is just gone gets the date of creation of that one ("tunneling"). Away from its own path only a file with the same mark is mended. A drive that gives no
+  numbers leaves the path: what is there is mended, never deleted, and what was moved is only told.
+- The original must have exactly the size and date of then. That is not enough when it is a copy itself (A to B, B to C): B can be torn too, with the right date.
+  So nothing is made from a copy that is not proven; its own original is asked (`Trail.Originals`), and when that is gone, both are told.
+- What was written before it got its name (a move to another drive) is whole, and is never mended.
+
 **An original goes only when its copies are on the disk** (`Behind.WaitForCopiesOf`): before it is deleted for good, goes to the trash, or makes room for
 something else. That also counts for copies of a job that still runs, and for those of another app, which are written from here. An original
 that was renamed or moved meanwhile is known by its old names (`NamesOf`). Renaming and moving wait for nothing. A copy that gets another name before it was
-flushed is flushed there. On the owner's PC the wait is about half a second for a copy of 1 GB, and nothing that can be measured for 2,000 small files.
+flushed is flushed there. When the disk could not take the copy, or another program keeps it from us for 3 s, the original stays: the problem is
+`CopyNotSafe`. That also counts for a copy that was given up long ago; it is tried once more then. Who asks again after that gets the original deleted, because
+another program can hold a copy for days. While a wrong copy waits to be made again, asking again does not help.
+On the owner's PC the wait is about half a second for a copy of 1 GB, and nothing that can be measured for 2,000 small files.
 What is left: who copies, deletes the original or renames the copy with *another* program, and loses the power within the same few seconds, can lose that
 file. That is so with every file manager, and here for a shorter time.
 
@@ -160,8 +189,12 @@ The window and the commands may run at once. The files in the journal folder are
   system itself says when that has ended, and the claims are free again.
 - `lock` is held for the moment of a change, and before each change the folder is read again. When it cannot be had within 2 s the work goes on:
   the rename still decides.
-- `NextUndo`, `NextRedo` and `Interrupted` ask for the date of the folder and read it only when that has changed. Only the heads of the steps
-  are in memory; the rest is read when the step is used. The first listener of `Changed` starts a `FolderWatcher` on the folder.
+- The window asks for `NextUndo` at each change, so it only gets what is in memory (`_gate`, with which nobody asks the disk). That starts a look on another thread
+  (`LookBehind`): it asks for the date of the folder and reads it only when that has changed. One look at a time, so a folder that hangs holds one thread. Only the heads of
+  the steps are in memory; the rest is read when the step is used.
+- `Undo()` only notes in its job which step it wants, and the job takes it (`Choose`). It takes this one or none (`Job.FoundNothing`): what is in memory may be old, and nobody
+  has asked for another one. Also none when another app has done something newer since. What this app itself has finished since then does not matter, as before.
+- The first listener of `Changed` starts a `FolderWatcher` on the folder.
 - When an app dies, any other one sorts out what it left: within about 2 s when it is running, or at its start. Order: the diary first
   (`Recover`), then the claims (`FreeClaims`). New steps are written before old files go: cut in between there is one too many, and the token tells.
 - The system closes the files of a killed app a moment later. Who starts just then looks again for at least 0.25 s and 15 times, only when another app is at work.
@@ -190,6 +223,23 @@ there is no trash then, and deleting asks.
   drives, cloud files, a real drive that is pulled out, a real power cut.
 - Known limit: we cannot make *another* program wait. When that deletes an original in the seconds before our copy is on the disk, and the power goes
   away then, the copy can be torn and there is nothing to mend it from. The next start names it (`MayBeTorn`).
+- Known limit, nothing is lost: files are copied out of a folder to where that folder is, one of them has its name, and the answer is "Replace" (`home/d/e/d` to `home`). When
+  the app dies in the middle of that, the originals are in the trash with their folder. The next start does not find them and keeps the finished hidden copy, as it may be all
+  there is. After Undo the folder is back, and the hidden file (`.oddexplorer-part`) stays. Seed 10666650.
+- Known limit: somebody writes into a copy with another program, on a disk that does not take what is written, after the app has said that this copy may not be complete. When the
+  power goes away then, what they wrote is lost. We did not write it and cannot flush it for them. Seed 11582119.
+- `RandomTests` make no exception for these two: with those seeds they fail, and once in some thousand rounds they can fail with another seed for the same reasons. Look
+  at what is missing before you call it one of these.
+- Two apps that undo and do again at the same moment, over and over: in 5 of 600 rounds one of them took a step before the newer one, and said that a file is gone. It changed
+  nothing, and the same Undo worked right after. No content was missing in any round, and all folders were as before in the end. Probably `Claim`: it looks for steps of others
+  that are newer than the newest one known when Undo was pressed, but not for one that came in between.
+- Known limit: a copy that the disk could not take was undone (so it is in the trash), that undo can not be done again any more, the app was started anew and the
+  power goes away. Then no paper says where the copy went, and "put back" can bring a torn one without a word. The original is where it was.
+- What a person copies with *another* program, or with us in the first moments after a start, from a torn copy that has not been mended yet, is torn as well.
+- Linux and Mac: who writes into a wrong copy in the last microseconds before it is replaced (after it was looked at for the last time) can lose that. No system call
+  there deletes a file only if nobody has touched it.
+- Two apps at once: one deletes an original and hears that the disk did not take the copy of the other. The original stays, but the other app is not told, and
+  may count its copy as safe.
 - `FolderWatcher`: no system says for certain that an empty folder that is open has gone. So the folder itself is looked at each second on drives of
   this computer, and every 5 s on others.
 - Power cuts: we flush and trust the drive. Drives that lie about that can lose what they confirmed. On macOS a rename is flushed with
@@ -211,7 +261,9 @@ xunit.v3, an executable. The usual run takes about a minute. `StepTests` do each
 step fails, is the last one before the app is killed (before and after the step), or loses the drive. `RandomTests` do random work with
 random faults: every file has its own content, and none may be gone unless a question said so. `KillTests` really kill a child process,
 also one that undoes while a window does the same. `TornTests` end the power while a copy is not on the disk yet and something else has been done with
-it or its original. `SharedTests` have two apps in one folder, and let one die at any step.
+it or its original, or while the disk could not take it. In every third job of `RandomTests` something also goes wrong behind the job (writing, reading back, or a
+file that another program has); what could not be written is zeros after the next power cut, however often it is flushed again. `GateTests` try the gate alone, also while
+somebody writes. `SharedTests` have two apps in one folder, and let one die at any step.
 
 The tests run at low priority. When other programs use the whole processor, their threads are ready to run but wait seconds for a turn, and the
 whole run takes 5 to 10 minutes instead of 1 to 2. That is no hang. So limits are in `Fair` seconds, which only count while our threads get

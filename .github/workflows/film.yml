@@ -77,7 +77,7 @@ jobs:
       - name: Build the camera
         run: dotnet build tools/film -c Release -o camera
       - name: Get what Linux needs
-        run: bash scripts/apt.sh xvfb openbox picom xdotool dbus-x11 x11-xserver-utils python3-dbus python3-gi libxext6 adwaita-icon-theme libgdk-pixbuf-2.0-0 librsvg2-common shared-mime-info libpoppler-glib8 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav fonts-cantarell fonts-noto-core
+        run: bash scripts/apt.sh x11-utils xvfb openbox picom xdotool dbus-x11 x11-xserver-utils python3-dbus python3-gi libxext6 adwaita-icon-theme libgdk-pixbuf-2.0-0 librsvg2-common shared-mime-info libpoppler-glib8 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav fonts-cantarell fonts-noto-core
       - name: Film
         env:
           ONLY: ${{ inputs.only }}

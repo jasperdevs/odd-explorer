@@ -149,8 +149,12 @@ internal sealed unsafe class LinuxHands : Hands
                 if (!facts.TryGetValue("WIDTH", out string? width) || int.Parse(width) < 2)
                     continue;
                 string title = Run("xdotool", "getwindowname", id).Trim();
+                // With a compositor the shadow is a part of the window: left, right, top, bottom.
+                int[] shadow = [.. Run("xprop", "-id", id, "_GTK_FRAME_EXTENTS").Split('=').ElementAtOrDefault(1)?.Split(',').Select(int.Parse) ?? []];
+                if (shadow is not [_, _, _, _])
+                    shadow = [0, 0, 0, 0];
                 if (found.All(one => one.Id != nint.Parse(id)))
-                    found.Add(new AppWindow(nint.Parse(id), title, new Box(int.Parse(facts["X"]), int.Parse(facts["Y"]), int.Parse(width), int.Parse(facts["HEIGHT"])), 1));
+                    found.Add(new AppWindow(nint.Parse(id), title, new Box(int.Parse(facts["X"]) + shadow[0], int.Parse(facts["Y"]) + shadow[2], int.Parse(width) - shadow[0] - shadow[1], int.Parse(facts["HEIGHT"]) - shadow[2] - shadow[3]), 1));
             }
         }
 

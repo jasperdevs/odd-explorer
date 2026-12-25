@@ -284,7 +284,9 @@ struct Step {
 }
 
 /// Paths that changed, as the system reported them, each with what the disk says now: the index is made to agree,
-/// in one go with nobody in between. Gives whether anything changed, and the new folders that have to be read.
+/// in one go with nobody in between. Gives whether anything changed, the new folders that have to be read, and the
+/// folders with a new name or place that have to be caught up with: what changed in them shortly before was
+/// reported with their old path, where the disk has nothing any more, and a scan may have looked there too.
 pub fn index_apply(ask: &mut Ask, call: &Call) -> Result<Answer> {
     let kept = INDEXES.get(ask.number()?)?;
     let steps = ask.list(|ask| {
@@ -301,10 +303,13 @@ pub fn index_apply(ask: &mut Ask, call: &Call) -> Result<Answer> {
     let index = &mut *index;
     let rules = Rules::new(!index.case_sensitive, &excluded, mounts, &[]);
     let before = index.version;
-    let mut new_folders = Vec::new();
+    let (mut new_folders, mut moved) = (Vec::new(), Vec::new());
     for step in &steps {
         if let Some((old, old_now, old_gone)) = &step.old {
-            if renamed(index, &rules, step, old, old_now.is_some()) {
+            if let Some(id) = renamed(index, &rules, step, old, old_now.is_some()) {
+                if index.flags(id) & (FOLDER | NO_ENTER) == FOLDER {
+                    moved.push(path_of(index, id));
+                }
                 continue;
             }
             agree(index, &rules, old, old_now.as_ref(), *old_gone, None, &mut new_folders);
@@ -312,32 +317,34 @@ pub fn index_apply(ask: &mut Ask, call: &Call) -> Result<Answer> {
         agree(index, &rules, &step.place, step.now.as_ref(), step.gone, step.spelled.as_deref(), &mut new_folders);
     }
     let changed = index.version != before;
-    Ok(Answer::new().yes(changed).list(new_folders.iter(), |to, path| to.bytes(&bytes_of(path))))
+    let answer = Answer::new().yes(changed).list(new_folders.iter(), |to, path| to.bytes(&bytes_of(path)));
+    Ok(answer.list(moved.iter(), |to, path| to.bytes(path)))
 }
 
-/// A rename keeps what the index knows below a folder. Only done when the disk agrees that it happened.
-fn renamed(index: &mut Index, rules: &Rules, step: &Step, old: &Place, old_is_there: bool) -> bool {
-    let Some(now) = &step.now else { return false };
+/// A rename keeps what the index knows below a folder. Only done when the disk agrees that it happened: then the
+/// number of the entry comes back.
+fn renamed(index: &mut Index, rules: &Rules, step: &Step, old: &Place, old_is_there: bool) -> Option<i32> {
+    let now = step.now.as_ref()?;
     // Where capitals don't count, a rename that only changes them leaves the old path "there".
     let only_capitals = !index.case_sensitive && crate::fold::same_without_capitals(&old.path, &step.place.path);
     if old_is_there && !only_capitals {
-        return false;
+        return None;
     }
-    let Some(mut id) = index.find_path(&old.path).filter(|&id| index.flags(id) & ROOT == 0) else { return false };
+    let mut id = index.find_path(&old.path).filter(|&id| index.flags(id) & ROOT == 0)?;
     let folder = index.is_folder(id);
     if folder != (now.flags & FOLDER != 0) {
-        return false;
+        return None;
     }
-    let Some(above) = open_folder(index, &step.place) else { return false };
+    let above = open_folder(index, &step.place)?;
     let name = step.spelled.as_deref().unwrap_or(&step.place.name);
     if name.is_empty() {
-        return false;
+        return None;
     }
     if let Some(other) = index.find(above, name).filter(|&other| other != id) {
         index.remove(other); // it was written over
     }
     if !index.is_valid(id) {
-        return false; // it lay below what was written over
+        return None; // it lay below what was written over
     }
     let enter = !folder || (now.enter && !rules.keeps_out(name, &step.place.path));
     if index.parent(id) != above {
@@ -353,7 +360,7 @@ fn renamed(index: &mut Index, rules: &Rules, step: &Step, old: &Place, old_is_th
         index.set_flag(id, NO_ENTER, true);
         index.set_flag(id, LISTED, false);
     }
-    true
+    Some(id)
 }
 
 /// Makes the index say about one path what the disk says.

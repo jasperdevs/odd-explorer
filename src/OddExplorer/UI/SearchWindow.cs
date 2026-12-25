@@ -584,7 +584,7 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
     private void OpenChosen()
     {
         var chosen = _list.Chosen;
-        if (chosen.Count > 10 && !Ask("Open them all?", Words.T("You have chosen {0} files.", Words.Number(chosen.Count)), "Open all", danger: false))
+        if (chosen.Count > 10 && !Ask("Open them all?", Words.T("You have selected {0} files.", Words.Number(chosen.Count)), "Open all", danger: false))
             return;
         foreach (var row in chosen)
         {

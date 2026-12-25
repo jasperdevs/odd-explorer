@@ -71,7 +71,7 @@ class FileJobs(FileJobsOptions options) : IAsyncDisposable       // DisposeAsync
     UndoStep? NextUndo, NextRedo;  Job? Undo();  Job? Redo()     // also after a restart; at most 50 steps; one list for all apps and commands with this JournalFolder
     Task Ready;  IReadOnlyList<InterruptedJob> Interrupted       // what was cut off the last time. Before Ready has ended, NextUndo and NextRedo can say null because nobody has looked yet
 class FileJobsOptions { required string JournalFolder; ITrash Trash = Trash.System; IShortcuts? Shortcuts; bool Verify = true; TimeProvider Clock }
-record UndoStep(JobKind Kind, int Count, string FirstName)
+record UndoStep(JobKind Kind, int Count, string FirstName) { string? Folder, From; DateTime StartedUtc }   // Folder null: not known (steps of older versions, Restore)
 class InterruptedJob { JobKind Kind; string? ToFolder; DateTime StartedUtc; IReadOnlyList<string> Sources; bool HasFinal; Job Continue(); Job? Undo(); void Forget(); }
                                                                  // HasFinal: some of it is gone for good, or may be. Undo: null when nothing can be taken back; older steps are not touched
                                                                  // Continue, Undo, Forget: InvalidOperationException when another app or command has answered already
@@ -81,6 +81,7 @@ class Job                                                        // every proper
     long Items, ItemsDone, Bytes, BytesDone; double BytesPerSecond; TimeSpan? Left
     IReadOnlyList<string> Sources                                // full paths it was started with; New: what it was to make; Restore: the places in the trash; Undo, Redo: empty
     UndoStep? TakenBack                                          // Undo, Redo, when ended: the step it worked on, if anything of it was really taken back; else null
+    bool HasChanged, CanUndo                                     // when ended. HasChanged false: all was skipped, nothing on the disk is another way
     IReadOnlyList<Problem> Problems; IReadOnlyList<string> Results; Question? Question; Task Completion
     bool IsChecking; Task Checked     // a copy is Done when all files have their names. Behind it the disk is still written, and on another drive the copy is read back. If that
                                       // finds something, the job becomes DoneWithProblems after all. Checked ends when it is over (or at once); a command that exits should wait for it

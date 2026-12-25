@@ -318,9 +318,9 @@ internal sealed class CoreIndex : IDisposable
 
     /// <summary>
     /// Makes the index agree with the disk about these paths, in one go. Gives whether anything changed, and the
-    /// new folders that have to be read.
+    /// new folders that have to be read, and the folders with a new name or place that have to be caught up with.
     /// </summary>
-    public (bool Changed, string[] NewFolders) Apply(IReadOnlyCollection<Step> steps, IReadOnlyCollection<string> excluded, IReadOnlyCollection<string> mounts)
+    public (bool Changed, string[] NewFolders, string[] Moved) Apply(IReadOnlyCollection<Step> steps, IReadOnlyCollection<string> excluded, IReadOnlyCollection<string> mounts)
     {
         Question ask = new Question().Kept(_kept).List(steps, static (ask, step) =>
         {
@@ -333,7 +333,8 @@ internal sealed class CoreIndex : IDisposable
             Write(ask, step.OldNow);
             ask.Yes(step.OldGone);
         }).List(excluded, Text).List(mounts, Text);
-        return Border.Run("index_apply", ask, static (ref Answer answer) => (answer.Yes(), answer.List(static (ref Answer one) => Units(ref one))));
+        return Border.Run("index_apply", ask, static (ref Answer answer) =>
+            (answer.Yes(), answer.List(static (ref Answer one) => Units(ref one)), answer.List(static (ref Answer one) => Units(ref one))));
     }
 
     /// <summary>The biggest files, everywhere or below a folder, in no order. Null when that folder is not in the index.</summary>

@@ -11,19 +11,24 @@ using CheckBox = System.Windows.Controls.CheckBox;
 namespace OddExplorer.Explorer;
 
 /// <summary>
-/// A file is there already. Both are shown with what is different, and each answer says what it does. Closing the window is
-/// no answer to do anything: the file is left out.
+/// A file is there already. Both are shown with what is different, and each answer says what it does. Escape and Cancel stop all
+/// of it, as everywhere. What has arrived until then stays, and Undo takes it back.
 /// </summary>
 internal sealed class QuestionDialog : Window
 {
     private readonly Question _question;
     private readonly CheckBox _all;
     private bool _answered;
+#if WINDOWS
+    private const double BoxEdge = -8; // the box of WPF-UI has room around it
+#else
+    private const double BoxEdge = 0;
+#endif
 
-    public QuestionDialog(Question question, string? toFolder)
+    public QuestionDialog(Question question, string? toFolder, JobKind kind = JobKind.Copy)
     {
         _question = question;
-        Width = 520;
+        Width = question.Kind == QuestionKind.Exists && question.MoreLikeThis > 0 ? 640 : 560; // all answers stand in one row
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
@@ -60,15 +65,15 @@ internal sealed class QuestionDialog : Window
             both.ColumnDefinitions.Add(new ColumnDefinition());
             both.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
             both.ColumnDefinitions.Add(new ColumnDefinition());
-            var left = Side("The one you bring", question.Source, target);
-            var right = Side("The one that is there", target, question.Source);
+            var left = Side(kind == JobKind.Move ? "The one you are moving" : kind == JobKind.Copy ? "The one you are copying" : "The new one", question.Source, target);
+            var right = Side("The one already there", target, question.Source);
             Grid.SetColumn(right, 2);
             both.Children.Add(left);
             both.Children.Add(right);
             body.Children.Add(both);
         }
 
-        _all = new CheckBox { Content = Words.T("Do this for the other {0} too", Words.Number(question.MoreLikeThis)), FontSize = Sizes.Text, Margin = new Thickness(0, 16, 0, 0), Visibility = question.MoreLikeThis > 0 && question.Kind != QuestionKind.DeleteForever ? Visibility.Visible : Visibility.Collapsed };
+        _all = new CheckBox { Content = Words.Count(question.MoreLikeThis, "Do the same with the other one", "Do the same with the other {0}"), FontSize = Sizes.Text, Margin = new Thickness(BoxEdge, 16, 0, 0), Visibility = question.MoreLikeThis > 0 && question.Kind != QuestionKind.DeleteForever ? Visibility.Visible : Visibility.Collapsed };
         body.Children.Add(_all);
 
         UIElement[] answers = question.Kind switch
@@ -83,7 +88,11 @@ internal sealed class QuestionDialog : Window
             _ => [Answer("Skip", Choice.Skip), Answer("Download", Choice.Continue, does: true)]
         };
         var root = new DockPanel();
-        var footer = WindowParts.Footer(null, answers);
+        // Stopping everything stands apart from the answers about this file.
+        UIElement? stop = question.Kind == QuestionKind.DeleteForever ? null : WindowParts.Answer("Cancel", Close);
+        if (stop is FrameworkElement apart)
+            apart.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
+        var footer = WindowParts.Footer(stop, answers);
         DockPanel.SetDock(footer, Dock.Bottom);
         root.Children.Add(footer);
         root.Children.Add(body);
@@ -101,7 +110,7 @@ internal sealed class QuestionDialog : Window
         Closed += (_, _) =>
         {
             if (!_answered)
-                _question.Answer(_question.Kind == QuestionKind.DeleteForever ? Choice.Cancel : Choice.Skip, false);
+                _question.Answer(Choice.Cancel, false);
         };
     }
 
@@ -118,7 +127,7 @@ internal sealed class QuestionDialog : Window
         if (choice == Choice.Replace)
             button.ToolTip = Words.T(Words.OnWindows ? "The one that is there goes to the Recycle Bin." : "The one that is there goes to the Trash.");
         if (choice == Choice.ReplaceOlder)
-            button.ToolTip = Words.T("Replaces the one that is there only when the one you bring is newer.");
+            button.ToolTip = Words.T("Replaces the one that is there only when the new one is newer.");
         return button;
     }
 

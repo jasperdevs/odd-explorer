@@ -1,0 +1,196 @@
+using OddExplorer.Explorer;
+using OddExplorer.Files;
+using OddExplorer.Services;
+using Xunit;
+
+namespace OddExplorer.Tests;
+
+/// <summary>Undo takes back what somebody means, says what it was, and nothing says "done" that was not done.</summary>
+public class UndoTests
+{
+    private static void With(string folder, Action<ExplorerWindow, MadeUpFiles> test) => AppThread.Run(() =>
+    {
+        AppThread.UseLook(AppThread.Looks[0], dark: true);
+        using var files = new MadeUpFiles();
+        var window = new ExplorerWindow(files.Space, [Location.Folder(files.PathOf(folder))]);
+        window.Show();
+        try
+        {
+            AppThread.Until(() => window.Active.Items.Count > 0 && !window.Active.IsLate, "The folder did not come.");
+            AppThread.Settle();
+            test(window, files);
+        }
+        finally
+        {
+            window.Close();
+            AppThread.Settle();
+        }
+    });
+
+    private static void Finished(MadeUpFiles files, int jobs)
+    {
+        AppThread.Until(() => files.Space.Jobs.All.Count >= jobs && files.Space.Jobs.All.All(job => job.IsFinished), "The job did not end.");
+        AppThread.Wait(100);
+    }
+
+    private static void GoTo(ExplorerWindow window, Location place)
+    {
+        window.Active.Go(place);
+        AppThread.Until(() => !window.Active.IsLate, "It did not open.");
+        AppThread.Settle();
+    }
+
+    /// <summary>Copies two invoices into the letters, which are open then.</summary>
+    private static string[] CopyTwo(ExplorerWindow window, MadeUpFiles files)
+    {
+        window.Active.Items.Select(window.Active.Items.Items.Where(item => item.Name.StartsWith("Invoice 2026", StringComparison.Ordinal)));
+        window.Commands.Copy(cut: false);
+        GoTo(window, Location.Folder(files.PathOf("Documents/Letters")));
+        window.Commands.Paste();
+        Finished(files, 1);
+        string[] copies = [files.PathOf("Documents/Letters/Invoice 2026-02 Lindner.txt"), files.PathOf("Documents/Letters/Invoice 2026-03 Lindner.txt")];
+        Assert.All(copies, copy => Assert.True(File.Exists(copy)));
+        return copies;
+    }
+
+    [Fact]
+    public void WhenAllWasSkippedNothingWasCopied() => With("Documents/Taxes", (window, files) =>
+    {
+        string[] copies = CopyTwo(window, files);
+        Assert.True(window.OffersUndo);
+        window.AnswerForTests = question => question.Answer(Choice.Skip);
+        window.Commands.Paste();
+        Finished(files, 2);
+        Assert.Equal("Nothing was changed", window.Said);
+        Assert.False(window.OffersUndo);
+        Assert.All(copies, copy => Assert.True(File.Exists(copy)));
+    });
+
+    [Fact]
+    public void CancelStopsTheRestToo() => With("Documents/Taxes", (window, files) =>
+    {
+        CopyTwo(window, files);
+        int asked = 0;
+        window.AnswerForTests = question =>
+        {
+            asked++;
+            var dialog = new QuestionDialog(question, files.PathOf("Documents/Letters"));
+            dialog.Show();
+            AppThread.Settle();
+            dialog.Close();
+        };
+        window.Commands.Paste();
+        Finished(files, 2);
+        Assert.Equal(1, asked);
+        Assert.Equal(JobState.Canceled, files.Space.Jobs.All[1].State);
+        Assert.Equal("Stopped", window.Said);
+    });
+
+    [Fact]
+    public void WhatHappenedInAnotherFolderIsAskedAbout() => With("Documents/Taxes", (window, files) =>
+    {
+        string[] copies = CopyTwo(window, files);
+        GoTo(window, Location.Folder(files.PathOf("Pictures")));
+        window.SaysYes = false;
+        window.Commands.Undo();
+        AppThread.Wait(200);
+        Assert.Single(files.Space.Jobs.All);
+        Assert.All(copies, copy => Assert.True(File.Exists(copy)));
+
+        window.SaysYes = true;
+        window.Commands.Undo();
+        Finished(files, 2);
+        Assert.All(copies, copy => Assert.False(File.Exists(copy)));
+        Assert.Equal("Undone: copying 2 files to Letters", window.Said);
+        // It was a slip after all.
+        Assert.True(window.OffersUndo);
+        window.TakeBack();
+        Finished(files, 3);
+        Assert.All(copies, copy => Assert.True(File.Exists(copy)));
+        Assert.Equal("Done again: copying 2 files to Letters", window.Said);
+    });
+
+    [Fact]
+    public void InTheFolderItselfNobodyIsAsked() => With("Documents/Taxes", (window, files) =>
+    {
+        string[] copies = CopyTwo(window, files);
+        window.SaysYes = false; // would be a No
+        window.Commands.Undo();
+        Finished(files, 2);
+        Assert.All(copies, copy => Assert.False(File.Exists(copy)));
+        // Also where the files came from.
+        GoTo(window, Location.Folder(files.PathOf("Documents/Taxes")));
+        window.Commands.Redo();
+        Finished(files, 3);
+        Assert.All(copies, copy => Assert.True(File.Exists(copy)));
+    });
+
+    [Fact]
+    public void TheTrashShowsAtOnceWhatCameBack() => With("Documents/Taxes", (window, files) =>
+    {
+        var one = window.Active.Items.Items.First(item => !item.IsFolder);
+        window.Active.Items.Select([one]);
+        window.Commands.Delete();
+        Finished(files, 1);
+        GoTo(window, Location.Trash);
+        AppThread.Until(() => window.Active.Items.Count == 1, "The trash is not shown.");
+        Assert.Equal(System.Windows.Visibility.Visible, window.Active.TrashButtons.Visibility);
+        Assert.False(window.Active.TrashButtons.PutBack.IsEnabled);
+        window.Active.Items.Select([window.Active.Items.Items[0]]);
+        Assert.True(window.Active.TrashButtons.PutBack.IsEnabled);
+        window.SaysYes = false;
+        window.Commands.Undo();
+        AppThread.Until(() => window.Active.Items.Count == 0, "It still stands in the trash.");
+        Assert.True(File.Exists(one.Path));
+        Assert.Equal(System.Windows.Visibility.Collapsed, window.Active.TrashButtons.Visibility);
+    });
+
+    [Fact]
+    public void AnAddressThatIsNotThereCanBeMadeRight() => With("Documents/Taxes", (window, files) =>
+    {
+        string typed = files.PathOf("Documents/Taxs");
+        window.Address.StartTyping(typed);
+        window.Address.Enter(typed);
+        AppThread.Until(() => window.Said.Length > 0, "Nothing is said.");
+        Assert.Equal($"There is no {typed}", window.Said);
+        Assert.True(window.Address.IsTyping);
+        Assert.True(Finder.Same(files.PathOf("Documents/Taxes"), window.Active.Folder!));
+        Assert.True(window.Active.Items.Count > 0);
+    });
+
+    /// <summary>Nobody has to close the window for that: the computer can stop before.</summary>
+    [Fact]
+    public void OpenTabsAreRememberedAtOnce() => With("Documents/Taxes", (window, files) =>
+    {
+        GoTo(window, Location.Folder(files.PathOf("Pictures")));
+        window.AddTab(Location.Folder(files.PathOf("Music")));
+        AppThread.Settle();
+        Assert.Equal([Location.Folder(files.PathOf("Pictures")).Saved, Location.Folder(files.PathOf("Music")).Saved], files.Space.Explorer.Tabs.Select(tab => tab.Left));
+        Assert.Equal(1, files.Space.Explorer.CurrentTab);
+    });
+
+    [Fact]
+    public void ANarrowSearchBoxHasNoCutWords() => With("Documents/Taxes", (window, files) =>
+    {
+        window.Width = 1400;
+        AppThread.Settle();
+        Assert.Equal("Search in Taxes", window.SearchHint);
+        window.Width = window.MinWidth;
+        AppThread.Settle();
+        Assert.Equal("Search", window.SearchHint);
+    });
+
+    [Fact]
+    public void AfterARefusedNameTheOldOneStandsThere() => With("Documents/Taxes", (window, files) =>
+    {
+        var items = window.Active.Items;
+        var (first, second) = (items.Items.First(item => item.Name.Contains("2026-02", StringComparison.Ordinal)), items.Items.First(item => item.Name.Contains("2026-03", StringComparison.Ordinal)));
+        items.StartRename(first);
+        items.RenameBox!.Text = second.Name;
+        items.EndRename(true);
+        AppThread.Until(() => items.IsRenaming, "It cannot be made right.");
+        items.EndRename(false);
+        AppThread.Settle();
+        Assert.Equal(first.Name, items.ShownName(first));
+    });
+}

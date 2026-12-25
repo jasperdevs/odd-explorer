@@ -62,7 +62,7 @@ internal sealed class FindCommands(Home home, FileCommands files)
         Examples = ["largest", "largest Videos --limit 20", "largest --folders"],
     };
 
-    public Command Duplicates => new("duplicates [FOLDER...]", "Finds files that are there more than once. Every byte is compared.", DuplicatesAsync)
+    public Command Duplicates => new("duplicates [FOLDER...]", "Finds files that are there more than once. Every byte is compared. Leaves out the system and the apps, unless you name a folder of theirs.", DuplicatesAsync)
     {
         Options =
         [

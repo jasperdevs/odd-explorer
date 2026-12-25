@@ -8,7 +8,9 @@ internal class KnownPlaces
     public static KnownPlaces Current { get; set; } = new();
     public virtual IReadOnlyList<Place> Standard() => Places.Standard();
     /// <summary>The drive that Linux itself is on has no name there.</summary>
-    public virtual IReadOnlyList<Drive> Drives() => [.. Places.Drives().Select(drive => drive.Name.Length > 0 ? drive : drive with { Name = Named(drive.Path) })];
+    public virtual IReadOnlyList<Drive> Drives() => [.. Places.Drives().Select(drive => drive with { Name = drive.Name.Length > 0 ? WithLetter(drive.Name, drive.Path) : Named(drive.Path) })];
+    /// <summary>People in Windows know their drives by the letter.</summary>
+    internal static string WithLetter(string name, string path) => path is [var letter, ':', '\\'] && !name.Contains(letter + ":", StringComparison.OrdinalIgnoreCase) ? $"{name} ({letter}:)" : name;
     internal static string Named(string path) => path == "/" ? OddExplorer.Services.Words.T("Computer") : path;
     public virtual IReadOnlyList<Place> Cloud() => Places.Cloud();
     /// <summary>Linux has phones among the shares.</summary>

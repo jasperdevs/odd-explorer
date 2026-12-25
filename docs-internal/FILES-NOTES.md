@@ -30,9 +30,12 @@ Each file goes to a hidden part (`.Name.token-1.oddexplorer-part`) beside its ta
 rename that never replaces. Small files go in batches, up to 8 side by side; larger ones alone, one block being read while the last
 is written. A file that changes meanwhile is copied once more, then reported. What happens before the name depends on what is at stake:
 
-- **A move, and a copy that replaces something: strict.** Write all files of the batch, then flush all, one wait for the drive, read back,
-  and only then the names. The original (or the old file) goes last. The order matters: a disk that must finish each file before the
-  next one begins took eight times as long on a quiet Windows computer (15.3 instead of 1.9 s for 2,000 files).
+- **A move, and a copy that replaces something: strict.** Write all files of the batch (up to 1,024 or 64 MB), then flush all, one wait for the
+  drive, read back, and only then the names. When all have their names, one more wait for those, and then the originals (or the old file) go.
+  How they are flushed matters. On a quiet Windows computer 2,000 files took 2.2 s when all were written and closed first and then only their
+  content was flushed (flag 1), with one wait at the end; 10 s when they stayed open and were flushed with everything about them (flag 2); 15 s
+  when each was flushed before the next one began. So a part is closed when it is written (`Part.Rest`), and opened again for its name. Drives
+  without a diary of their own (FAT, servers) still get the second way, because there one wait would not make names and sizes certain.
 - **An ordinary copy: the person does not wait for the disk.** The original stays, so a file gets its name as soon as it is written, and
   the job is done. `Behind` then flushes in groups (10,000 files or 1 GB, or the end of the job) and reads back. `Job.IsChecking` is true
   that long, and `Job.Checked` ends with it. If a copy is wrong, it is copied once more; if that is wrong too, it is removed, the job gets

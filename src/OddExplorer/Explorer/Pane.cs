@@ -39,6 +39,7 @@ internal sealed class Pane : Grid, IDisposable
     private bool _renameWhenThere, _openFirst;
     private readonly NarrowBar _narrow = new();
     private readonly ZipBar _zipBar = new();
+    private readonly TrashBar _trashBar = new();
     private ZipFolder? _zip;
     private DateTime _zipChanged;
     private string? _zipProblem;
@@ -68,6 +69,10 @@ internal sealed class Pane : Grid, IDisposable
         SetRow(_message, 1);
         Children.Add(_narrow);
         Children.Add(_zipBar);
+        Children.Add(_trashBar);
+        _trashBar.PutBackRequested += () => PutBackRequested?.Invoke();
+        _trashBar.EmptyRequested += () => EmptyRequested?.Invoke();
+        SelectionChanged += ShowTrashBar;
         _zipBar.Requested += () => ExtractRequested?.Invoke();
         Children.Add(_items);
         Children.Add(_message);
@@ -99,6 +104,7 @@ internal sealed class Pane : Grid, IDisposable
         };
         space.SettingsChanged += FollowSettings;
         space.Finder.Changed += FilesChanged;
+        space.Jobs.Changed += JobsChanged;
         Places.Changed += PlacesChanged;
         Shell.Phones.Current.Changed += PhonesChanged;
         // Somebody unlocks it while this is on the screen, and a phone does not say that.
@@ -175,6 +181,16 @@ internal sealed class Pane : Grid, IDisposable
     public event Action? PreviewRequested;
     public event Action? RenameRequested;
     public event Action? ExtractRequested;
+    public event Action? PutBackRequested, EmptyRequested;
+    internal TrashBar TrashButtons => _trashBar;
+
+    private void ShowTrashBar()
+    {
+        // An empty one says so by itself.
+        _trashBar.Visibility = Place.Kind == PageKind.Trash && _items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _trashBar.PutBack.IsEnabled = Chosen.Any(item => item.Trashed?.From is not null);
+    }
+
 
     /// <summary>Files were let go over a ZIP file.</summary>
     public event Action<string, IReadOnlyList<string>>? AddToZipRequested;
@@ -285,6 +301,7 @@ internal sealed class Pane : Grid, IDisposable
         IsLate = true;
         _narrow.Leave();
         _zipBar.Visibility = Place.Kind == PageKind.Zip ? Visibility.Visible : Visibility.Collapsed;
+        ShowTrashBar();
         if (Place.Kind != PageKind.Zip)
             _zip = null;
         _phoneReading?.Cancel();
@@ -538,6 +555,7 @@ internal sealed class Pane : Grid, IDisposable
             _items.Show(made.Result, view.View == ViewKind.Columns ? view with { View = ViewKind.Details } : view, isNew);
             Arrived();
             ComeBack();
+            ShowTrashBar();
             ShowMessage();
             StateChanged?.Invoke();
         }), TaskScheduler.Default);
@@ -789,6 +807,31 @@ internal sealed class Pane : Grid, IDisposable
     {
         if (Place.Kind == PageKind.Search && _walked is null && IsVisible && !_items.IsRenaming)
             _ = SearchAsync(isNew: false);
+        // The sizes of the folders in sight. Not at every change: some programs write all the time.
+        else if (Place.Kind == PageKind.Folder && IsVisible && Environment.TickCount64 - _measured > 2000)
+        {
+            _measured = Environment.TickCount64;
+            foreach (var item in _items.InSight)
+                if (item is { IsFolder: true, FolderSize: >= 0 })
+                    MeasureAgain(item);
+                else
+                    AskForSize(item);
+        }
+    }
+
+    private long _measured;
+    private int _finishedJobs;
+
+    /// <summary>The trash says nothing by itself. What this app does with it is known.</summary>
+    private void JobsChanged()
+    {
+        int finished = Space.Jobs.All.Count(job => job.IsFinished);
+        if (Interlocked.Exchange(ref _finishedJobs, finished) != finished)
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (Place.Kind == PageKind.Trash)
+                    ShowTrash(isNew: false);
+            });
     }
 
     private void PlacesChanged() => Dispatcher.BeginInvoke(() =>
@@ -904,17 +947,23 @@ internal sealed class Pane : Grid, IDisposable
     {
         if (!item.IsFolder || item.FolderSize is not null || !Space.Explorer.ShowFolderSizes || _items.View.View != ViewKind.Details || Place.Kind is PageKind.Trash or PageKind.Phone)
             return;
+        // While the files are read for the first time, most of what is in it is missing yet.
+        if (Space.Finder.Engine.Status.State is EngineState.Loading or EngineState.Scanning)
+            return;
         item.FolderSize = -1; // asked for
+        MeasureAgain(item);
+    }
+
+    private void MeasureAgain(Item item) =>
         Task.Run(() => Space.Finder.Engine.FolderSize(item.Path)).ContinueWith(size =>
         {
-            if (size is { IsCompletedSuccessfully: true, Result: { } bytes })
+            if (size is { IsCompletedSuccessfully: true, Result: { } bytes } && item.FolderSize != bytes)
                 Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
                 {
                     item.FolderSize = bytes;
                     _items.ShowAgain(item);
                 });
         }, TaskScheduler.Default);
-    }
 
     private void Open(IReadOnlyList<Item> items, bool elsewhere)
     {
@@ -1102,6 +1151,7 @@ internal sealed class Pane : Grid, IDisposable
     {
         Space.SettingsChanged -= FollowSettings;
         Space.Finder.Changed -= FilesChanged;
+        Space.Jobs.Changed -= JobsChanged;
         Places.Changed -= PlacesChanged;
         Shell.Phones.Current.Changed -= PhonesChanged;
         _phoneReading?.Cancel();

@@ -10,8 +10,9 @@ using OddSnap.UI;
 namespace OddExplorer.Explorer;
 
 /// <summary>
-/// A large look at the chosen file, with the space bar. It is as large as what it shows. The arrows go on through the folder
-/// while it is open, and space or Escape close it. Who holds the space bar only peeks: letting go closes it.
+/// A large look at the chosen file, with the space bar. The arrows go on through the folder while it is open, and space or
+/// Escape close it. Who holds the space bar only peeks: letting go closes it. It stays where it is and as it is: it only
+/// grows when something needs more room, around the same middle, and never over the edge of the screen.
 /// </summary>
 internal sealed class QuickPreview : Window
 {
@@ -21,7 +22,9 @@ internal sealed class QuickPreview : Window
     private readonly IPreviewed _list;
     private readonly long _openedAt = Environment.TickCount64;
     private bool _isHeld = true, _isTheirs;
-    private Size? _fitted;
+    /// <summary>Where it put itself. Anywhere else, somebody moved it or pulled at the edge.</summary>
+    private Rect? _put;
+    private System.Windows.Point _middle;
     private readonly Wpf.Ui.Controls.Button _large;
     private Item? _item;
 
@@ -74,8 +77,11 @@ internal sealed class QuickPreview : Window
                 Close();
         };
         // Another size than the one it gave itself: somebody pulled at the edge.
-        SizeChanged += (_, _) => _isTheirs |= WindowState == WindowState.Normal && _fitted is { } fitted && (Math.Abs(ActualWidth - fitted.Width) > 4 && Math.Abs(Width - fitted.Width) > 4 || Math.Abs(ActualHeight - fitted.Height) > 4 && Math.Abs(Height - fitted.Height) > 4);
+        SizeChanged += (_, _) => _isTheirs |= WindowState == WindowState.Normal && _put is { } put && (Math.Abs(ActualWidth - put.Width) > 4 && Math.Abs(Width - put.Width) > 4 || Math.Abs(ActualHeight - put.Height) > 4 && Math.Abs(Height - put.Height) > 4);
+        // In the middle of the window behind it, which can lie half outside of the screen.
+        WindowPlacement.PlaceWhileOpening(this, () => Fit(_content));
         _view.Sized += Fit;
+        _view.OpenRequested += OpenIt;
         list.CurrentChanged += Follow;
         Closed += (_, _) =>
         {
@@ -99,10 +105,13 @@ internal sealed class QuickPreview : Window
         ((TextBlock)_large.Content).Text = WindowState == WindowState.Maximized ? "\uE73F" : "\uE740";
     }
 
-    /// <summary>As large as the picture, when that fits, and around the same middle. Not once somebody chose a size.</summary>
+    private Size? _content;
+
+    /// <summary>Large enough for the picture, when that fits. It never gets smaller again, and nothing changes once somebody chose a size.</summary>
     private void Fit(Size? content)
     {
-        if (_isTheirs || WindowState != WindowState.Normal)
+        _content = content;
+        if (_isTheirs || WindowState != WindowState.Normal || new System.Windows.Interop.WindowInteropHelper(this).Handle == IntPtr.Zero)
             return;
         double scale = UiScale.Current, width = 860 * scale, height = 640 * scale;
         var room = WindowPlacement.WorkAreaOf(this);
@@ -111,22 +120,21 @@ internal sealed class QuickPreview : Window
             // What is around the picture: the line with the name, and the edges.
             double sides = 26 * scale, above = 66 * scale;
             double fits = Math.Min(1, Math.Min((room.Width * 0.85 - sides) / size.Width, (room.Height * 0.85 - above) / size.Height));
-            (width, height) = (size.Width * fits + sides, size.Height * fits + above);
+            (width, height) = (Math.Max(width, size.Width * fits + sides), Math.Max(height, size.Height * fits + above));
         }
 
-        width = Math.Clamp(width, Math.Min(480 * scale, room.Width), room.Width);
-        height = Math.Clamp(height, Math.Min(320 * scale, room.Height), room.Height);
-        _fitted = new Size(width, height);
-        if (Math.Abs(width - Width) < 1 && Math.Abs(height - Height) < 1)
+        if (_put is { } before)
+            (width, height) = (Math.Max(width, before.Width), Math.Max(height, before.Height));
+        (width, height) = (Math.Min(width, room.Width), Math.Min(height, room.Height));
+        // The middle is the one it had at first, not the one that the edge of the screen pushed it to.
+        if (_put is not { } put || Math.Abs(Left - put.Left) > 2 || Math.Abs(Top - put.Top) > 2)
+            _middle = new(Left + Width / 2, Top + Height / 2);
+        var wanted = new Rect(Math.Clamp(_middle.X - width / 2, room.Left, room.Right - width), Math.Clamp(_middle.Y - height / 2, room.Top, room.Bottom - height), width, height);
+        if (_put is { } now && Math.Abs(now.Width - width) < 1 && Math.Abs(now.Height - height) < 1 && Math.Abs(Left - wanted.Left) < 2 && Math.Abs(Top - wanted.Top) < 2)
             return;
-        if (IsVisible)
-        {
-            double left = Left + (Width - width) / 2, top = Top + (Height - height) / 2;
-            (Width, Height) = (width, height);
-            WindowPlacement.Put(this, Math.Clamp(left, room.Left, room.Right - width), Math.Clamp(top, room.Top, room.Bottom - height));
-        }
-        else
-            (Width, Height) = (width, height);
+        _put = wanted;
+        (Width, Height) = (width, height);
+        WindowPlacement.Put(this, wanted.Left, wanted.Top);
     }
 
     private void Follow()

@@ -744,6 +744,11 @@ internal sealed partial class ItemsView : Grid
         Renamed?.Invoke(item, name);
     }
 
+    internal string? ShownName(Item item) => Cell(item)?.ShownName;
+
+    /// <summary>What can be seen just now.</summary>
+    public IReadOnlyList<Item> InSight => [.. _cells.Values.Select(cell => cell.Item).OfType<Item>()];
+
     private ItemCell? Cell(Item item)
     {
         return RowOf(item) is >= 0 and var row && _cells.TryGetValue(row, out var cell) && cell.Item == item ? cell : null;

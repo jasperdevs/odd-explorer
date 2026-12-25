@@ -415,8 +415,10 @@ public class EngineTests
         using var data = new TempFolder("data");
         using var tree = new TempFolder("tree");
         for (int i = 0; i < 40; i++) tree.File($"d{i % 8}/s/file{i}.txt");
+        // Not just changed: a folder that is read right after a change is read once more by the next catch-up.
+        foreach (string folder in Directory.GetDirectories(tree.Path, "*", SearchOption.AllDirectories).Append(tree.Path))
+            Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow.AddHours(-1));
         using (SearchEngine first = await Started(data, null, tree.Path)) { }
-        await Task.Delay(1100, TestContext.Current.CancellationToken);
         tree.File("d3/s/added.txt");
 
         // The scan says how many entries it read from disk: one folder's worth, not the tree's.

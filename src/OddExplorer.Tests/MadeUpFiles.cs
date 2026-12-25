@@ -38,6 +38,7 @@ internal sealed class MadeUpFiles : IDisposable
         FileClipboard.Current = Clipboard = new MemoryClipboard();
         ItemMenu.SystemMenuIsOn = false;
         MediaView.StartsByItself = false;
+        ExplorerWindow.EverybodySaysYes = true; // nobody is there to answer
         var today = DateTime.Now.Date.AddHours(9).AddMinutes(41);
         if (today > DateTime.Now)
             today = today.AddDays(-1);

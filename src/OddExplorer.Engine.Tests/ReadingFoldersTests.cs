@@ -50,7 +50,7 @@ public class ReadingFoldersTests
 
     // Letter by letter as numbers too: a name that is no proper text must not look right by accident.
     private static string Line(string path, string name, long size, long time, ushort flags) =>
-        $"{path} | {string.Join(' ', name.Select(letter => ((int)letter).ToString("x")))} | {size} | {TimeOf(name, time)} | {flags}";
+        $"{path} | {string.Join(' ', name.Select(letter => ((int)letter).ToString("x")))} | {size} | {TimeOf(name, time)} | {flags & ~F.JustChanged}";
 
     /// <summary>Reads the tree (or only one folder of it) into the index and gives its lines.</summary>
     internal static List<string> Scan(CoreIndex index, TempFolder tree, int threads, string[] excluded, string[] otherRoots, ScanMode mode = ScanMode.Full,
@@ -568,5 +568,49 @@ public class ReadingFoldersTests
         // And come back with it.
         for (int i = 0; i < 40; i += 2) tree.File($"d{i}/f.txt");
         Assert.Equal(82, Scan(index, tree, 4, [], [], ScanMode.CatchUp).Count);
+    }
+
+    [Fact]
+    public void A_change_in_the_same_step_of_the_clock_is_caught_up_with()
+    {
+        using var tree = new TempFolder("same");
+        tree.File("d/f.txt");
+        using CoreIndex index = CoreIndex.New(NameRules.DefaultCaseSensitive);
+        Assert.Equal(4, Scan(index, tree, 1, [], []).Count);
+        // The clock that stamps folders goes in steps, up to a sixtieth of a second long: what changes right after a
+        // folder was read can leave the time on it that it had.
+        DateTime before = Directory.GetLastWriteTimeUtc(tree.Sub("d"));
+        tree.File("d/g.txt");
+        Directory.SetLastWriteTimeUtc(tree.Sub("d"), before);
+        Assert.Equal(5, Scan(index, tree, 1, [], [], ScanMode.CatchUp).Count);
+
+        // A folder that was at rest when it was read is not read again: its time tells.
+        DateTime old = DateTime.UtcNow.AddHours(-1);
+        foreach (string folder in new[] { tree.Sub("d"), tree.Path }) Directory.SetLastWriteTimeUtc(folder, old);
+        Scan(index, tree, 1, [], []);
+        Assert.Equal(0, index.Scan([tree.Path], ScanMode.CatchUp, 1, [false]));
+    }
+
+    [Fact]
+    public void A_folder_that_moves_during_a_scan_stays()
+    {
+        using var tree = new TempFolder("moves");
+        tree.File("d/in/f.txt");
+        using CoreIndex index = CoreIndex.New(NameRules.DefaultCaseSensitive);
+        Scan(index, tree, 1, [], []);
+        string from = tree.Sub("d"), to = tree.Sub("e");
+        int inside = index.FindPath(tree.Sub("d", "in"));
+        Directory.Move(from, to);
+        var step = new CoreIndex.Step { Path = to, OldPath = from, Now = DiskNow.Probe(to), OldGone = true };
+        Assert.Equal([to], index.Apply([step], [], []).Moved);
+        // The scan came to know the folder in it by its old path, where nothing is any more.
+        index.Scan([(inside, Path.Join(from, "in"), true)], ScanMode.Full, 1, [], [], null, default);
+        Assert.Equal(inside, index.FindPath(tree.Sub("e", "in")));
+        Assert.True(index.FindPath(tree.Sub("e", "in", "f.txt")) >= 0);
+
+        // One that is gone where the index has it does leave.
+        Directory.Delete(to, true);
+        index.Scan([(inside, tree.Sub("e", "in"), true)], ScanMode.Full, 1, [], [], null, default);
+        Assert.True(index.FindPath(tree.Sub("e", "in")) < 0);
     }
 }

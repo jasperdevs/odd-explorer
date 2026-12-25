@@ -3,8 +3,8 @@ namespace OddExplorer.Files;
 internal sealed partial class Worker
 {
     // Many small files are written side by side and share one wait for the disk. Large ones go alone, with reading ahead.
-    private const int BatchFiles = 96, StraightFiles = 512, Block = 1 << 20;
-    private const long BatchBytes = 24 << 20, StraightBytes = 64 << 20, Large = 4 << 20;
+    private const int BatchFiles = 1024, StraightFiles = 512, Block = 1 << 20;
+    private const long BatchBytes = 64 << 20, StraightBytes = 64 << 20, Large = 4 << 20;
     private static readonly int SideBySide = Math.Clamp(Environment.ProcessorCount, 2, 8);
 
     /// <summary>A folder that this job makes, with everything in it: one action for Undo.</summary>
@@ -755,12 +755,22 @@ internal sealed partial class Worker
         void Settle(List<FileCopy> all)
         {
             // Only when all are written: a disk that has to end one file before the next is begun takes eight times as long (CopySpeedTests.Ways_to_the_disk).
-            if (all.Count > 1) SideBy(all, f => f.Part!.Flush(false));
-            var some = all.Where(f => f.Part != null).ToList();
-            if (some.Count == 0) return;
-            // One wait for all of them. When it fails nobody knows which one it was, so none counts.
-            try { some[^1].Part!.Flush(true, some.Count > 1); }
-            catch (DiskException e) { foreach (var file in some) { file.Error = e; file.Part!.Dispose(); file.Part = null; } }
+            foreach (var drive in all.GroupBy(f => Facts(f.Folder).Id).ToList())
+            {
+                bool together = drive.Count() > 1 && Facts(drive.First().Folder).SettlesTogether;
+                if (drive.Count() > 1) SideBy([.. drive], f =>
+                {
+                    // Read-only files cannot be opened for this afterwards.
+                    if (!together || OperatingSystem.IsWindows() && (f.Before.Mode & 1) != 0) { f.Part!.Flush(false); return; }
+                    f.Part!.Rest();
+                    _disk.FlushContent(f.PartPath, false);
+                });
+                var some = drive.Where(f => f.Part != null).ToList();
+                if (some.Count == 0) continue;
+                // One wait for all of them. When it fails nobody knows which one it was, so none counts.
+                try { if (together) _disk.SettleAll(some[^1].Folder); else some[^1].Part!.Flush(true, some.Count > 1); }
+                catch (DiskException e) { foreach (var file in some) { file.Error = e; file.Part!.Dispose(); file.Part = null; } }
+            }
         }
     }
 
@@ -1026,7 +1036,14 @@ internal sealed partial class Worker
     {
         job.SetState(JobState.Checking);
         // First the new names must be on the disk for certain; only then may the old files go.
-        foreach (string folder in _touched) { job.Check(); _disk.FlushFolder(folder); }
+        foreach (var drive in _touched.GroupBy(f => Facts(f).Id))
+        {
+            job.Check();
+            if (Facts(drive.First()).SettlesTogether)
+                try { _disk.SettleAll(drive.First()); continue; }
+                catch (DiskException e) when (e.Kind is ProblemKind.NoAccess or ProblemKind.Gone) { }   // one by one then
+            foreach (string folder in drive) { job.Check(); _disk.FlushFolder(folder); }
+        }
         var gone = new List<Arrival>(_arrived);
         var twice = gone.GroupBy(a => Key(a.Target)).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         var problems = new System.Collections.Concurrent.ConcurrentQueue<(DiskException, Arrival)>();

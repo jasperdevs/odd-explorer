@@ -17,6 +17,7 @@ namespace OddExplorer.Bench;
 ///   speed index &lt;count&gt; [rounds] [file]     the index in C# beside the index in Rust on the same made-up entries (SpeedIndex.cs)
 ///   speed index-tree &lt;folder&gt; [rounds]      the same two on the tree that `speed make` made: reading it all in, and catching up
 ///   speed search &lt;count&gt; [rounds]           searching in C# beside searching in Rust on the same made-up names, in turns (SpeedSearch.cs)
+///   speed duplicates &lt;count&gt; &lt;folder&gt; [rounds]  finding files that are there more than once, among made-up ones (the folder stays until `clean`)
 ///   speed serve &lt;folder&gt;                    indexes the tree and answers on the pipe until a file "stop" is in the data folder (compare-everything.ps1)
 ///   names &lt;count&gt;            made-up names straight into the index (no disk): search per typed letter, memory, save, load
 ///   tree &lt;count&gt; &lt;folder&gt;    made-up empty files in a folder under the temp folder: first index, restart, idle CPU, search
@@ -104,6 +105,11 @@ internal static partial class Program
                     title = "speed walk";
                     Machine();
                     SpeedWalk(SafeFolder(words[2]), RoundsOf(words, 3));
+                    break;
+                case "speed" when words.Count is 4 or 5 && words[1] == "duplicates" && int.TryParse(words[2], out int count) && count is >= 1000 and <= 1_000_000:
+                    title = $"speed duplicates {count}";
+                    Machine();
+                    SpeedDuplicates(count, SafeFolder(words[3]), RoundsOf(words, 4));
                     break;
                 case "temp" when words.Count == 1:
                     Console.Write(Path.GetTempPath()); // where `tree` and `speed tree` may make their folder, for scripts

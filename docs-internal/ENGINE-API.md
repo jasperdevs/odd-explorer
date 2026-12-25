@@ -54,9 +54,10 @@ public sealed class SearchEngine : IDisposable
     bool HasFolder(string path);          // was this folder really read into the index? false when it is no entry, and when it is one that the scan
                                           // did not look into (behind a link or junction, another disk, only in a cloud, left out, not reached yet). No disk access
 
-    IReadOnlyList<SearchRow> BiggestFiles(int count, string? folder = null, CancellationToken ct = default);
+    IReadOnlyList<SearchRow> BiggestFiles(int count, string? folder = null, CancellationToken ct = default, bool withSystem = true);
     IReadOnlyList<FolderSize> FolderSizes(string folder, CancellationToken ct = default);    // what is directly in the folder, biggest first, folders with the sum of everything below
-    IReadOnlyList<FolderSize> BiggestFolders(int count, string? folder = null, CancellationToken ct = default);
+    IReadOnlyList<FolderSize> BiggestFolders(int count, string? folder = null, CancellationToken ct = default, bool withSystem = true);
+    long SystemSize(string? folder = null);                                                  // what withSystem: false leaves out
     Task<IReadOnlyList<DuplicateGroup>> FindDuplicatesAsync(IEnumerable<string> folders, DuplicateOptions? options = null,
         IProgress<DuplicateProgress>? progress = null, CancellationToken ct = default);       // never deletes anything
 
@@ -210,8 +211,9 @@ public sealed class ContentStatus
 
 ```csharp
 public sealed record FolderSize(string Name, string Path, long Size, int Files, bool IsFolder);
-public sealed class DuplicateOptions { long MinSize = 1; }
-public readonly record struct DuplicateProgress(DuplicateStage Stage, int Done, int Total, long BytesHashed); // Sizes, Edges, Full, Done
+public sealed class DuplicateOptions { long MinSize = 1; bool Everything; }  // Everything: also the folders of the system and of the apps
+public readonly record struct DuplicateProgress(DuplicateStage Stage, int Done, int Total, long BytesHashed) { TimeSpan? Left; } // Sizes, Edges, Full, Done
+public sealed class SystemPlaces { static Current; bool Has(path); bool IsOfApps(path); bool MustStay(path); } // MustStay: never offer it for deleting
 public sealed record DuplicateGroup(long Size, IReadOnlyList<string> Paths);  // WastedBytes = Size * (Paths.Count - 1)
 ```
 

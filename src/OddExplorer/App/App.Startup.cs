@@ -262,17 +262,18 @@ public partial class App
         _settingsWindow?.OpenPage("About");
     }
 
-    private void OpenSpace(SpacePage page)
+    /// <param name="folder">Where somebody was when they asked. Null: everywhere.</param>
+    private void OpenSpace(SpacePage page, string? folder = null)
     {
         if (_space is null)
         {
-            _space = new SpaceWindow(_finder, page);
+            _space = new SpaceWindow(_finder, page, folder);
             _space.Closed += (_, _) => _space = null;
             _space.Show();
         }
         else
         {
-            _space.Open(page);
+            _space.Open(page, folder);
         }
 
         _space.Activate();

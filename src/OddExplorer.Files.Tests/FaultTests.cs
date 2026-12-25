@@ -152,7 +152,7 @@ public class FaultTests
         bool done = false;
         bench.Disk.Fault = (step, path) =>
         {
-            if (step != "flush folder" || done) return null;
+            if (step is not ("flush folder" or "settle all") || done || !bench.Temp.Has("drive/from/c")) return null;   // all have their names, and no original is gone
             done = true;
             File.WriteAllText(a, "second");                       // somebody works on the original
             File.Delete(bench.Temp["drive/from/c"]);              // and somebody else on the copy

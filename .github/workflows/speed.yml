@@ -212,6 +212,9 @@ jobs:
         run: |
           mkdir -p speed
           export ODDEXPLORER_SPEED_OUT="$PWD/speed/copying.md"
+          # A second drive, for moving there: the temp folder is on C:, the work folder on D:. A Mac has none.
+          if [ "$RUNNER_OS" = Windows ]; then mkdir -p /d/oddexplorer-other; export ODDEXPLORER_OTHER='D:\oddexplorer-other'; fi
+          if [ "$RUNNER_OS" = Linux ] && [ "$(stat -c %d /mnt)" != "$(stat -c %d /tmp)" ]; then sudo mkdir -p /mnt/oddexplorer-other; sudo chown "$USER" /mnt/oddexplorer-other; export ODDEXPLORER_OTHER=/mnt/oddexplorer-other; fi
           dotnet src/OddExplorer.Files.Tests/bin/Release/net9.0/OddExplorer.Files.Tests.dll -class OddExplorer.Files.Tests.CopySpeedTests
           cat speed/copying.md
           cat speed/copying.md >> "$GITHUB_STEP_SUMMARY"

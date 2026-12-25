@@ -39,6 +39,9 @@ internal static class AppThread
         {
             try
             {
+                // Whichever test is the first: no window can be shown without the templates of the app.
+                if (System.Windows.Application.Current is null)
+                    UseLook(Looks[0], dark: true);
                 test();
             }
             catch (Exception ex)
@@ -49,9 +52,25 @@ internal static class AppThread
             done.Set();
         });
         if (!done.Wait(TimeSpan.FromMinutes(minutes)))
-            throw new TimeoutException("The window did not finish.");
+            throw new TimeoutException("The window did not finish. " + WhatIsOpen());
         if (problem is not null)
             ExceptionDispatchInfo.Throw(problem);
+    }
+
+    /// <summary>A dialog that nobody answers still says what it is. A thread that waits for something else does not.</summary>
+    private static string WhatIsOpen()
+    {
+        string said = "Its thread is blocked.";
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            var windows = System.Windows.Application.Current.Windows.OfType<System.Windows.Window>().Where(window => window.IsVisible).ToList();
+            said = "Open: " + string.Join(", ", windows.Select(window => $"{window.GetType().Name} \"{window.Title}\""));
+            // The next tests can go on.
+            foreach (var window in windows.Where(window => window.Owner is not null))
+                window.Close();
+        });
+        Thread.Sleep(5000);
+        return said;
     }
 
     public static void Settle() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);

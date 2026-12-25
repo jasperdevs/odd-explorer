@@ -180,6 +180,7 @@ public sealed partial class SearchEngine : IDisposable
             {
                 Missed = root => QueueScan(root, false, false),
                 NewFolder = QueueSubtree,
+                CatchUpWith = QueueCatchUp,
                 LookAgainIn = QueueFolder,
                 Changed = NotifyIndexChanged,
                 WatchLimitHit = limit => { _watchLimit = limit; EnsureFallbackTimer(); RaiseStatus(); },
@@ -327,12 +328,15 @@ public sealed partial class SearchEngine : IDisposable
         Thread me = Thread.CurrentThread;
         ThreadPriority before = me.Priority;
         if (slowly) me.Priority = ThreadPriority.BelowNormal;
+        ChangeFeed? feed = _feed;
+        feed?.ReadingBegins();
         try
         {
             return _ix.Scan(seeds, mode, threads, CurrentExcludes(), Volumes.MountPoints(), progress, ct);
         }
         finally
         {
+            feed?.ReadingEnded();
             if (slowly) me.Priority = before;
         }
     }
@@ -343,6 +347,36 @@ public sealed partial class SearchEngine : IDisposable
         {
             if (_ix.Find(folder) is not { } found || (found.Flags & (F.Folder | F.NoEnter | F.Listed)) != F.Folder) return;
             Scan([(found.Id, folder, true)], ScanMode.Full, 1, false, null, ct);
+            NotifyIndexChanged();
+        }, false);
+    }
+
+    /// <summary>
+    /// Catches up with folders and all that is below them. For one with a new name or place: a file that was made in
+    /// it shortly before was reported with the old path, where nothing is any more, and a scan that was on its way
+    /// there found nothing either. And for one that was read before the system watched it.
+    /// </summary>
+    private void QueueCatchUp(IReadOnlyCollection<string> folders)
+    {
+        _jobs?.Add(ct =>
+        {
+            // Not again for a folder that lies in another one of them.
+            var all = new HashSet<string>(folders, StringComparer.Ordinal);
+            string[] asked = [.. all.Where(folder =>
+            {
+                for (string? above = Path.GetDirectoryName(folder); above is not null; above = Path.GetDirectoryName(above))
+                    if (all.Contains(above)) return false;
+                return true;
+            })];
+            (int What, string Root)[] places = _ix.Look(asked);
+            foreach (IGrouping<string, int> some in Enumerable.Range(0, asked.Length).GroupBy(i => places[i].Root))
+            {
+                bool trusted = some.Key.Length > 0 && Volumes.FolderTimesTrusted(some.Key);
+                var seeds = new List<(int, string, bool)>();
+                foreach (int i in some)
+                    if (_ix.Find(asked[i]) is { } found && (found.Flags & (F.Folder | F.NoEnter)) == F.Folder) seeds.Add((found.Id, asked[i], !trusted));
+                if (seeds.Count > 0) Scan(seeds, trusted ? ScanMode.CatchUp : ScanMode.Full, 1, false, null, ct);
+            }
             NotifyIndexChanged();
         }, false);
     }

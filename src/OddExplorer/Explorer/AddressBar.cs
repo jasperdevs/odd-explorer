@@ -331,19 +331,22 @@ internal sealed class AddressBar : Border
         // Everything about the disk is asked beside the window: the address may lead to a computer that is off.
         int turn = ++_entered;
         bool isTerminal = folder.Length > 0 && typed.ToLowerInvariant() is "cmd" or "powershell" or "pwsh" or "wt" or "terminal" or "bash";
-        var (path, isFile, isFolderHere, zip) = await Task.Run(() =>
+        var (path, isFile, isFolderHere, zip, isMissing) = await Task.Run(() =>
         {
             try
             {
                 if (isTerminal && Directory.Exists(Path.Combine(folder, typed)))
-                    return (Path.Combine(folder, typed), false, true, null);
+                    return (Path.Combine(folder, typed), false, true, null, false);
                 string? read = isTerminal ? null : Location.Read(typed, folder);
                 var entry = read is null ? null : Files.Folder.Get(read);
-                return (read, entry is { IsFolder: false }, false, read is not null && entry is not { IsFolder: true } ? Location.InZip(read) : null);
+                var inZip = read is not null && entry is not { IsFolder: true } ? Location.InZip(read) : null;
+                // Of a server only the shares are folders, and a drive can be asleep: the page says what is wrong there.
+                bool missing = read is not null && entry is null && inZip is null && Path.GetPathRoot(read) is { } root && root != read && Directory.Exists(root);
+                return (read, entry is { IsFolder: false }, false, inZip, missing);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
-                return (Location.Read(typed, folder), false, false, null); // the page of the folder says what is wrong
+                return (Location.Read(typed, folder), false, false, null, false); // the page of the folder says what is wrong
             }
         });
         // Whoever went on meanwhile stays where they are.
@@ -355,6 +358,8 @@ internal sealed class AddressBar : Border
             SearchRequested?.Invoke(typed);
         else if (zip is not null)
             Requested?.Invoke(zip);
+        else if (isMissing)
+            Missing?.Invoke(typed, path);
         else if (isFile)
             FileRequested?.Invoke(path);
         else
@@ -362,6 +367,10 @@ internal sealed class AddressBar : Border
     }
 
     private int _entered;
+
+    /// <summary>What was typed, and the folder that is not there. Whoever typed it stays where they are, and can make it right.</summary>
+    public event Action<string, string>? Missing;
+
 
     /// <summary>The folders that start with what is typed.</summary>
     private async void Suggest()

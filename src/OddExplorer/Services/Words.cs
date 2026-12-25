@@ -22,6 +22,11 @@ internal static class Words
     /// <summary>One sentence for one, and another one with the number for any other.</summary>
     public static string Count(long number, string one, string many) => number == 1 ? T(one) : T(many, Number(number));
 
+    /// <summary>How long something takes yet, as roughly as anybody can know it.</summary>
+    public static string HowLong(TimeSpan left) => left.TotalSeconds < 60 ? T("less than a minute left")
+        : left.TotalMinutes < 90 ? Count((long)Math.Ceiling(left.TotalMinutes), "about a minute left", "about {0} minutes left")
+        : Count((long)Math.Round(left.TotalHours), "about an hour left", "about {0} hours left");
+
     public static string Number(long number) => number.ToString("N0", LocalizationService.CurrentCulture);
 
     /// <summary>As the system's own file manager counts: 1024 on Windows, 1000 on a Mac and on Linux.</summary>

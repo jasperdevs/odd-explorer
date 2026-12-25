@@ -5,6 +5,7 @@
 //! there. Times are the ticks of .NET: steps of 100 ns since the year 1.
 
 use std::io;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 // What an entry is. The same bits as `F` in src/OddExplorer.Engine/DiskNow.cs.
 pub const FOLDER: u16 = 1;
@@ -131,8 +132,19 @@ pub fn really_gone(folder: &[u16], root: &[u16]) -> bool {
     gone && system::is_folder(root)
 }
 
+/// The time right now, as folders are stamped with it.
+pub fn now() -> i64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    TICKS_1970 + (since.as_nanos() / 100) as i64
+}
+
+/// Whether a folder with this time had changed only a moment before `now` (see JUST_CHANGED). Two seconds are far
+/// more than a step of any clock whose folder times are trusted. A time that lies ahead of the clock counts too.
+pub fn just_changed(changed: i64, now: i64) -> bool {
+    changed > now - 2 * 10_000_000
+}
+
 /// The year 1970 in ticks.
-#[cfg(not(windows))]
 const TICKS_1970: i64 = 621_355_968_000_000_000;
 /// The year 1601 in ticks.
 #[cfg(windows)]

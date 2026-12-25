@@ -27,6 +27,7 @@ internal sealed class JobsPanel : Border
     private readonly System.Windows.Threading.DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly Dictionary<Guid, long> _firstSeen = [];
     private readonly Dictionary<Guid, long> _shownAt = [];
+    private readonly Dictionary<Guid, long> _failedAt = [];
 
     public JobsPanel(FileJobs jobs, Arrivals? arrivals = null)
     {
@@ -44,6 +45,8 @@ internal sealed class JobsPanel : Border
         back.SetResourceReference(BorderBrushProperty, "SurfaceStrokeColorFlyoutBrush");
         Child = new Grid { Children = { back, new ScrollViewer { Content = _lines, Margin = new Thickness(16, 8, 16, 12), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false } } };
         AutomationProperties.SetName(this, Words.T("What is being done"));
+        // What went wrong before this window was opened, somebody has seen in the one before.
+        _dismissed.UnionWith(jobs.All.Where(job => job.IsFinished).Select(job => job.Id));
         jobs.Changed += JobsChanged;
         if (arrivals is not null)
             arrivals.Changed += JobsChanged;
@@ -134,6 +137,15 @@ internal sealed class JobsPanel : Border
             bool stays = job.State == JobState.Done && _shownAt.TryGetValue(job.Id, out long since) && now - since < 1200;
             any |= stays;
             bool hasProblems = job.State == JobState.DoneWithProblems && job.Problems.Any(problem => !problem.IsNote);
+            // One thing is read quickly, and the line below the files has said it too.
+            if (hasProblems && job.Items <= 1)
+            {
+                if (!_failedAt.TryGetValue(job.Id, out long failed))
+                    _failedAt[job.Id] = failed = now;
+                hasProblems = now - failed < 15_000;
+                any |= hasProblems;
+            }
+
             if (!_dismissed.Contains(job.Id) && (isLong || stays || hasProblems || job.State == JobState.NeedsAnswer))
                 visible.Add(job);
             if (job is { State: JobState.NeedsAnswer, Question: { } question })
@@ -234,8 +246,28 @@ internal sealed class JobsPanel : Border
         };
     }
 
+    /// <summary>What a step was, in the words for "Undo ..." and "Undone: ...".</summary>
+    public static string About(UndoStep step)
+    {
+        string what = step.Kind switch
+        {
+            JobKind.Copy => step.Count == 1 ? Words.T("copying {0}", step.FirstName) : Words.T("copying {0} files", Words.Number(step.Count)),
+            JobKind.Move => step.Count == 1 ? Words.T("moving {0}", step.FirstName) : Words.T("moving {0} files", Words.Number(step.Count)),
+            JobKind.Delete or JobKind.DeleteForever => step.Count == 1 ? Words.T("deleting {0}", step.FirstName) : Words.T("deleting {0} files", Words.Number(step.Count)),
+            JobKind.Rename => step.Count == 1 ? Words.T("renaming {0}", step.FirstName) : Words.T("renaming {0} files", Words.Number(step.Count)),
+            JobKind.Restore => step.Count == 1 ? Words.T("putting {0} back", step.FirstName) : Words.T("putting {0} files back", Words.Number(step.Count)),
+            JobKind.Extract => Words.T("extracting {0}", step.FirstName),
+            JobKind.Compress => Words.T("making a ZIP file"),
+            JobKind.AddToZip => Words.T("adding to a ZIP file"),
+            _ => Words.T("making {0}", step.FirstName)
+        };
+        return step is { Kind: JobKind.Copy or JobKind.Move, Folder: { } folder } ? Words.T("{0} to {1}", what, Location.Folder(folder).Title) : what;
+    }
+
     public static string Done(Job job)
     {
+        if (!job.HasChanged && job is { IsFinished: true, Kind: not (JobKind.Undo or JobKind.Redo), Results.Count: 0 })
+            return Words.T("Nothing was changed");
         long count = Math.Max(1, job.Results.Count > 0 ? job.Results.Count : job.ItemsDone);
         string to = job.ToFolder is { Length: > 0 } folder ? Location.Folder(folder).Title : "";
         string one = job.Results.Count > 0 ? Path.GetFileName(job.Results[0]) : "";
@@ -246,8 +278,8 @@ internal sealed class JobsPanel : Border
             JobKind.Delete => Words.Count(Math.Max(1, job.ItemsDone), "Deleted", "Deleted {0} files"),
             JobKind.DeleteForever => Words.T("Deleted forever"),
             JobKind.Rename => count == 1 ? Words.T("Renamed to {0}", one) : Words.T("Renamed {0} files", Words.Number(count)),
-            JobKind.Undo => Words.T("Undone"),
-            JobKind.Redo => Words.T("Done again"),
+            JobKind.Undo => job.TakenBack is { } undone ? Words.T("Undone: {0}", About(undone)) : Words.T("Undone"),
+            JobKind.Redo => job.TakenBack is { } again ? Words.T("Done again: {0}", About(again)) : Words.T("Done again"),
             JobKind.Restore => count == 1 ? Words.T("Put {0} back", one) : Words.T("Put {0} files back", Words.Number(count)),
             JobKind.Compress => Words.T("Made {0}", one),
             JobKind.AddToZip => Words.T("Added to {0}", one),
@@ -399,7 +431,7 @@ internal sealed class JobsPanel : Border
                 return;
             }
 
-            _title.Text = isRunning ? Doing(_job) : Words.Count(wrong, "One file did not work", "{0} files did not work");
+            _title.Text = isRunning ? Doing(_job) : Words.Count(wrong, "This did not work", "{0} did not work");
             _bar.Visibility = _facts.Visibility = isRunning ? Visibility.Visible : Visibility.Collapsed;
             _pause.Visibility = _job.State is JobState.Running or JobState.Paused ? Visibility.Visible : Visibility.Collapsed;
             string pause = Words.T(_job.State == JobState.Paused ? "Go on" : "Pause");
@@ -414,13 +446,13 @@ internal sealed class JobsPanel : Border
                 JobState.Waiting => Words.T("Waiting for the others"),
                 JobState.Counting => Words.T("Counting"),
                 JobState.Paused => Words.T("Paused"),
-                JobState.NeedsAnswer => Words.T("There is a question"),
+                JobState.NeedsAnswer => Words.T("Waiting for your answer"),
                 JobState.Checking => Words.T("Checking that the copy is right"),
                 // Two lines from the beginning, so that nothing is cut off and nothing jumps when the time is known.
                 _ => (_job.Bytes > 0 ? Words.T("{0} of {1}", Words.Size(_job.BytesDone), Words.Size(_job.Bytes)) : Words.T("{0} of {1}", Words.Number(_job.ItemsDone), Words.Number(_job.Items))) + "\n" + string.Join("   ", new[]
                 {
                     _job.BytesPerSecond > 1 ? Words.T("{0} per second", Words.Size((long)_job.BytesPerSecond)) : "",
-                    _job.Left is { } left ? HowLong(left) : ""
+                    _job.Left is { } left ? Words.HowLong(left) : ""
                 }.Where(part => part.Length > 0))
             };
             if (!isRunning)
@@ -452,13 +484,11 @@ internal sealed class JobsPanel : Border
                 _problems.Children.Add(rest);
             }
 
+            if (_job.Problems.All(problem => problem.IsNote || problem.Kind is ProblemKind.IntoItself or ProblemKind.NameNotAllowed or ProblemKind.TooLargeForDrive or ProblemKind.PlaceUnknown or ProblemKind.NotInTrash or ProblemKind.Damaged or ProblemKind.NeedsPassword))
+                return; // it would only fail again
             var again = WindowParts.Answer("Try these again", () => { _job.Retry(); _cancel.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); });
             again.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
             _problems.Children.Add(again);
         }
-
-        internal static string HowLong(TimeSpan left) => left.TotalSeconds < 60 ? Words.T("less than a minute left")
-            : left.TotalMinutes < 90 ? Words.Count((long)Math.Ceiling(left.TotalMinutes), "about a minute left", "about {0} minutes left")
-            : Words.Count((long)Math.Round(left.TotalHours), "about an hour left", "about {0} hours left");
     }
 }

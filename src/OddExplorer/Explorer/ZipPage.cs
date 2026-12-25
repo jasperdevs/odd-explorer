@@ -49,3 +49,25 @@ internal sealed class ZipBar : Border
     public event Action? Requested;
     internal Wpf.Ui.Controls.Button Extract { get; }
 }
+
+/// <summary>The line above what is in the trash. Both can be done in the menu of the right button too, but nobody looks for them there.</summary>
+internal sealed class TrashBar : Border
+{
+    public TrashBar()
+    {
+        Padding = new Thickness(12, 4, 12, 6);
+        Visibility = Visibility.Collapsed;
+        var text = new TextBlock { Text = Words.T(Words.OnWindows ? "What you deleted is kept here" : "What you moved to the Trash is kept here"), FontSize = Sizes.Text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        PutBack = WindowParts.Answer("Put back", () => PutBackRequested?.Invoke());
+        Empty = WindowParts.Answer("Empty", () => EmptyRequested?.Invoke());
+        var answers = WindowParts.Row(8, PutBack, Empty);
+        DockPanel.SetDock(answers, Dock.Right);
+        Child = new DockPanel { Children = { answers, text } };
+        AutomationProperties.SetName(this, text.Text);
+    }
+
+    public event Action? PutBackRequested, EmptyRequested;
+    internal Wpf.Ui.Controls.Button PutBack { get; }
+    internal Wpf.Ui.Controls.Button Empty { get; }
+}

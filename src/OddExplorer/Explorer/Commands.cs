@@ -82,7 +82,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         {
             packed.Copy(ex => host.Say(JobsPanel.Why(ZipFolder.WhyNot(ex, packed.Zip))));
             host.ShowCut([]);
-            host.Say(packed.Count == 1 ? Words.T("Copied {0}", Path.GetFileName(packed[0])) : Words.T("Copied {0} files", Words.Number(packed.Count)));
+            host.Say(packed.Count == 1 ? Words.T("{0} is copied when you paste it", Path.GetFileName(packed[0])) : Words.T("{0} are copied when you paste them", Words.Number(packed.Count)));
             return;
         }
 
@@ -90,7 +90,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         {
             phone.Copy();
             host.ShowCut([]);
-            host.Say(phone.Count == 1 ? Words.T("Copied {0}", Path.GetFileName(phone[0])) : Words.T("Copied {0} files", Words.Number(phone.Count)));
+            host.Say(phone.Count == 1 ? Words.T("{0} is copied when you paste it", Path.GetFileName(phone[0])) : Words.T("{0} are copied when you paste them", Words.Number(phone.Count)));
             return;
         }
 
@@ -98,7 +98,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
             return;
         FileClipboard.Current.Put(paths, cut);
         host.ShowCut(cut ? paths : []);
-        host.Say(paths.Length == 1 ? Words.T(cut ? "{0} is moved when you paste it" : "Copied {0}", Path.GetFileName(paths[0])) : Words.T(cut ? "{0} are moved when you paste them" : "Copied {0} files", Words.Number(paths.Length)));
+        host.Say(paths.Length == 1 ? Words.T(cut ? "{0} is moved when you paste it" : "{0} is copied when you paste it", Path.GetFileName(paths[0])) : Words.T(cut ? "{0} are moved when you paste them" : "{0} are copied when you paste them", Words.Number(paths.Length)));
     });
 
     /// <param name="move">On a Mac files are not cut: they are copied, and moved when Option is held while pasting.</param>
@@ -230,6 +230,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         {
             if (found is { IsCompletedSuccessfully: true, Result: { } problem })
             {
+                items.ShowAgain(item);
                 // What was typed stays there, to be made right.
                 // Not when the next name is being typed already.
                 if (!items.IsRenaming)
@@ -242,6 +243,8 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
             host.Follow(job);
             When(job, () =>
             {
+                if (!job.HasChanged)
+                    items.ShowAgain(item);
                 if (job.Problems.Count == 0 && pane.Folder is not null && pane.Chosen.All(one => one == item || one.Name == name))
                     pane.SelectWhenThere([name]);
             });
@@ -335,16 +338,36 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         Watch(move ? Jobs.Move(paths, folder, Options) : Jobs.Copy(paths, folder, Options), other, folder);
     });
 
-    public void Undo() => Try(() =>
+    /// <param name="isSure">It was the last thing done here, and somebody pressed Undo beside it.</param>
+    public void Undo(bool isSure) => Try(() =>
     {
+        if (!isSure && !IsMeant(Jobs.NextUndo, "Undo {0}?", "Undo"))
+            return;
         if (Jobs.Undo() is { } job)
             Watch(job, Pane, null);
         else
             host.Say(Words.T("There is nothing to undo"));
     });
 
-    public void Redo() => Try(() =>
+    public void Undo() => Undo(false);
+    public void Redo() => Redo(false);
+
+    /// <summary>Undo is one list for the whole app. What happened in another folder is not taken back behind somebody's back.</summary>
+    private bool IsMeant(UndoStep? step, string question, string answer)
     {
+        if (step is not { Folder: { } folder } || IsShown(folder) || step.From is { } from && IsShown(from) || IsTrash && step.Kind is JobKind.Delete or JobKind.Restore)
+            return true;
+        string when = Words.Date(step.StartedUtc);
+        return host.Ask(Words.T(question, JobsPanel.About(step)), Words.T("That was in {0}, {1}.", folder, when), answer, danger: false);
+
+        // The folder itself, or one of the folders in it: files are dragged onto those.
+        bool IsShown(string path) => new[] { Pane, host.Other }.Any(pane => pane?.Folder is { } shown && (Finder.Same(path, shown) || Path.GetDirectoryName(path) is { } above && Finder.Same(above, shown)));
+    }
+
+    public void Redo(bool isSure) => Try(() =>
+    {
+        if (!isSure && !IsMeant(Jobs.NextRedo, "Redo {0}?", "Redo"))
+            return;
         if (Jobs.Redo() is { } job)
             Watch(job, Pane, null);
         else

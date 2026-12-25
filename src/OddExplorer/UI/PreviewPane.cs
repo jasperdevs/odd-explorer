@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using OddExplorer.Engine;
+using OddExplorer.Explorer;
 using OddExplorer.Services;
 using OddSnap.UI;
 using Button = Wpf.Ui.Controls.Button;
@@ -119,8 +120,14 @@ internal sealed class PreviewPane : Border
             if (Pictures.Contains(Path.GetExtension(row.Name)))
             {
                 var picture = row.Size > LargestPicture ? null : await Task.Run(() => LoadPicture(row.Path), loading.Token);
-                if (loading.IsCancellationRequested || picture is null)
+                if (loading.IsCancellationRequested)
                     return;
+                if (picture is null)
+                {
+                    Say(row.Size > LargestPicture ? "This picture is too large to be shown here." : FileView.WhyNothing(row.Kind, Path.GetExtension(row.Name), hasRoom: false));
+                    return;
+                }
+
                 _picture.Source = picture;
                 _picture.Visibility = Visibility.Visible;
                 _icon.Visibility = Visibility.Collapsed;
@@ -128,8 +135,14 @@ internal sealed class PreviewPane : Border
             }
 
             string? text = await Task.Run(() => FileText.Read(row.Path, MostLetters, loading.Token), loading.Token);
-            if (loading.IsCancellationRequested || string.IsNullOrWhiteSpace(text))
+            if (loading.IsCancellationRequested)
                 return;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                Say(row.Size == 0 ? "This file is empty." : FileView.WhyNothing(row.Kind, Path.GetExtension(row.Name), hasRoom: false));
+                return;
+            }
+
             _text.Text = excerpt is null ? text : $"… {excerpt} …\n\n{text}";
             _textArea.ScrollToTop();
             _textArea.Visibility = Visibility.Visible;
@@ -143,6 +156,8 @@ internal sealed class PreviewPane : Border
         {
             // Gone, locked, damaged or not allowed: its icon and what is known about it stay.
             AppDiagnostics.LogWarning("preview.read", ex.GetType().Name);
+            if (!loading.IsCancellationRequested)
+                Say("This file can't be read right now.");
         }
     }
 

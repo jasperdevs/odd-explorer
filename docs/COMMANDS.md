@@ -33,7 +33,7 @@ Made from the commands themselves. Don't edit it by hand.
 | [`unfinished`](#unfinished) | Lists what was cut off when the computer stopped. go-on does the rest, undo takes it back, leave keeps it as it is. |
 | [`sizes`](#sizes) | Shows what is in a folder, with everything below, the largest first. |
 | [`largest`](#largest) | Lists the largest files, everywhere or in a folder. |
-| [`duplicates`](#duplicates) | Finds files that are there more than once. Every byte is compared. |
+| [`duplicates`](#duplicates) | Finds files that are there more than once. Every byte is compared. Leaves out the system and the apps, unless you name a folder of theirs. |
 | [`compare`](#compare) | Checks whether a copy is the same as the original, every byte. Works for whole folders. |
 | [`facts`](#facts) | Shows what the window shows about a file: size, dates, length, camera, and more. |
 | [`text`](#text) | Writes the words that are in documents, PDF files, and other texts. |
@@ -689,7 +689,7 @@ oddexplorer largest --folders
 
 ## duplicates
 
-Finds files that are there more than once. Every byte is compared.
+Finds files that are there more than once. Every byte is compared. Leaves out the system and the apps, unless you name a folder of theirs.
 
 ```
 oddexplorer duplicates [FOLDER...]

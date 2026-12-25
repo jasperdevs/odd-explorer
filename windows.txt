@@ -1,15 +1,14 @@
-20261225-145343
-key Ctrl+L
-type C:\Users\runneradmin\Files\Photos
-key Enter
-wait 1000
-key Ctrl+Shift+3
-wait 900
-key Ctrl+Shift+6
-wait 900
-key Ctrl+Shift+2
-wait 2000
-wheel 700 500 -10
-wait 700
+20261225-145448
+key Alt+Up
+wait 500
 key Ctrl+Shift+8
+wait 700
+key Home
+key Down
+key Down
+key Right
+wait 700
+key Down
+wait 700
+click 1208 130
 wait 900

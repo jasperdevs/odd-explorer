@@ -1,10 +1,11 @@
-20261225-123935
-key Enter
-wait 2500
+20261225-124017
+key Ctrl+Q
+wait 1500
+click 800 600
 key Ctrl+L
 type /home/runner/Files/Try
 key Enter
-wait 400
+wait 500
 key End
 key Enter
 wait 800
@@ -12,16 +13,6 @@ key Down
 wait 300
 key Down
 key Backspace
-wait 400
-key Ctrl+L
-type /home/runner/Files/Mixed
-key Enter
 wait 500
-click 1138 160
-wait 300
-click 1173 262
-wait 1200
-wheel 700 500 -5
-wait 500
-click 1172 160
+key Alt+Up
 wait 400

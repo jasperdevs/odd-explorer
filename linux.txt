@@ -1,12 +1,24 @@
-20261225-143324
+20261225-143419
 key Alt+Up
 wait 500
-click 700 700
-press 430 264
-move 440 250
-move 430 232
+click 430 264
+key F2
+wait 300
+type hello
+key Enter
 wait 700
-wait 700
-release 430 232
-wait 700
-shell find Job
+key Down
+key F2
+wait 200
+type note5.txt
+key Enter
+wait 500
+key Escape
+wait 300
+key Ctrl+A
+key F2
+wait 500
+type Trip
+wait 500
+click 1000 700
+wait 500

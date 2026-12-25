@@ -81,7 +81,7 @@
                 <StackPanel>
                     <Image x:Name="WelcomeLogo" Width="56" Height="48" HorizontalAlignment="Left" Margin="0,0,0,12" RenderOptions.BitmapScalingMode="HighQuality"/>
                     <TextBlock Text="Welcome to OddExplorer" Style="{StaticResource WizPageTitle}"/>
-                    <TextBlock Text="Press the shortcut anywhere, type a part of a name, and press Enter." Style="{StaticResource WizPageSubtitle}"/>
+                    <TextBlock Text="All your files in one place, and a search that answers while you type. The shortcut opens the search from everywhere." Style="{StaticResource WizPageSubtitle}"/>
                     <StackPanel x:Name="OpeningRows"/>
                     <TextBlock Text="Click the box and press the keys you like better."
                                FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"

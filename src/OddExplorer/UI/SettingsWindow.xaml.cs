@@ -25,6 +25,7 @@ public partial class SettingsWindow : Window
 
     private readonly SettingsService _service;
     private readonly Finder _finder;
+    private readonly Explorer.Workspace? _space;
     private readonly DispatcherTimer _flash = new() { Interval = TimeSpan.FromMilliseconds(1200) };
     private readonly List<(RadioButton Tab, FrameworkElement Card, string Title, string About)> _index = [];
     private bool? _narrow, _dark;
@@ -38,9 +39,9 @@ public partial class SettingsWindow : Window
     internal event Action? NewsRequested;
     internal event Action? LeaveRequested;
 
-    internal SettingsWindow(SettingsService service, Finder finder)
+    internal SettingsWindow(SettingsService service, Finder finder, Explorer.Workspace? space = null)
     {
-        (_service, _finder) = (service, finder);
+        (_service, _finder, _space) = (service, finder, space);
         InitializeComponent();
         WindowReveal.ShowWhenDrawn(this);
         OddSnapUiCaptureVisibility.Track(this);
@@ -214,7 +215,7 @@ public partial class SettingsWindow : Window
 
     // Pages
 
-    private IEnumerable<(RadioButton Tab, ScrollViewer Page)> Pages => [(GeneralTab, GeneralPanel), (FoldersTab, FoldersPanel), (InsideTab, InsidePanel), (AboutTab, AboutPanel)];
+    private IEnumerable<(RadioButton Tab, ScrollViewer Page)> Pages => [(GeneralTab, GeneralPanel), (ExplorerTab, ExplorerPanel), (FoldersTab, FoldersPanel), (InsideTab, InsidePanel), (AboutTab, AboutPanel)];
 
     private void TabChanged(object sender, RoutedEventArgs e)
     {
@@ -250,7 +251,7 @@ public partial class SettingsWindow : Window
             tab.IsChecked = true;
     }
 
-    internal void OpenPage(string name) => SelectMainTab(name switch { "Folders" => FoldersTab, "Inside" => InsideTab, "About" => AboutTab, _ => GeneralTab });
+    internal void OpenPage(string name) => SelectMainTab(name switch { "Explorer" => ExplorerTab, "Folders" => FoldersTab, "Inside" => InsideTab, "About" => AboutTab, _ => GeneralTab });
 
     // Finding a setting
 

@@ -24,6 +24,7 @@ public partial class SettingsWindow
     private void BuildPages()
     {
         BuildGeneral(GeneralPage);
+        BuildExplorer(ExplorerPage);
         BuildFolders(FoldersPage);
         BuildInside(InsidePage);
         BuildAbout(AboutPage);
@@ -46,7 +47,7 @@ public partial class SettingsWindow
         Card(page, "\uE7E8", "Start with the computer", OperatingSystem.IsWindows() ? "Starts OddExplorer quietly when you sign in to Windows." : "Starts OddExplorer quietly when you sign in.",
             Switch(Settings.StartWithSystem, on => Settings.StartWithSystem = on));
 
-        Section(page, "Searching");
+        Section(page, "The search window");
         Card(page, "\uE8A7", "Enter", "What happens with the chosen file. Ctrl+Enter does the other one.".Replace("Ctrl+Enter", HotkeyFormatter.Shown("Ctrl+Enter")),
             Choice([(ResultAction.Open, "Opens it"), (ResultAction.ShowInFolder, "Shows it in its folder")], Settings.EnterAction, value => Settings.EnterAction = value));
         Card(page, "\uE8A1", "Preview", "Shows what is in the chosen file.", Switch(Settings.ShowPreview, on => Settings.ShowPreview = on));
@@ -63,6 +64,57 @@ public partial class SettingsWindow
         Card(page, "\uE740", "Size", "Makes the windows of OddExplorer bigger or smaller.",
             Choice(new[] { 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4 }.Select(scale => (scale, $"{scale * 100:0}%")), Settings.UiScale, scale => { Settings.UiScale = scale; UiScale.Set(scale); }));
         Card(page, "\uE7AD", "Movement", "Turns off movement and fades when it is off.", Switch(!Settings.DisableAnimations, on => { Settings.DisableAnimations = !on; Motion.Disabled = !on; }));
+    }
+
+    // Folders
+
+    private void BuildExplorer(StackPanel page)
+    {
+        var explorer = Settings.Explorer;
+        Section(page, "What is shown");
+        Card(page, "\uE890", "Hidden files", OperatingSystem.IsWindows() ? "Files that Windows and programs keep out of sight." : "Files whose names start with a dot, and others that programs keep out of sight.", Seen(explorer.ShowHidden, on => explorer.ShowHidden = on));
+        Card(page, "\uE8AC", "File extensions", "Shows .jpg, .pdf and so on.", Seen(explorer.ShowExtensions, on => explorer.ShowExtensions = on));
+        Card(page, "\uE8B7", "Folders first", "Folders stand above the files, however they are sorted.", Seen(explorer.FoldersFirst, on => explorer.FoldersFirst = on));
+        Card(page, "\uE9D2", "Sizes of folders", "Shows how much is in each folder. They come from the list of your files, so nothing has to be counted.", Seen(explorer.ShowFolderSizes, on => explorer.ShowFolderSizes = on));
+        Card(page, "\uE8FD", "Views of single folders", "OddExplorer remembers how you look at each folder.", Press("Forget", ForgetViews));
+
+        Section(page, "Opening");
+        Card(page, "\uE737", "Open the tabs of last time", "Otherwise it starts with your drives and folders.", Switch(explorer.KeepTabs, on => explorer.KeepTabs = on));
+        if (Shell.DefaultForFolders.IsPossible)
+            Card(page, "\uE8A7", "Open folders of other programs", OperatingSystem.IsWindows() ? "Folders that you or other programs open come here, and not to Windows Explorer. Turned off, everything is as it was." : "Folders that you or other programs open come here. Turned off, everything is as it was.", DefaultSwitch());
+
+        Section(page, "Safety");
+        Card(page, "\uE73E", "Check copies", "Reads every copy back and compares it. It takes longer. When something moves to another drive, this is always done.", Switch(explorer.CheckCopies, on => explorer.CheckCopies = on));
+        Card(page, "\uE74D", "Ask before deleting", OperatingSystem.IsWindows() ? "Without asking, what you delete goes to the Recycle Bin, and Undo brings it back." : "Without asking, what you delete goes to the Trash, and Undo brings it back.", Switch(explorer.AskBeforeDelete, on => explorer.AskBeforeDelete = on));
+
+        Wpf.Ui.Controls.ToggleSwitch Seen(bool isOn, Action<bool> set) => Switch(isOn, on => { set(on); _space?.Changed(); });
+    }
+
+    private void ForgetViews()
+    {
+        if (ThemedConfirmDialog.Confirm(this, "Forget the views?", "Every folder is shown in the usual way again. Your files stay as they are.", "Forget", "Cancel"))
+            _space?.Memory.Forget();
+    }
+
+    private Wpf.Ui.Controls.ToggleSwitch DefaultSwitch()
+    {
+        var toggle = Toggles.New(!Installation.IsDevelopmentCopy && Shell.DefaultForFolders.IsOn);
+        toggle.IsEnabled = !Installation.IsDevelopmentCopy;
+        RoutedEventHandler happened = (_, _) =>
+        {
+            bool wanted = toggle.IsChecked == true;
+            if (wanted == Shell.DefaultForFolders.IsOn)
+                return;
+            if (wanted)
+                Shell.DefaultForFolders.TurnOn(Installation.Program);
+            else
+                Shell.DefaultForFolders.TurnOff();
+            if (toggle.IsChecked != Shell.DefaultForFolders.IsOn)
+                toggle.IsChecked = Shell.DefaultForFolders.IsOn;
+        };
+        toggle.Checked += happened;
+        toggle.Unchecked += happened;
+        return toggle;
     }
 
     private Border _keysCard = null!;

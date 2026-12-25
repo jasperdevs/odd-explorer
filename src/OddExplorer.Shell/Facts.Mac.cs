@@ -1,0 +1,47 @@
+using System.Runtime.InteropServices;
+
+namespace OddExplorer.Shell;
+
+/// <summary>What Spotlight knows about a file already. It is not read again for this.</summary>
+internal static class MacFacts
+{
+    [DllImport("/System/Library/Frameworks/CoreServices.framework/CoreServices")] private static extern nint MDItemCreate(nint allocator, nint path);
+    [DllImport("/System/Library/Frameworks/CoreServices.framework/CoreServices")] private static extern nint MDItemCopyAttribute(nint item, nint name);
+
+    internal static Dictionary<string, string> Read(string path) => Apple.Pool(() =>
+    {
+        var facts = new Dictionary<string, string>();
+        nint item = MDItemCreate(0, Apple.Text(path));
+        if (item == 0) return facts;
+        try
+        {
+            if (Number("kMDItemPixelWidth") is > 0 and var width && Number("kMDItemPixelHeight") is > 0 and var height) facts["Size"] = Words.Size((long)width, (long)height);
+            if (Number("kMDItemDurationSeconds") is > 0 and var length) facts["Length"] = Words.Length(TimeSpan.FromSeconds(length));
+            if (Number("kMDItemNumberOfPages") is > 0 and var pages) facts["Pages"] = ((long)pages).ToString();
+            foreach (var (name, attribute) in (ReadOnlySpan<(string, string)>)[("Title", "kMDItemTitle"), ("Artist", "kMDItemAuthors"), ("Album", "kMDItemAlbum"), ("Camera", "kMDItemAcquisitionModel"), ("Version", "kMDItemVersion")])
+                if (TextOf(attribute) is { Length: > 0 } text) facts[name] = text;
+            // The same list holds the musicians of a song and the writers of a document.
+            if (Number("kMDItemDurationSeconds") <= 0 && facts.Remove("Artist", out string? author)) facts["Author"] = author;
+        }
+        finally { Apple.Release(item); }
+        return facts;
+
+        double Number(string attribute)
+        {
+            nint value = MDItemCopyAttribute(item, Apple.Text(attribute));
+            double number = value == 0 ? 0 : Apple.Number(value, "doubleValue");
+            Apple.Release(value);
+            return number;
+        }
+
+        string? TextOf(string attribute)
+        {
+            nint value = MDItemCopyAttribute(item, Apple.Text(attribute));
+            if (value == 0) return null;
+            bool isList = Apple.Is(value, "isKindOfClass:", Apple.Class("NSArray", "Foundation"));
+            string? text = Apple.Text(isList ? Apple.Send(value, "componentsJoinedByString:", Apple.Text(", ")) : Apple.Send(value, "description"));
+            Apple.Release(value);
+            return text;
+        }
+    });
+}

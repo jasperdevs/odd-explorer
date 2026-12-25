@@ -1,0 +1,170 @@
+using System.Globalization;
+
+namespace OddExplorer.Files;
+
+/// <summary>
+/// Reads the journal of a job that was cut off and brings the disk into a clean state. The rule: what exists only once is never removed.
+/// A half copy goes only when its original is still there; a file of the person that stands under a strange name gets a real one again.
+/// </summary>
+internal sealed class Recovery(Disk disk, ITrash trash, string path)
+{
+    public StoredStep Step { get; private set; } = null!;
+    /// <summary>For an Undo that was cut off: the file of the step it was taking back.</summary>
+    public string? Undoes { get; private set; }
+    public HashSet<int> Undone { get; } = [];
+    /// <summary>The job had ended in good order, except that its drive was gone.</summary>
+    public bool OnlyLeftovers { get; private set; }
+
+    private sealed record HalfCopy(string At, string Source, string Target);
+
+    /// <summary>false: a drive that it needs is not there now.</summary>
+    public bool Run()
+    {
+        var lines = Journal.ReadLines(path);
+        if (lines.Count == 0 || lines[0][0] != "H") { Step = new StoredStep { Kind = JobKind.Copy }; return true; }   // cut off before it began
+        string[] head = lines[0];
+        OnlyLeftovers = lines[^1][0] == "C";
+        var running = Enum.Parse<JobKind>(head[2]);
+        Undoes = head[6] == "" ? null : head[6];
+        Step = new StoredStep { Kind = Enum.Parse<JobKind>(head[3]), ForRedo = head[4] == "1", StartedUtc = new DateTime(long.Parse(head[5], CultureInfo.InvariantCulture), DateTimeKind.Utc) };
+
+        var parts = new List<HalfCopy>();
+        var replacing = new HashSet<string>();
+        var kept = new Dictionary<string, (string Original, string Final, int Since)>();
+        var undoneBy = new Dictionary<int, int>();
+        var moves = new List<(bool Rename, string From, string To)>();
+        var trashed = new List<string>();
+        var folders = new List<(string From, string To)>();
+        string folder = "", sourceFolder = "";
+        foreach (string[] f in lines)
+            switch (f[0])
+            {
+                case "W": Step.Work.Add(Journal.ToItem(f)); break;
+                case "D": (folder, sourceFolder) = (f[1], f[2]); break;
+                case "P": parts.Add(new HalfCopy(Paths.Join(folder, f[1]), Paths.Join(sourceFolder, f[2]), Paths.Join(folder, f[3]))); break;
+                case "R": replacing.Add(f[1]); break;
+                case "K": kept[f[1]] = (f[2], f[3], Step.Actions.Count); break;
+                case "k": kept.Remove(f[1]); break;
+                case "I": moves.Add((f[1] == "r", f[2], f[3])); break;
+                case "T": trashed.Add(f[1]); break;
+                case "B": Step.Folders[f[2]] = f[3] == "1"; if (f[4] == "1") folders.Add((f[1], f[2])); break;
+                case "A": Step.Actions.Add(Journal.ToDone(f)); break;
+                case "X": if (Step.Actions.Count > 0) Step.Actions.RemoveAt(Step.Actions.Count - 1); break;
+                case "U": int index = int.Parse(f[1], CultureInfo.InvariantCulture); Undone.Add(index); undoneBy[Step.Actions.Count - 1] = index; break;
+            }
+        if (DateTime.UtcNow - Step.StartedUtc < TimeSpan.FromDays(60)
+            && parts.Select(p => Paths.Parent(p.At)!).Concat(kept.Keys.Select(k => Paths.Parent(k)!)).Distinct().Any(IsAway)) return false;
+
+        // A circle of names that was cut in the middle: the others have moved up already, and both names of the one that stands aside are taken.
+        // They go back, the last one first, until its own name is free again.
+        foreach (var (at, (original, final, since)) in kept)
+        {
+            if (original == final || Look(at) == null || Look(final) == null) continue;
+            if (moves.Count > 0 && moves[^1] is { Rename: true } last && Look(last.From) == null && Look(last.To) != null && !Step.Actions.Any(a => a.What == Files.Did.Renamed && a.Path == last.From && a.Other == last.To))
+                disk.Rename(last.To, last.From);
+            for (int i = Step.Actions.Count - 1; i >= since && Look(original) != null; i--)
+            {
+                if (Step.Actions[i] is not { What: Files.Did.Renamed, Other: { } to } action || disk.Rename(to, action.Path) != Renaming.Done) break;
+                Step.Actions.RemoveAt(i);
+                if (undoneBy.TryGetValue(i, out int which)) Undone.Remove(which);
+            }
+        }
+
+        bool carries = running is JobKind.Move or JobKind.Undo or JobKind.Redo;
+        var known = new HashSet<string>(Step.Actions.Where(a => a.What is Files.Did.Made or Files.Did.Carried).Select(a => a.What == Files.Did.Made ? a.Path : a.Other!));
+        var renamed = new HashSet<(string, string?)>(Step.Actions.Where(a => a.What is Files.Did.Moved or Files.Did.Renamed).Select(a => (a.Path, a.Other)));
+        var inTrash = new HashSet<string>(Step.Actions.Where(a => a.What == Files.Did.Trashed).Select(a => a.Path));
+        var newFolders = new HashSet<string>(folders.Select(f => f.To));
+        void Did(Done done) { if (!OnlyLeftovers) Step.Actions.Add(done); }
+
+        foreach (var (at, (original, final, _)) in kept)
+        {
+            if (Look(at) == null)
+            {
+                if (original != final && Look(original) == null && Look(final) != null) Did(new Done(Files.Did.Renamed, original, final));
+                continue;
+            }
+            // First where it was going, then where it came from, then beside that. When it was to be replaced both are the same.
+            string to = final;
+            if (disk.Rename(at, to) == Renaming.Exists && disk.Rename(at, to = original) == Renaming.Exists)
+                do to = Paths.Join(Paths.Parent(original)!, Names.Free(disk, Paths.Parent(original)!, Paths.Name(original), false, null)); while (disk.Rename(at, to) == Renaming.Exists);
+            if (to != original) Did(new Done(Files.Did.Renamed, original, to));
+        }
+
+        foreach (var part in parts)
+        {
+            if (Look(part.At) is { } half)
+            {
+                // The old file is in the trash already and the copy is complete: finish what was agreed.
+                if (replacing.Contains(part.At) && Look(part.Target) == null) disk.Rename(part.At, part.Target);
+                else if (running == JobKind.New || Look(part.Source) != null) disk.DeleteFile(part.At, half);
+                else continue;   // the original is gone, whoever took it: this may be all there is
+            }
+            if (OnlyLeftovers || known.Contains(part.Target) || IsBelow(part.Target, newFolders)) continue;
+            if (Look(part.Target) is not { } there) continue;
+            var source = Look(part.Source);
+            if (running is not (JobKind.New or JobKind.Link) && source is { } s && (s.Size != there.Size || Math.Abs(s.Modified - there.Modified) > 2 * TimeSpan.TicksPerSecond)) continue;   // not from this job
+            var digest = Digest.Of(disk, part.Target)!.Value;
+            Did(carries ? new Done(Files.Did.Carried, part.Source, part.Target, digest) : new Done(Files.Did.Made, part.Target, null, digest));
+        }
+
+        if (OnlyLeftovers) return true;
+
+        foreach (var (from, to) in folders)
+            if (!known.Contains(to) && Digest.Of(disk, to) is { } digest) Did(carries ? new Done(Files.Did.Carried, from, to, digest) : new Done(Files.Did.Made, to, null, digest));
+
+        foreach (var (rename, from, to) in moves)
+            if (!renamed.Contains((from, to)) && Look(from) == null && Look(to) != null)
+                Did(new Done(rename ? Files.Did.Renamed : Files.Did.Moved, from, to));
+
+        var unknown = trashed.Where(p => !inTrash.Contains(p) && Look(p) == null).ToList();
+        if (unknown.Count > 0)
+        {
+            IReadOnlyList<TrashedItem> all = [];
+            try { all = trash.List(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            foreach (string gone in unknown)
+                if (all.Where(t => t.From == gone && t.DeletedUtc >= Step.StartedUtc.AddSeconds(-5)).MaxBy(t => t.DeletedUtc) is { } item) Did(new Done(Files.Did.Trashed, gone, item.Path));
+        }
+        Step.Count = Math.Max(1, Step.Work.Count);
+        Step.FirstName = Step.Work.Count > 0 ? Paths.Name(Step.Work[0].Source) : "";
+        return true;
+    }
+
+    private Info? Look(string at) => disk.Look(at);
+
+    /// <summary>For an Undo that was cut off right after it had taken this back, and before it could write that down.</summary>
+    public bool IsTakenBack(Done done)
+    {
+        try
+        {
+            return done.What switch
+            {
+                Files.Did.Made or Files.Did.Refilled => Look(done.Path) == null,
+                Files.Did.Trashed or Files.Did.Moved or Files.Did.Renamed or Files.Did.Carried => Look(done.Other!) == null && Look(done.Path) != null,
+                Files.Did.Emptied => Look(done.Path) != null,
+                _ => false,
+            };
+        }
+        catch (DiskException) { return false; }
+    }
+
+    private static bool IsBelow(string target, HashSet<string> folders)
+    {
+        for (string? up = Paths.Parent(target); up != null; up = Paths.Parent(up)) if (folders.Contains(up)) return true;
+        return false;
+    }
+
+    /// <summary>The drive is not plugged in, which is something else than a folder that somebody removed.</summary>
+    private bool IsAway(string folder)
+    {
+        try
+        {
+            if (disk.LookThrough(folder) != null) return false;
+            if (OperatingSystem.IsWindows()) return disk.LookThrough(Paths.Root(folder)) == null;
+            string[] names = folder.Split('/');
+            int depth = folder.StartsWith("/run/media/") ? 5 : folder.StartsWith("/media/") ? 4 : folder.StartsWith("/Volumes/") || folder.StartsWith("/mnt/") ? 3 : 0;
+            return depth > 0 && names.Length >= depth && disk.LookThrough(string.Join('/', names.Take(depth))) == null;
+        }
+        catch (DiskException) { return true; }
+    }
+}

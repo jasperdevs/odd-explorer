@@ -1,4 +1,6 @@
 using System.Text;
+using OddExplorer.Explorer;
+using OddExplorer.Files;
 using OddExplorer.Services;
 using OddSnap.Models;
 using OddSnap.Services;
@@ -16,6 +18,12 @@ internal sealed class MadeUpFiles : IDisposable
     public AppSettings Settings { get; } = new() { HasSetUp = true, AutoCheckForUpdates = false };
     public SettingsService Service { get; }
     public Finder? Finder { get; private set; }
+    public MemoryClipboard Clipboard { get; }
+    public FolderTrash Trash { get; private set; } = null!;
+    private Workspace? _space;
+
+    /// <summary>For the explorer: all of it works on the made-up files, with a trash of its own.</summary>
+    public Workspace Space => _space ??= new Workspace(Service, Finder ?? Start(), new FileJobsOptions { JournalFolder = Path.Combine(Home, "journal"), Trash = Trash = new FolderTrash(Path.Combine(Home, "trash")) });
 
     public MadeUpFiles()
     {
@@ -24,6 +32,10 @@ internal sealed class MadeUpFiles : IDisposable
         Service.Load();
         AppStoragePaths.Override = Path.Combine(Home, "data");
         Words.Home = Root;
+        KnownPlaces.Current = new MadeUpComputer(this);
+        FileClipboard.Current = Clipboard = new MemoryClipboard();
+        ItemMenu.SystemMenuIsOn = false;
+        MediaView.StartsByItself = false;
         var today = DateTime.Now.Date.AddHours(9).AddMinutes(41);
         if (today > DateTime.Now)
             today = today.AddDays(-1);
@@ -47,6 +59,8 @@ internal sealed class MadeUpFiles : IDisposable
         Data("Downloads/Lake in the morning (1).png", 24 * 7, Lake);
         Text("Documents/Русский/Счёт за март.txt", 24 * 3, "Счёт\n");
         Text("Documents/日本語/請求書 3月.txt", 24 * 3, "請求書\n");
+        foreach (string folder in (string[])["Desktop", "Drives/System", "Drives/Archive", "Drives/Camera", "Nextcloud"])
+            Directory.CreateDirectory(PathOf(folder));
         Directory.SetLastWriteTimeUtc(Path.Combine(Root, "Documents", "Taxes"), today.ToUniversalTime());
 
         void Text(string path, double hours, string text) => Data(path, hours, Encoding.UTF8.GetBytes(text));
@@ -83,6 +97,8 @@ internal sealed class MadeUpFiles : IDisposable
 
     public void Dispose()
     {
+        _space?.Dispose();
+        KnownPlaces.Current = new KnownPlaces();
         Finder?.Dispose();
         Service.Dispose();
         AppStoragePaths.Override = null;

@@ -1,0 +1,214 @@
+using System.Globalization;
+using System.Text;
+
+namespace OddExplorer.Files;
+
+/// <summary>
+/// The trash of the freedesktop.org specification: "files" holds the things, "info" says for each where it was and since when.
+/// Things of the home drive go to the trash of the home folder, those of other drives to ".Trash/uid" or ".Trash-uid" on that drive,
+/// so that nothing is ever copied. The tests use this one on all systems, with a folder of their own.
+/// </summary>
+internal sealed class FreedesktopTrash : ITrash
+{
+    private readonly Disk _disk;
+    private readonly string _home;
+    private readonly bool _onlyHome;
+
+    public FreedesktopTrash() : this(Disk.Real, HomeFolder(), false) { }
+    /// <param name="onlyHome">For tests: no trash on other drives.</param>
+    public FreedesktopTrash(Disk disk, string home, bool onlyHome) { _disk = disk; _home = home; _onlyHome = onlyHome; }
+
+    public static string HomeFolder() =>
+        (Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } data && data[0] == '/' ? data : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + "/.local/share") + "/Trash";
+
+    /// <summary>The trash for this path, and the folder that its paths are relative to. null: there is none.</summary>
+    private (string Trash, string? Top)? For(string path, bool make)
+    {
+        if (Paths.IsRoot(path) || Paths.IsInside(path, _home) || Paths.IsInside(_home, path)) return null;   // the trash cannot go into the trash
+        if (_disk.Look(path) is not { } info) throw new DiskException(ProblemKind.Gone, 0, path);
+        string? near = _home;
+        while (near != null && _disk.LookThrough(near) == null) near = Paths.Parent(near);
+        // A folder on which another drive is mounted belongs to that drive, but cannot be moved. The rename finds that out.
+        if (near != null && _disk.LookThrough(near)!.Value.Volume == info.Volume) return (_home, null);
+        if (_onlyHome) return null;
+        string top = _disk.Facts(Paths.Parent(path)!).Root;
+        if (path == top) return null;
+        uint user = Libc.getuid();
+        // The shared one only when the administrator made it as the specification wants: a real folder with the sticky bit.
+        if (_disk.Look(top + "/.Trash") is { Entry.IsRealFolder: true } shared && (shared.Mode & 0x200) != 0)
+        {
+            string mine = $"{top.TrimEnd('/')}/.Trash/{user}";
+            if (_disk.Look(mine) is { Entry.IsRealFolder: true } || make && TryMake(mine)) return (mine, top);
+        }
+        string own = $"{top.TrimEnd('/')}/.Trash-{user}";
+        if (_disk.Look(own) is { } there) return there.Entry.IsRealFolder ? (own, top) : null;
+        if (make) return TryMake(own) ? (own, top) : null;
+        return CanMakeIn(top) ? (own, top) : null;
+    }
+
+    private bool TryMake(string folder) { try { return MakePrivate(folder); } catch (DiskException) { return false; } }
+
+    private bool MakePrivate(string folder)
+    {
+        if (_disk.LookThrough(folder) is { Entry.IsFolder: true }) return true;
+        if (Paths.Parent(folder) is { } parent && _disk.LookThrough(parent) == null) MakePrivate(parent);
+        _disk.MakeFolder(folder);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return true;
+    }
+
+    private static bool CanMakeIn(string folder)
+    {
+        // Only trying tells it for certain; Put does that and answers null.
+        try { return OperatingSystem.IsWindows() || (File.GetUnixFileMode(folder) & (UnixFileMode.OtherWrite | UnixFileMode.GroupWrite | UnixFileMode.UserWrite)) != 0; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    public bool Works(string path) => For(path, false) != null;
+
+    public TrashedItem? Put(string path)
+    {
+        if (For(path, true) is not { } place) return null;
+        var entry = _disk.Need(path).Entry;
+        string files = Paths.Join(place.Trash, "files"), info = Paths.Join(place.Trash, "info");
+        if (!TryMake(place.Trash) || !TryMake(files) || !TryMake(info)) return null;
+        string name = Paths.Name(path);
+        while (name.Length > 1 && Encoding.UTF8.GetByteCount(name) > 230) name = name[..^(char.IsLowSurrogate(name[^1]) && name.Length > 2 ? 2 : 1)];
+        var now = DateTime.Now;
+        string said = place.Top == null ? path : path[(place.Top.TrimEnd('/').Length + 1)..];
+        byte[] text = Encoding.ASCII.GetBytes($"[Trash Info]\nPath={Encode(said)}\nDeletionDate={now:yyyy-MM-ddTHH:mm:ss}\n");
+        for (int number = 1; ; number++)
+        {
+            string free = number == 1 ? name : $"{name}.{number}", note = Paths.Join(info, free + ".trashinfo"), to = Paths.Join(files, free);
+            // The note first, as the specification says: making it reserves the name.
+            if (_disk.Look(note) != null || _disk.Look(to) != null) continue;
+            try
+            {
+                using var part = _disk.Create(note, null, plain: true);
+                part.Write(0, text);
+                part.Flush(true);
+                part.Keep();
+            }
+            catch (DiskException e) when (e.Kind == ProblemKind.Exists) { continue; }
+            Renaming result;
+            try { result = _disk.Rename(path, to); }
+            catch { Forget(note); throw; }
+            if (result == Renaming.Done) return new TrashedItem(to, path, now.ToUniversalTime(), entry);
+            Forget(note);
+            if (result == Renaming.OtherDrive) return null;
+        }
+    }
+
+    private void Forget(string note) { try { _disk.DeleteFile(note, null); } catch (DiskException) { } }
+
+    private static string Note(string item)
+    {
+        string files = Paths.Parent(item)!, trash = Paths.Parent(files)!;
+        return Paths.Join(Paths.Join(trash, "info"), Paths.Name(item) + ".trashinfo");
+    }
+
+    public void Restore(TrashedItem item, string to)
+    {
+        var result = _disk.Rename(item.Path, to);
+        if (result != Renaming.Done) throw new DiskException(result == Renaming.Exists ? ProblemKind.Exists : ProblemKind.Other, 0, to);
+        Forget(Note(item.Path));
+    }
+
+    private IEnumerable<(string Trash, string? Top)> All()
+    {
+        yield return (_home, null);
+        if (_onlyHome || !OperatingSystem.IsLinux()) yield break;
+        uint user = Libc.getuid();
+        foreach (var mount in LinuxMounts.All())
+        {
+            if (LinuxMounts.IsNetwork(mount.Type) || !Places.IsShown(mount.Path, mount.Type)) continue;
+            string top = mount.Path.TrimEnd('/');
+            foreach (string trash in new[] { $"{top}/.Trash/{user}", $"{top}/.Trash-{user}" })
+                if (Directory.Exists(trash)) yield return (trash, mount.Path);
+        }
+    }
+
+    public IReadOnlyList<TrashedItem> List()
+    {
+        var list = new List<TrashedItem>();
+        foreach (var (trash, top) in All())
+        {
+            string files = Paths.Join(trash, "files");
+            try
+            {
+                if (_disk.LookThrough(files) == null) continue;
+                _disk.List(files, entry =>
+                {
+                    string item = Paths.Join(files, entry.Name);
+                    var (from, deleted) = ReadNote(Note(item), top);
+                    list.Add(new TrashedItem(item, from, deleted, from == null ? entry : entry with { Name = Paths.Name(from) }));
+                });
+            }
+            catch (DiskException) { }
+        }
+        return list;
+    }
+
+    private (string? From, DateTime Deleted) ReadNote(string note, string? top)
+    {
+        string? from = null;
+        var deleted = DateTime.MinValue;
+        try
+        {
+            foreach (string line in File.ReadAllLines(Paths.Raw(note)))
+            {
+                if (from == null && line.StartsWith("Path=")) from = Decode(line[5..].Trim());
+                else if (line.StartsWith("DeletionDate=") && DateTime.TryParse(line[13..].Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal | DateTimeStyles.AdjustToUniversal, out var when)) deleted = when;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (from != null && top != null && !from.StartsWith('/')) from = top.TrimEnd('/') + "/" + from;
+        return (from, deleted);
+    }
+
+    internal static string Encode(string path)
+    {
+        var text = new StringBuilder();
+        foreach (byte b in Libc.Bytes(path).AsSpan()[..^1])
+            if (char.IsAsciiLetterOrDigit((char)b) || "/-_.~".Contains((char)b)) text.Append((char)b); else text.Append('%').Append(b.ToString("X2"));
+        return text.ToString();
+    }
+
+    internal static string Decode(string text)
+    {
+        var bytes = new List<byte>();
+        byte[] all = Encoding.UTF8.GetBytes(text);
+        for (int i = 0; i < all.Length; i++)
+            if (all[i] == '%' && i + 2 < all.Length && byte.TryParse(text.AsSpan().Length == all.Length ? text.AsSpan(i + 1, 2) : Encoding.ASCII.GetString(all, i + 1, 2), NumberStyles.HexNumber, null, out byte b)) { bytes.Add(b); i += 2; }
+            else bytes.Add(all[i]);
+        return Libc.Text(bytes.ToArray());
+    }
+
+    public void Remove(TrashedItem item)
+    {
+        Wipe(_disk, item.Path);
+        Forget(Note(item.Path));
+    }
+
+    public void Empty()
+    {
+        IOException? first = null;
+        foreach (var item in List()) try { Remove(item); } catch (IOException e) { first ??= e; }
+        if (first != null) throw first;
+    }
+
+    /// <summary>For good, links as links.</summary>
+    internal static void Wipe(Disk disk, string path)
+    {
+        var entry = disk.Need(path).Entry;
+        if (!entry.IsRealFolder)
+        {
+            if (entry.IsFolder && OperatingSystem.IsWindows()) disk.DeleteEmptyFolder(path); else disk.DeleteFile(path, null);
+            return;
+        }
+        var children = new List<string>();
+        disk.List(path, e => children.Add(Paths.Join(path, e.Name)));
+        foreach (string child in children) Wipe(disk, child);
+        if (!disk.DeleteEmptyFolder(path)) throw new DiskException(ProblemKind.Changed, 0, path);
+    }
+}

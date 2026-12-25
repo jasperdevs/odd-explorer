@@ -8,6 +8,8 @@ namespace OddExplorer.Services;
 /// <summary>What OddExplorer can be told from the command line.</summary>
 public enum AppRequest
 {
+    /// <summary>A window with folders. With a path, that one.</summary>
+    Open,
     Search,
     Settings,
     Quit,
@@ -109,12 +111,29 @@ internal static class SingleInstance
             : null;
     }
 
-    /// <summary>"OddExplorer settings", "OddExplorer quit", or words to search for: "OddExplorer budget 2024".</summary>
+    /// <summary>
+    /// "OddExplorer", "OddExplorer C:\Pictures", "OddExplorer search budget 2024", "OddExplorer settings" or "OddExplorer quit".
+    /// The system starts us with a folder when OddExplorer opens folders for it.
+    /// </summary>
     internal static (AppRequest Request, string? Query) FromArguments(string[] arguments) => arguments switch
     {
         ["settings" or "--settings"] => (AppRequest.Settings, null),
         ["quit" or "--quit"] => (AppRequest.Quit, null),
         ["capture"] => (AppRequest.Search, null), // what the shared code for GNOME starts for our shortcut
-        _ => (AppRequest.Search, string.Join(' ', arguments.Where(argument => !argument.StartsWith("--", StringComparison.Ordinal))) is { Length: > 0 } query ? query : null),
+        ["search" or "--search", .. var words] => (AppRequest.Search, string.Join(' ', words) is { Length: > 0 } query ? query : null),
+        _ => (AppRequest.Open, arguments.FirstOrDefault(argument => !argument.StartsWith("--", StringComparison.Ordinal)) is { Length: > 0 } path ? FullPath(Shell.DefaultForFolders.FolderFrom(path)) : null),
     };
+
+    /// <summary>The one that runs has another folder as its current one.</summary>
+    private static string FullPath(string path)
+    {
+        try
+        {
+            return path.StartsWith("::", StringComparison.Ordinal) || path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) ? path : Path.GetFullPath(path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException)
+        {
+            return path;
+        }
+    }
 }

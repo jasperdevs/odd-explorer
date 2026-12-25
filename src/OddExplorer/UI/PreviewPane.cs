@@ -152,7 +152,7 @@ internal sealed class PreviewPane : Border
         _note.Visibility = Visibility.Visible;
     }
 
-    internal static BitmapSource? LoadPicture(string path)
+    internal static BitmapSource? LoadPicture(string path, int edge = PictureEdge)
     {
         try
         {
@@ -167,9 +167,9 @@ internal sealed class PreviewPane : Border
             picture.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
             // Only the longer side is given, so a strip that is very high does not become much higher.
             if (width >= height)
-                picture.DecodePixelWidth = Math.Min(width, PictureEdge);
+                picture.DecodePixelWidth = Math.Min(width, edge);
             else
-                picture.DecodePixelHeight = Math.Min(height, PictureEdge);
+                picture.DecodePixelHeight = Math.Min(height, edge);
             picture.StreamSource = stream;
             picture.EndInit();
             picture.Freeze();

@@ -1,0 +1,419 @@
+using System.Collections.Concurrent;
+using System.IO.Enumeration;
+
+namespace OddExplorer.Engine;
+
+internal enum ScanMode
+{
+    /// <summary>List every folder and compare with the index.</summary>
+    Full,
+    /// <summary>Only list folders whose modified time changed (or that were never listed); stat the others.</summary>
+    CatchUp,
+    /// <summary>List the given folders; go into new subfolders only.</summary>
+    Shallow,
+}
+
+/// <summary>
+/// Reads folders from disk into the index. Several threads take folders from a shared pile; each folder is listed
+/// once with FileSystemEnumerable (on Windows that is one call per folder, no extra call per file) and its entries
+/// go into the index in one short write lock, so searches see them while the scan runs.
+/// Links are entries but are never entered, which also rules out circles.
+/// </summary>
+internal sealed class Scanner
+{
+    private readonly NameIndex _ix;
+    private readonly ExcludeList _excludes;
+    private readonly HashSet<string> _mounts;
+
+    public long Entries;
+    public int Unreadable;
+    public int CloudFoldersNotEntered;
+    public volatile string? CurrentFolder;
+
+    public Scanner(NameIndex ix, ExcludeList excludes)
+    {
+        _ix = ix;
+        _excludes = excludes;
+        _mounts = Volumes.MountPoints();
+    }
+
+    private readonly record struct Item(int Folder, string Path, bool List);
+
+    private struct DirEntry
+    {
+        public string Name;
+        public long Size;
+        public long Mtime;
+        public ushort Flags;
+        public bool Enter;
+        public bool Skip;
+    }
+
+    private sealed class Run
+    {
+        public required ScanMode Mode;
+        public required CancellationToken Cancel;
+        public ChildIndex? Children;
+        public required HashSet<string> Roots;
+        public readonly ConcurrentStack<Item> Pile = new();
+        public int Pending;
+    }
+
+    /// <summary>Scans one root. A root that is not there (unplugged drive) keeps its entries and is marked offline.</summary>
+    public void ScanRoot(int rootId, string rootPath, ScanMode mode, int threads, ThreadPriority priority, CancellationToken ct)
+    {
+        bool there;
+        try { there = Directory.Exists(rootPath); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { there = false; }
+        _ix.Lock.EnterWriteLock();
+        try
+        {
+            if (!_ix.IsValid(rootId)) return;
+            _ix.SetFlag(rootId, F.Offline, !there);
+            if (!there) return;
+        }
+        finally
+        {
+            _ix.Lock.ExitWriteLock();
+        }
+        if (mode == ScanMode.CatchUp && !Volumes.FolderTimesTrusted(rootPath)) mode = ScanMode.Full;
+        Scan([(rootId, rootPath, mode != ScanMode.CatchUp)], mode, threads, priority, ct);
+    }
+
+    /// <summary>Scans the given folders (id, path, list it or only check below it).</summary>
+    public void Scan(IReadOnlyList<(int Id, string Path, bool List)> seeds, ScanMode mode, int threads, ThreadPriority priority, CancellationToken ct)
+    {
+        var run = new Run
+        {
+            Mode = mode, Cancel = ct,
+            Roots = new HashSet<string>(_ix.CaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase),
+        };
+        _ix.Lock.EnterReadLock();
+        try
+        {
+            foreach (string root in _ix.RootPaths) run.Roots.Add(root);
+            // Only worth building when there is something to compare with.
+            if (mode != ScanMode.Shallow && _ix.Live > seeds.Count) run.Children = new ChildIndex(_ix);
+        }
+        finally
+        {
+            _ix.Lock.ExitReadLock();
+        }
+        foreach ((int id, string path, bool list) in seeds)
+        {
+            Interlocked.Increment(ref run.Pending);
+            run.Pile.Push(new Item(id, path, list || run.Children is null));
+        }
+        threads = Math.Max(1, threads);
+        if (threads == 1 && priority == ThreadPriority.Normal)
+        {
+            Work(run);
+            return;
+        }
+        var workers = new Thread[threads];
+        for (int i = 0; i < threads; i++)
+        {
+            workers[i] = new Thread(() => Work(run)) { IsBackground = true, Name = "OddExplorer scan", Priority = priority };
+            workers[i].Start();
+        }
+        foreach (Thread worker in workers) worker.Join();
+    }
+
+    private void Work(Run run)
+    {
+        var listing = new List<DirEntry>(256);
+        var seen = new HashSet<int>();
+        var scratch = new List<int>();
+        var spin = new SpinWait();
+        while (!run.Cancel.IsCancellationRequested)
+        {
+            if (!run.Pile.TryPop(out Item item))
+            {
+                if (Volatile.Read(ref run.Pending) == 0) return;
+                spin.SpinOnce(sleep1Threshold: 20);
+                continue;
+            }
+            spin.Reset();
+            try
+            {
+                if (item.List) ListFolder(run, item, listing, seen, scratch, -1);
+                else Verify(run, item, listing, seen, scratch);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException or NotSupportedException)
+            {
+                // One odd folder must not end the scan.
+                Interlocked.Increment(ref Unreadable);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref run.Pending);
+            }
+        }
+    }
+
+    private static void Push(Run run, Item item)
+    {
+        Interlocked.Increment(ref run.Pending);
+        run.Pile.Push(item);
+    }
+
+    private static long FolderTime(string path)
+    {
+        try { return Directory.GetLastWriteTimeUtc(path).Ticks; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return 0; }
+    }
+
+    private static readonly EnumerationOptions s_options = new()
+    {
+        AttributesToSkip = 0,
+        IgnoreInaccessible = false,
+        RecurseSubdirectories = false,
+        ReturnSpecialDirectories = false,
+    };
+
+    private static DirEntry Read(ref FileSystemEntry entry)
+    {
+        int attributes = (int)entry.Attributes;
+        bool folder = (attributes & (int)FileAttributes.Directory) != 0;
+        ushort flags = folder ? F.Folder : (ushort)0;
+        if ((attributes & (int)FileAttributes.Hidden) != 0) flags |= F.Hidden;
+        if ((attributes & (int)FileAttributes.System) != 0) flags |= F.System;
+        bool enter = folder;
+        if (OperatingSystem.IsWindows())
+        {
+            bool cloudBits = (attributes & (CloudFiles.WinAnyRecall | CloudFiles.WinPinned | CloudFiles.WinUnpinned)) != 0;
+            // Cloud files are reparse points too, but they are not links.
+            if ((attributes & (int)FileAttributes.ReparsePoint) != 0 && !cloudBits) { flags |= F.Link; enter = false; }
+            if (folder)
+            {
+                // Listing a folder that is itself not fetched yet would fetch it from the network.
+                if ((attributes & (CloudFiles.WinRecallOnOpen | CloudFiles.WinOffline)) != 0) { flags |= F.Cloud; enter = false; }
+            }
+            else if ((attributes & CloudFiles.WinAnyRecall) != 0) flags |= F.Cloud;
+        }
+        else if ((attributes & (int)FileAttributes.ReparsePoint) != 0) { flags |= F.Link; enter = false; }
+
+        long size = 0, mtime = 0;
+        try
+        {
+            if (!folder) size = entry.Length;
+            mtime = entry.LastWriteTimeUtc.UtcTicks;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException) { }
+        return new DirEntry { Name = entry.FileName.ToString(), Size = size, Mtime = mtime, Flags = flags, Enter = enter };
+    }
+
+    private void ListFolder(Run run, Item item, List<DirEntry> listing, HashSet<int> seen, List<int> scratch, long folderTime)
+    {
+        listing.Clear();
+        CurrentFolder = item.Path;
+        // The folder's own time is asked for directly and before listing. Directly, because the time a parent's
+        // listing gives for a subfolder can be out of date on NTFS. Before, because if the folder changes while
+        // it is listed, the stored time is then older than the content and the next catch-up lists it again.
+        if (folderTime < 0) folderTime = FolderTime(item.Path);
+        try
+        {
+            foreach (DirEntry entry in new FileSystemEnumerable<DirEntry>(item.Path, Read, s_options)) listing.Add(entry);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            FolderGone(item.Folder);
+            return;
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException or System.Security.SecurityException)
+        {
+            // No rights (or a broken disk): skip it, count it, go on. If it is really gone, drop it.
+            bool exists;
+            try { exists = Directory.Exists(item.Path); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { exists = true; }
+            if (exists) Interlocked.Increment(ref Unreadable);
+            else FolderGone(item.Folder);
+            return;
+        }
+
+        // Decide outside the lock which folders will be entered: that needs their full path.
+        int cloudFolders = 0;
+        Span<DirEntry> entries = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(listing);
+        bool mac = OperatingSystem.IsMacOS();
+        for (int i = 0; i < entries.Length; i++)
+        {
+            ref DirEntry entry = ref entries[i];
+            bool folder = (entry.Flags & F.Folder) != 0;
+            if (mac && (entry.Flags & F.Link) == 0 && (folder || entry.Size > 0) &&
+                Posix.TryLStat(Path.Join(item.Path, entry.Name), out Posix.Stat stat) && (stat.UserFlags & CloudFiles.MacDataless) != 0)
+            {
+                entry.Flags |= F.Cloud;
+                entry.Enter = false;
+            }
+            if (!folder) continue;
+            if ((entry.Flags & F.Cloud) != 0) cloudFolders++;
+            string path = Path.Join(item.Path, entry.Name);
+            if (run.Roots.Contains(path)) { entry.Skip = true; continue; } // a root of its own: listed there, not twice
+            if (entry.Enter && (_excludes.IsExcluded(entry.Name, path) || _mounts.Contains(path))) entry.Enter = false;
+        }
+        if (cloudFolders > 0) Interlocked.Add(ref CloudFoldersNotEntered, cloudFolders);
+
+        NameIndex ix = _ix;
+        seen.Clear();
+        ix.Lock.EnterWriteLock();
+        try
+        {
+            int folderId = item.Folder;
+            if (!ix.IsValid(folderId) || !ix.IsFolder(folderId)) return;
+            bool fresh = ix.ChildCount(folderId) == 0;
+            for (int i = 0; i < entries.Length; i++)
+            {
+                ref DirEntry entry = ref entries[i];
+                if (entry.Skip) continue;
+                bool folder = (entry.Flags & F.Folder) != 0;
+                int id = fresh ? -1 : ix.Find(folderId, entry.Name);
+                if (id >= 0 && ix.IsFolder(id) != folder)
+                {
+                    ix.Remove(id); // a file became a folder or the other way round
+                    id = -1;
+                }
+                if (id < 0)
+                {
+                    id = ix.Add(folderId, entry.Name, entry.Size, entry.Mtime, (ushort)(entry.Flags | (folder && !entry.Enter ? F.NoEnter : 0)));
+                    if (!fresh) seen.Add(id);
+                    if (folder && entry.Enter) Push(run, new Item(id, Path.Join(item.Path, entry.Name), true));
+                    continue;
+                }
+                seen.Add(id);
+                ix.SetInfo(id, entry.Size, folder ? ix.Mtime[id] : entry.Mtime, entry.Flags);
+                if (!folder) continue;
+                if (!entry.Enter)
+                {
+                    if ((ix.Flags[id] & F.NoEnter) == 0)
+                    {
+                        // Newly excluded (or turned into a link): what was below it leaves the index.
+                        ix.RemoveChildren(id);
+                        ix.SetFlag(id, F.NoEnter, true);
+                        ix.SetFlag(id, F.Listed, false);
+                    }
+                    continue;
+                }
+                ix.SetFlag(id, F.NoEnter, false);
+                if (run.Mode == ScanMode.Shallow) continue;
+                Push(run, new Item(id, Path.Join(item.Path, entry.Name), run.Mode == ScanMode.Full || run.Children is null));
+            }
+            if (!fresh)
+            {
+                // What the index has in this folder and the disk does not is gone.
+                if (run.Children is not null)
+                {
+                    foreach (int child in run.Children.Of(folderId))
+                        if (ix.IsValid(child) && ix.Parent[child] == folderId && !seen.Contains(child)) ix.Remove(child);
+                }
+                else
+                {
+                    scratch.Clear();
+                    ix.ChildrenOf(folderId, scratch);
+                    foreach (int child in scratch)
+                        if (!seen.Contains(child)) ix.Remove(child);
+                }
+            }
+            ix.SetFlag(folderId, F.Listed, true);
+            ix.SetInfo(folderId, 0, folderTime, (ushort)(ix.Flags[folderId] & F.FromDisk));
+        }
+        finally
+        {
+            ix.Lock.ExitWriteLock();
+        }
+        Interlocked.Add(ref Entries, entries.Length);
+    }
+
+    private void FolderGone(int folderId)
+    {
+        _ix.Lock.EnterWriteLock();
+        try
+        {
+            if (!_ix.IsValid(folderId)) return;
+            if ((_ix.Flags[folderId] & F.Root) != 0) _ix.SetFlag(folderId, F.Offline, true);
+            else _ix.Remove(folderId);
+        }
+        finally
+        {
+            _ix.Lock.ExitWriteLock();
+        }
+    }
+
+    // Catching up: one stat says whether the folder's list of names changed since it was last listed. If not,
+    // nothing in it is read and only its subfolders are looked at the same way.
+    private void Verify(Run run, Item item, List<DirEntry> listing, HashSet<int> seen, List<int> scratch)
+    {
+        long now = FolderTime(item.Path);
+        List<(int Id, string Name)>? folders = null;
+        NameIndex ix = _ix;
+        bool same;
+        ix.Lock.EnterReadLock();
+        try
+        {
+            if (!ix.IsValid(item.Folder)) return;
+            same = now != 0 && (ix.Flags[item.Folder] & F.Listed) != 0 && ix.Mtime[item.Folder] == now;
+            if (same)
+            {
+                foreach (int child in run.Children!.Of(item.Folder))
+                {
+                    ushort flags = ix.Flags[child];
+                    if ((flags & (F.Deleted | F.NoEnter)) != 0 || (flags & F.Folder) == 0 || ix.Parent[child] != item.Folder) continue;
+                    (folders ??= []).Add((child, ix.GetName(child)));
+                }
+            }
+        }
+        finally
+        {
+            ix.Lock.ExitReadLock();
+        }
+        if (!same)
+        {
+            ListFolder(run, item, listing, seen, scratch, now);
+            return;
+        }
+        if (folders is null) return;
+        foreach ((int id, string name) in folders) Push(run, new Item(id, Path.Join(item.Path, name), false));
+    }
+
+    /// <summary>What a path is on disk right now, in the index's terms. Null when it is not there.</summary>
+    public static (long Size, long Mtime, ushort Flags, bool Enter)? Probe(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            int attributes = (int)info.Attributes;
+            if (attributes == -1) return null;
+            bool folder = (attributes & (int)FileAttributes.Directory) != 0;
+            ushort flags = folder ? F.Folder : (ushort)0;
+            if ((attributes & (int)FileAttributes.Hidden) != 0) flags |= F.Hidden;
+            if ((attributes & (int)FileAttributes.System) != 0) flags |= F.System;
+            bool enter = folder;
+            if (OperatingSystem.IsWindows())
+            {
+                bool cloudBits = (attributes & (CloudFiles.WinAnyRecall | CloudFiles.WinPinned | CloudFiles.WinUnpinned)) != 0;
+                if ((attributes & (int)FileAttributes.ReparsePoint) != 0 && !cloudBits) { flags |= F.Link; enter = false; }
+                if (folder)
+                {
+                    if ((attributes & (CloudFiles.WinRecallOnOpen | CloudFiles.WinOffline)) != 0) { flags |= F.Cloud; enter = false; }
+                }
+                else if ((attributes & CloudFiles.WinAnyRecall) != 0) flags |= F.Cloud;
+            }
+            else
+            {
+                if ((attributes & (int)FileAttributes.ReparsePoint) != 0) { flags |= F.Link; enter = false; }
+                else if (OperatingSystem.IsMacOS() && Posix.TryLStat(path, out Posix.Stat stat) && (stat.UserFlags & CloudFiles.MacDataless) != 0)
+                {
+                    flags |= F.Cloud;
+                    enter = false;
+                }
+            }
+            long size = folder ? 0 : info.Length;
+            return (size, info.LastWriteTimeUtc.Ticks, flags, enter);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>May this folder be entered, going by the exclude list and other file systems?</summary>
+    public bool MayEnter(string name, string path) => !_excludes.IsExcluded(name, path) && !_mounts.Contains(path);
+}

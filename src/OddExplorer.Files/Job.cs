@@ -1,0 +1,266 @@
+using System.Diagnostics;
+
+namespace OddExplorer.Files;
+
+public enum JobKind
+{
+    Copy, Move,
+    /// <summary>To the Recycle Bin or Trash.</summary>
+    Delete,
+    DeleteForever, Rename, New, Link, Undo, Redo,
+}
+
+public enum JobState
+{
+    /// <summary>Another job is busy with the same drive.</summary>
+    Waiting,
+    Counting, Running, Paused, NeedsAnswer,
+    /// <summary>Everything is there; it is read back and compared, or the originals of a move are being removed.</summary>
+    Checking,
+    Done,
+    /// <summary>Finished, but see Problems.</summary>
+    DoneWithProblems,
+    /// <summary>What was complete by then stays, and can be undone. Originals that were not moved completely are still there.</summary>
+    Canceled,
+}
+
+/// <param name="IfExists">What to do with files that are there already, without asking. Folders are merged then, except with KeepBoth. null: ask.</param>
+/// <param name="Verify">Read back what was written and compare. When something is moved to another drive this is done in any case.</param>
+public sealed record JobOptions(Choice? IfExists = null, bool Verify = true);
+
+public enum QuestionKind
+{
+    /// <summary>A file with this name is there. Replace, KeepBoth, Skip, ReplaceOlder.</summary>
+    Exists,
+    /// <summary>A folder with this name is there. Merge, KeepBoth, Skip, Replace (the old one goes to the trash).</summary>
+    FolderExists,
+    /// <summary>Continue or Cancel. MoreLikeThis: how many besides Source.</summary>
+    DeleteForever,
+    /// <summary>This cannot go to the trash. Continue deletes it for good, Skip leaves it.</summary>
+    CannotTrash,
+    /// <summary>Bytes: how much is missing. Continue tries (again), Skip leaves this file out, Cancel.</summary>
+    NoSpace,
+    /// <summary>Bytes: how much would be downloaded. Continue downloads, Skip leaves those files out.</summary>
+    OnlineOnly,
+}
+
+public enum Choice { Replace, KeepBoth, Skip, Merge, ReplaceOlder, Continue, Cancel }
+
+/// <summary>What a job wants to know. The job waits; others go on. An answer that does not fit the question counts as Skip.</summary>
+/// <param name="SameContent">null: not known, because they are large or online only.</param>
+/// <param name="MoreLikeThis">How many of the same kind are still to come, for "do this for all".</param>
+public sealed record Question(QuestionKind Kind, Entry Source, string SourcePath, Entry? Target, string? TargetPath, bool? SameContent, int MoreLikeThis)
+{
+    public long Bytes { get; init; }
+    internal ManualResetEventSlim Answered { get; } = new();
+    internal (Choice Choice, bool ForAll, string? NewName) Reply { get; private set; }
+
+    /// <summary>Only the first answer counts. <paramref name="newName"/>: with KeepBoth, the name for the new one.</summary>
+    public void Answer(Choice choice, bool forAll = false, string? newName = null)
+    {
+        lock (Answered)
+        {
+            if (Answered.IsSet) return;
+            Reply = (choice, forAll, newName);
+            Answered.Set();
+        }
+    }
+
+    public bool Equals(Question? other) => ReferenceEquals(this, other);
+    public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
+}
+
+/// <summary>One thing to do: this file or folder, into that folder, perhaps under another name.</summary>
+internal sealed record Item(string Source, string? ToFolder = null, string? Name = null);
+
+/// <summary>Something that is being done with files. All properties may be read from any thread at any time.</summary>
+public sealed class Job
+{
+    private readonly FileJobs _jobs;
+    private readonly object _gate = new();
+    private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly CancellationTokenSource _cancel = new();
+    private readonly ManualResetEventSlim _go = new(true);
+    private readonly List<Problem> _problems = [];
+    private readonly List<string> _results = [];
+    private volatile bool _skip;
+    private long _itemsDone, _bytesDone;
+    private JobState _state = JobState.Waiting, _beforePause;
+    private Question? _question;
+
+    internal Job(FileJobs jobs, JobKind kind, IReadOnlyList<Item> work, JobOptions options)
+    {
+        _jobs = jobs; Kind = kind; Work = work; Options = options;
+        FromFolder = work.Count > 0 ? Paths.Parent(work[0].Source) : null;
+        ToFolder = work.Count > 0 ? work[0].ToFolder : null;
+        Items = work.Count;
+    }
+
+    public Guid Id { get; } = Guid.NewGuid();
+    public JobKind Kind { get; }
+    public string? ToFolder { get; internal set; }
+    public string? FromFolder { get; internal set; }
+
+    public JobState State { get { lock (_gate) return _state; } }
+    public bool IsFinished => State is JobState.Done or JobState.DoneWithProblems or JobState.Canceled;
+
+    /// <summary>Files and folders in all. Grows while it counts.</summary>
+    public long Items { get; internal set; }
+    public long ItemsDone => Interlocked.Read(ref _itemsDone);
+    public long Bytes { get; internal set; }
+    public long BytesDone => Math.Min(Interlocked.Read(ref _bytesDone), Math.Max(Bytes, 0));
+    /// <summary>Of the last seconds.</summary>
+    public double BytesPerSecond { get; private set; }
+    private long _left = -1;
+    public TimeSpan? Left => _left < 0 ? null : TimeSpan.FromTicks(_left);
+    public string? CurrentPath { get; internal set; }
+
+    /// <summary>What did not work, each with why.</summary>
+    public IReadOnlyList<Problem> Problems { get { lock (_gate) return [.. _problems]; } }
+    /// <summary>The paths that came out of it, to select them in the window: top ones only.</summary>
+    public IReadOnlyList<string> Results { get { lock (_gate) return [.. _results]; } }
+    public Question? Question { get { lock (_gate) return _question; } }
+    /// <summary>Ends when the job has finished, however it went. Never fails.</summary>
+    public Task Completion => _completion.Task;
+
+    public void Pause()
+    {
+        lock (_gate)
+        {
+            if (_state is not (JobState.Running or JobState.Counting or JobState.Checking or JobState.Waiting)) return;
+            _beforePause = _state; _state = JobState.Paused;
+            _go.Reset();
+        }
+        _jobs.Tell(this, true);
+    }
+
+    public void Resume()
+    {
+        lock (_gate)
+        {
+            if (_state != JobState.Paused) return;
+            _state = _beforePause;
+            _go.Set();
+        }
+        _jobs.Tell(this, true);
+    }
+
+    /// <summary>Stops soon. A half copied file is removed, complete ones stay.</summary>
+    public void Cancel()
+    {
+        if (IsFinished) return;
+        _cancel.Cancel();
+        _go.Set();
+        Question?.Answer(Choice.Cancel);
+        _jobs.Tell(this, true);
+    }
+
+    /// <summary>Leaves out the file that is being copied right now.</summary>
+    public void Skip() => _skip = true;
+
+    /// <summary>A new job that does only what did not work, or after Cancel, what was not done.</summary>
+    public Job Retry() => _jobs.Retry(this);
+
+    // ---- For the worker ----
+
+    internal IReadOnlyList<Item> Work { get; }
+    internal JobOptions Options { get; }
+    internal CancellationToken Token => _cancel.Token;
+    /// <summary>What is still to do after Cancel, or when the drive went away.</summary>
+    internal List<Item> NotDone { get; set; } = [];
+    /// <summary>Folders at the target that were made, or that somebody agreed to merge into, in an earlier run of the same work. true: made, with all below.</summary>
+    internal Dictionary<string, bool> Accepted { get; init; } = [];
+    /// <summary>What an interrupted run had done already, so that Undo covers both.</summary>
+    internal List<Done> Before { get; init; } = [];
+    internal ReadOnlyMemory<byte>? NewContent { get; init; }
+    /// <summary>For Undo and Redo: the step that is taken back.</summary>
+    internal StoredStep? Step { get; init; }
+    /// <summary>The person said yes to deleting for good; a retry does not ask twice.</summary>
+    internal bool Confirmed { get; set; }
+    /// <summary>A file at the target with the same content counts as copied: when an interrupted move goes on, or is taken back.</summary>
+    internal bool SameIsArrived { get; init; }
+    /// <summary>Source folders that an earlier job could not empty. They go when they are empty after this one.</summary>
+    internal List<string> EmptyFolders { get; set; } = [];
+    /// <summary>The drives it works on; null: it is one of the quick jobs, or that is not known yet.</summary>
+    internal HashSet<ulong>? Drives { get; set; }
+    internal long Turn { get; set; }
+    internal bool HasDrives { get; set; }
+    /// <summary>The file of the interrupted job that this one takes over.</summary>
+    internal string? ContinuesFile { get; init; }
+    /// <summary>The next quick job need not wait for this one any longer.</summary>
+    internal ManualResetEventSlim LeftLane { get; } = new();
+
+    internal void SetState(JobState state)
+    {
+        lock (_gate)
+        {
+            if (_state == JobState.Paused) _beforePause = state;
+            else _state = state;
+        }
+        _jobs.Tell(this, true);
+    }
+
+    /// <summary>Called between all steps: stops here when it was canceled, waits when it is paused.</summary>
+    internal void Check()
+    {
+        if (!_go.IsSet) { _go.Wait(); _lastTime = Stopwatch.GetTimestamp(); _lastBytes = _bytesDone; _lastItems = _itemsDone; }
+        _cancel.Token.ThrowIfCancellationRequested();
+    }
+
+    internal bool TakeSkip() { if (!_skip) return false; _skip = false; return true; }
+
+    internal (Choice Choice, bool ForAll, string? NewName) Ask(Question question)
+    {
+        JobState before;
+        lock (_gate) { before = _state == JobState.Paused ? _beforePause : _state; _question = question; _state = JobState.NeedsAnswer; }
+        LeftLane.Set();   // others do not wait for a person
+        _jobs.Tell(this, true);
+        if (_cancel.IsCancellationRequested) question.Answer(Choice.Cancel);
+        question.Answered.Wait();
+        lock (_gate) { _question = null; _state = before; _go.Set(); }
+        _jobs.Tell(this, true);
+        if (question.Reply.Choice == Choice.Cancel) _cancel.Cancel();
+        _cancel.Token.ThrowIfCancellationRequested();
+        return question.Reply;
+    }
+
+    internal void Add(Problem problem) { lock (_gate) _problems.Add(problem); _jobs.Tell(this, false); }
+    internal void AddResult(string path) { lock (_gate) _results.Add(path); }
+
+    private long _lastTime = Stopwatch.GetTimestamp(), _lastBytes, _lastItems;
+    private double _bytesRate, _itemsRate;
+
+    internal void Progress(long items, long bytes)
+    {
+        if (items != 0) Interlocked.Add(ref _itemsDone, items);
+        if (bytes != 0) Interlocked.Add(ref _bytesDone, bytes);
+        _jobs.Tell(this, false);
+    }
+
+    /// <summary>Speed and time left, from what happened since the last look. A small file costs time too, not only its bytes.</summary>
+    internal void Measure()
+    {
+        lock (_gate)
+        {
+            if (_state is not (JobState.Running or JobState.Checking)) return;
+            double seconds = Stopwatch.GetElapsedTime(_lastTime).TotalSeconds;
+            if (seconds < 0.25) return;
+            long bytes = _bytesDone, items = _itemsDone;
+            double weight = _bytesRate + _itemsRate == 0 ? 1 : 1 - Math.Exp(-seconds / 3);   // forgets in about three seconds
+            _bytesRate += ((bytes - _lastBytes) / seconds - _bytesRate) * weight;
+            _itemsRate += ((items - _lastItems) / seconds - _itemsRate) * weight;
+            _lastTime = Stopwatch.GetTimestamp(); _lastBytes = bytes; _lastItems = items;
+            BytesPerSecond = _bytesRate;
+            const double itemCost = 64 * 1024;
+            double left = Math.Max(0, Items - items) * itemCost + Math.Max(0, Bytes - bytes), rate = _itemsRate * itemCost + _bytesRate;
+            _left = rate > 0 ? (long)Math.Min(left / rate * TimeSpan.TicksPerSecond, TimeSpan.TicksPerDay * 30) : -1;
+        }
+    }
+
+    internal void Finish(JobState state)
+    {
+        lock (_gate) { _state = state; _left = -1; BytesPerSecond = 0; CurrentPath = null; }
+        _jobs.Tell(this, true);
+        _completion.TrySetResult();
+    }
+}

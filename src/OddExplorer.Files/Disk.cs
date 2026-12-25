@@ -1,0 +1,130 @@
+namespace OddExplorer.Files;
+
+/// <summary>A system call that failed, already sorted into the reasons that people are told.</summary>
+internal sealed class DiskException(ProblemKind kind, int code, string path, string? detail = null)
+    : IOException($"{kind} ({code}): {path}{(detail == null ? "" : " " + detail)}")
+{
+    public ProblemKind Kind { get; } = kind;
+    public int Code { get; } = code;
+    public string Path { get; } = path;
+    public string? Detail { get; } = detail;
+    /// <summary>The network did not answer.</summary>
+    public bool Offline { get; init; }
+}
+
+internal enum Renaming { Done, Exists, OtherDrive }
+
+/// <summary>What the system knows about one file or folder itself (links are not followed).</summary>
+/// <param name="Mode">Windows: the attributes. Otherwise: the mode bits.</param>
+/// <param name="Changed">When anything about it changed, also its name or rights. 0: not known.</param>
+internal readonly record struct Info(Entry Entry, uint Mode, ulong Volume, UInt128 Id, long Changed, uint Links = 1)
+{
+    public long Size => Entry.Size;
+    public long Modified => Entry.ModifiedTicksUtc;
+    /// <summary>One file, whatever the two paths look like.</summary>
+    public bool IsSameFile(Info other) => Id != 0 && Id == other.Id && Volume == other.Volume;
+    /// <summary>Nothing says that the content was touched between the two looks.</summary>
+    public bool IsUnchanged(Info before) => Size == before.Size && Modified == before.Modified && Changed == before.Changed && Id == before.Id
+        && Entry.IsFolder == before.Entry.IsFolder && Entry.IsLink == before.Entry.IsLink;
+}
+
+/// <param name="Clones">Copies inside this drive can share the blocks with the original.</param>
+/// <param name="LargestFile">4 GB on FAT32.</param>
+internal sealed record DriveFacts(ulong Id, string Root, string Format, long Free, long Total, bool CapitalsCount, bool IsNetwork, bool Clones, long LargestFile = long.MaxValue);
+
+/// <summary>
+/// The few things this library does with a disk. Everything that changes something goes through here, so that tests can
+/// make any single step fail. There is no call that overwrites or replaces: a name that is taken is always an answer
+/// (Renaming.Exists, false), never something that is written over.
+/// </summary>
+internal abstract class Disk
+{
+    public static readonly Disk Real = OperatingSystem.IsWindows() ? new WindowsDisk()
+        : OperatingSystem.IsMacOS() ? new MacDisk() : new LinuxDisk();
+
+    // Looking. Never opens a file for reading.
+    public abstract void List(string folder, Action<Entry> each, CancellationToken ct = default);
+    /// <summary>null: there is nothing with that name.</summary>
+    public abstract Entry? Get(string path);
+    /// <summary>Like Get, with what is needed to recognize the file again.</summary>
+    public abstract Info? Look(string path);
+    /// <summary>Throws when the folder is not there or may not be read. Follows links.</summary>
+    public abstract void CheckFolder(string path);
+    /// <summary>The identity of the folder that a path really leads to, links followed.</summary>
+    public abstract Info? LookThrough(string path);
+    public abstract DriveFacts Facts(string folder);
+    public abstract bool IsNetwork(string path);
+    /// <summary>Which programs have the file open. Empty: not known.</summary>
+    public virtual string? WhoLocks(string path) => null;
+
+    // Changing.
+    public abstract Renaming Rename(string from, string to);
+    /// <summary>false: the name is taken.</summary>
+    public abstract bool MakeFolder(string path);
+    /// <summary>Removes one file or link for good. With <paramref name="expected"/>: only when it is still exactly that one.</summary>
+    public abstract void DeleteFile(string path, Info? expected);
+    /// <summary>false: it is not empty, and stays.</summary>
+    public abstract bool DeleteEmptyFolder(string path);
+    /// <summary>false: the name is taken.</summary>
+    public abstract bool CopyLink(string from, string to);
+    /// <summary>false: the name is taken.</summary>
+    public abstract bool MakeLink(string target, string path, bool toFolder);
+    /// <summary>Dates, attributes, rights and extra parts of a folder, when everything is in it. Returns what could not be kept.</summary>
+    public abstract string? CopyFolderLook(string from, string to);
+    /// <summary>Makes sure that what was made and renamed in this folder is on the disk itself.</summary>
+    public abstract void FlushFolder(string path);
+
+    // Copying one file.
+    public abstract Source Open(string path);
+    /// <summary>A new hidden file. Throws when the name is taken. <paramref name="like"/>: the original, when it matters from the start (encryption).
+    /// <paramref name="plain"/>: for a file that is new and copies nothing: visible, with the usual rights.</summary>
+    public abstract Part Create(string path, Source? like = null, bool plain = false);
+    /// <summary>What belongs to a file besides its content and would be missed: names and sizes, as one text to compare.</summary>
+    public abstract string Extras(string path);
+    /// <summary>What is written in a link. null: it cannot be read.</summary>
+    public abstract string? LinkText(string path);
+    /// <summary>Lets the system make a copy that shares the blocks. null: this drive cannot, copy it.</summary>
+    public virtual Part? Clone(Source source, string path, CancellationToken ct) => null;
+
+    public Info Need(string path) => Look(path) ?? throw new DiskException(ProblemKind.Gone, 0, path);
+}
+
+/// <summary>A file that is open for reading.</summary>
+internal abstract class Source(string path) : IDisposable
+{
+    public string Path { get; } = path;
+    /// <summary>As it was when it was opened.</summary>
+    public abstract Info Info { get; }
+    public abstract Info Now();
+    /// <summary>0: the end.</summary>
+    public abstract int Read(long offset, Span<byte> buffer);
+    /// <summary>The parts that hold data, for files with holes. null: all of it.</summary>
+    public virtual IReadOnlyList<(long Offset, long Length)>? Data() => null;
+    public abstract void Dispose();
+}
+
+/// <summary>
+/// A copy that is not there yet under its real name. Until Place it is only a leftover: Dispose removes it.
+/// </summary>
+internal abstract class Part(string path) : IDisposable
+{
+    public string Path { get; } = path;
+    public bool Placed { get; protected set; }
+    /// <summary>The system made it, with everything that belongs to it.</summary>
+    public bool IsWhole { get; init; }
+    /// <summary>Reserves the room before the first byte. Throws NoSpace.</summary>
+    public abstract void Reserve(long size, bool holes);
+    public abstract void Write(long offset, ReadOnlySpan<byte> data);
+    /// <summary>Dates, attributes, rights, streams. Returns what this drive cannot keep, null: everything is there.</summary>
+    public abstract string? CopyLook(Source source);
+    /// <summary>Hands the content to the disk. <paramref name="settle"/>: and waits until the disk really has it.
+    /// <paramref name="others"/>: together with all parts that were handed over before.</summary>
+    public abstract void Flush(bool settle, bool others = false);
+    /// <summary>Reads back what is on the disk, past the memory where the system allows it.</summary>
+    public abstract Source ReadBack();
+    /// <summary>Gives it its real name. false: the name is taken, and nothing happened.</summary>
+    public abstract bool Place(string target);
+    /// <summary>It was made under its real name from the start (the notes of the trash).</summary>
+    public void Keep() => Placed = true;
+    public abstract void Dispose();
+}

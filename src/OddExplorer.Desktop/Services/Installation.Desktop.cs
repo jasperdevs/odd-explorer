@@ -35,6 +35,7 @@ internal static partial class Installation
             SetCommand(false);
         if (!OperatingSystem.IsLinux())
             return;
+        Shell.DefaultForFolders.TurnOff();
         File.Delete(MenuEntry);
         File.Delete(MenuIcon);
     }
@@ -98,13 +99,13 @@ internal static partial class Installation
             [Desktop Entry]
             Type=Application
             Name=OddExplorer
-            Comment=Finds any file on your computer while you type
-            Exec={quoted}{(startup ? " --background" : "")}
+            Comment=A file explorer with a search that answers while you type
+            Exec={quoted}{(startup ? " --background" : " %U")}
             Icon={Id}
             Terminal=false
-            Categories=Utility;FileTools;
+            Categories=System;FileTools;FileManager;
             StartupWMClass=OddExplorer
-            {(startup ? "X-GNOME-Autostart-enabled=true" : "Keywords=search;find;files;duplicates;")}
+            {(startup ? "X-GNOME-Autostart-enabled=true" : "Keywords=files;folders;explorer;manager;search;find;duplicates;")}
 
             """.ReplaceLineEndings("\n");
     }

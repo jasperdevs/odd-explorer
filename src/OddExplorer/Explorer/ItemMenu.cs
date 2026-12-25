@@ -1,0 +1,285 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using OddExplorer.Files;
+using OddExplorer.Services;
+using OddExplorer.Shell;
+using OddExplorer.UI;
+using OddSnap.UI;
+using MenuItem = System.Windows.Controls.MenuItem;
+
+namespace OddExplorer.Explorer;
+
+/// <summary>
+/// The menu of the right button. Our own entries are there at once. Those that other programs added to Windows have their
+/// own place at the end, which is there from the start: nothing moves under the mouse while they are asked for.
+/// </summary>
+internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
+{
+    // What our own entries do already.
+    private static readonly HashSet<string> Ours = ["open", "opennew", "opennewwindow", "opennewtab", "opencontaining", "cut", "copy", "paste", "pastelink", "link", "delete", "rename", "properties", "copyaspath", "openas", "refresh", "new", "undo", "redo", "groupby", "sort", "arrange", "view", "pintohome", "windows.copyaspath", "explore"];
+
+    public static ContextMenu New()
+    {
+        var menu = new ContextMenu();
+        menu.SetResourceReference(FrameworkElement.StyleProperty, "HistoryActionsMenuStyle");
+        return menu;
+    }
+
+    public static MenuItem Entry(string name, Action? clicked = null, string? key = null, bool isEnabled = true, string? glyph = null)
+    {
+        var item = new MenuItem { Header = Words.T(name), InputGestureText = key is null ? "" : HotkeyFormatter.Shown(key), IsEnabled = isEnabled };
+        item.SetResourceReference(FrameworkElement.StyleProperty, "HistoryActionsMenuItem");
+        if (glyph is not null)
+            item.Icon = Icons.Of(glyph, Sizes.TextIcon);
+        if (clicked is not null)
+            item.Click += (_, _) => clicked();
+        return item;
+    }
+
+    /// <summary>A name that is not one of our own words: of a file, a folder or another program.</summary>
+    public static MenuItem Named(string name, Action? clicked = null, ImageSource? icon = null)
+    {
+        var item = Entry("", clicked);
+        LocalizationService.SetSkipContentLocalization(item, true);
+        item.Header = new TextBlock { Text = name, MaxWidth = 360, TextTrimming = TextTrimming.CharacterEllipsis };
+        System.Windows.Automation.AutomationProperties.SetName(item, name);
+        if (icon is not null)
+            item.Icon = new System.Windows.Controls.Image { Source = icon, Width = 16, Height = 16 };
+        return item;
+    }
+
+    public void Open(Pane pane, UIElement? beside)
+    {
+        var menu = New();
+        var chosen = pane.Chosen;
+        if (pane.Place.Kind == PageKind.Trash)
+            Trash(menu, pane, chosen);
+        else if (chosen.Count == 0)
+            Background(menu, pane);
+        else
+            Items(menu, pane, chosen);
+        if (menu.Items.Count == 0)
+            return;
+        menu.PlacementTarget = beside ?? pane;
+        menu.Placement = beside is null ? System.Windows.Controls.Primitives.PlacementMode.MousePoint : System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    private void Items(ContextMenu menu, Pane pane, IReadOnlyList<Item> chosen)
+    {
+        bool one = chosen.Count == 1, canChange = commands.CanChange;
+        var first = chosen[0];
+        menu.Items.Add(Entry("Open", () => pane.Items.OpenChosen(elsewhere: false), OperatingSystem.IsMacOS() ? "Ctrl+Down" : "Enter", glyph: Icons.Open));
+        if (chosen.All(item => item.Opens))
+        {
+            menu.Items.Add(Entry("Open in a new tab", () => pane.Items.OpenChosen(elsewhere: true), OperatingSystem.IsMacOS() ? null : "Ctrl+Enter"));
+            if (one)
+                menu.Items.Add(Entry("Open beside", () => window.OpenBeside(Location.Folder(first.Path))));
+        }
+        else if (one && !first.IsFolder)
+        {
+            menu.Items.Add(OpenWithMenu(first.Path));
+        }
+
+        if (pane.Place.Kind == PageKind.Search && one)
+            menu.Items.Add(Entry("Show in its folder", () => pane.Go(Location.Folder(first.Folder), [first.Name])));
+        menu.Items.Add(Entry("Quick preview", window.ShowQuickPreview, "Space", glyph: "\uE7B3"));
+        menu.Items.Add(new Separator());
+        if (canChange)
+            menu.Items.Add(Entry("Cut", () => commands.Copy(cut: true), "Ctrl+X", glyph: "\uE8C6"));
+        menu.Items.Add(Entry("Copy", () => commands.Copy(cut: false), "Ctrl+C", glyph: Icons.Copy));
+        menu.Items.Add(Entry("Copy path", commands.CopyPath, "Ctrl+Shift+C"));
+        if (canChange)
+        {
+            if (window.HasTwoSides)
+            {
+                menu.Items.Add(Entry("Copy to the other side", () => commands.ToOtherSide(move: false), "Shift+F5"));
+                menu.Items.Add(Entry("Move to the other side", () => commands.ToOtherSide(move: true), "Shift+F6"));
+            }
+
+            if (pane.Folder is not null)
+            {
+                menu.Items.Add(Entry("Duplicate", commands.Duplicate, OperatingSystem.IsMacOS() ? "Ctrl+D" : null));
+                if (!one)
+                    menu.Items.Add(Entry("New folder with these", () => commands.NewFolder(withChosen: true)));
+            }
+
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Entry(one ? "Rename" : "Rename them all", commands.Rename, OperatingSystem.IsMacOS() ? "Enter" : "F2", glyph: Icons.Rename));
+            menu.Items.Add(Entry("Delete", () => commands.Delete(), OperatingSystem.IsMacOS() ? "Ctrl+Back" : "Delete", glyph: Icons.Delete));
+        }
+
+        menu.Items.Add(new Separator());
+        if (one && first.Opens)
+        {
+            menu.Items.Add(window.IsFavorite(first.Path) ? Entry("Remove from favorites", () => window.SetFavorite(first.Path, false)) : Entry("Add to favorites", () => window.SetFavorite(first.Path, true), glyph: "\uE734"));
+            menu.Items.Add(Entry("Open in the terminal", commands.Terminal, glyph: "\uE756"));
+        }
+
+        if (OperatingSystem.IsWindows() && one && first.Extension.ToUpperInvariant() is "EXE" or "BAT" or "CMD" or "MSI" or "LNK")
+            menu.Items.Add(Entry("Run as administrator", () => Task.Run(() => SystemWindows.RunAsAdministrator(first.Path))));
+        if (!OperatingSystem.IsMacOS())
+            menu.Items.Add(Entry("Properties", () => commands.Properties(window.Handle), "Alt+Enter", glyph: "\uE946"));
+        AddSystem(menu, [.. chosen.Select(item => item.Path)], null);
+        TidyLines(menu);
+    }
+
+    private void Background(ContextMenu menu, Pane pane)
+    {
+        if (pane.Folder is not { } folder)
+            return;
+        menu.Items.Add(Entry("New folder", () => commands.NewFolder(), "Ctrl+Shift+N", glyph: "\uE8F4"));
+        menu.Items.Add(Entry("New text file", commands.NewFile, glyph: "\uE8A5"));
+        menu.Items.Add(new Separator());
+        bool hasFiles = FileClipboard.Current.Get() is not null;
+        menu.Items.Add(Entry("Paste", () => commands.Paste(), "Ctrl+V", hasFiles, "\uE77F"));
+        menu.Items.Add(Entry("Paste as links", commands.PasteLinks, isEnabled: hasFiles));
+        if (space.Jobs.NextUndo is not null)
+            menu.Items.Add(Entry("Undo", commands.Undo, "Ctrl+Z", glyph: "\uE7A7"));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(window.SortMenu(pane));
+        menu.Items.Add(window.GroupMenu(pane));
+        menu.Items.Add(Entry("Refresh", pane.Refresh, OperatingSystem.IsMacOS() ? "Ctrl+R" : "F5", glyph: "\uE72C"));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Entry("Copy path", commands.CopyPath));
+        menu.Items.Add(window.IsFavorite(folder) ? Entry("Remove from favorites", () => window.SetFavorite(folder, false)) : Entry("Add to favorites", () => window.SetFavorite(folder, true), glyph: "\uE734"));
+        menu.Items.Add(Entry("Open in the terminal", commands.Terminal, glyph: "\uE756"));
+        if (!OperatingSystem.IsMacOS())
+            menu.Items.Add(Entry("Properties", () => commands.Properties(window.Handle), "Alt+Enter", glyph: "\uE946"));
+        AddSystem(menu, [], folder);
+        TidyLines(menu);
+    }
+
+    private void Trash(ContextMenu menu, Pane pane, IReadOnlyList<Item> chosen)
+    {
+        if (chosen.Count > 0)
+            menu.Items.Add(Entry("Put back", () => window.RestoreTrashed(pane, chosen), glyph: "\uE7A7"));
+        if (pane.Items.Count > 0)
+            menu.Items.Add(Entry(OperatingSystem.IsWindows() ? "Empty the Recycle Bin" : "Empty the Trash", () => window.EmptyTrash(pane), glyph: Icons.Delete));
+    }
+
+    /// <summary>The programs that open files like this one. They are looked for when someone goes there.</summary>
+    private MenuItem OpenWithMenu(string path)
+    {
+        var all = Entry("Open with");
+        all.Items.Add(Entry("Looking for apps", isEnabled: false));
+        bool asked = false;
+        all.SubmenuOpened += async (_, _) =>
+        {
+            if (asked)
+                return;
+            asked = true;
+            var apps = await Task.Run(() => OpenWith.For(path));
+            all.Items.Clear();
+            foreach (var app in apps.Take(12))
+                all.Items.Add(Named(app.IsDefault ? Words.T("{0} (usual)", app.Name) : app.Name, () => Task.Run(() => app.Open([path])), app.Icon is { } icon ? ItemPictures.ToPicture(icon) : null));
+            if (OperatingSystem.IsWindows())
+            {
+                if (all.Items.Count > 0)
+                    all.Items.Add(new Separator());
+                all.Items.Add(Entry("Choose another app", () => OpenWith.Choose(window.Handle, path)));
+            }
+
+            if (all.Items.Count == 0)
+                all.Items.Add(Entry("No app was found", isEnabled: false));
+        };
+        return all;
+    }
+
+    private Workspace space => window.Space;
+
+    /// <summary>What other programs added to the menu of the system.</summary>
+    private void AddSystem(ContextMenu menu, IReadOnlyList<string> paths, string? background)
+    {
+        if (OperatingSystem.IsMacOS() || !SystemMenuIsOn)
+            return;
+        var more = Entry(OperatingSystem.IsWindows() ? "More from Windows" : "More from other apps", glyph: "\uE712");
+        more.Items.Add(Entry("Asking the other apps", isEnabled: false));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(more);
+        MenuSession? session = null;
+        var gone = new CancellationTokenSource();
+        bool isClosed = false, asked = false;
+        // Not before the menu is on the screen: loading their code must never hold it up.
+        menu.Opened += async (_, _) =>
+        {
+            if (asked)
+                return;
+            asked = true;
+            session = await SystemMenu.OpenAsync(paths, background, System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Shift, gone.Token);
+            if (isClosed)
+            {
+                session?.Dispose();
+                return;
+            }
+
+            more.Items.Clear();
+            Fill(more, session?.Entries ?? []);
+            if (more.Items.Count == 0)
+                more.Items.Add(Entry("Other apps added nothing here", isEnabled: false));
+        };
+        menu.Closed += (_, _) =>
+        {
+            isClosed = true;
+            gone.Cancel();
+            var last = session;
+            // A click closes the menu first and is done after that.
+            window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => last?.Dispose());
+        };
+    }
+
+    /// <summary>Tests and pictures do not load the code of other programs.</summary>
+    public static bool SystemMenuIsOn { get; set; } = true;
+
+    private void Fill(MenuItem into, IReadOnlyList<MenuEntry> entries)
+    {
+        foreach (var entry in entries)
+        {
+            if (entry.IsSeparator)
+            {
+                if (into.Items.Count > 0 && into.Items[^1] is not Separator)
+                    into.Items.Add(new Separator());
+                continue;
+            }
+
+            if (entry.Verb is { } verb && Ours.Contains(verb.ToLowerInvariant()))
+                continue;
+            var item = Named(entry.Text, entry.HasChildren ? null : () => Invoke(entry), entry.Icon is { } icon ? ItemPictures.ToPicture(icon) : null);
+            item.IsEnabled = entry.IsEnabled;
+            item.IsChecked = entry.IsChecked;
+            if (entry.HasChildren)
+            {
+                item.Items.Add(Entry("Asking the other apps", isEnabled: false));
+                bool asked = false;
+                item.SubmenuOpened += async (_, _) =>
+                {
+                    if (asked)
+                        return;
+                    asked = true;
+                    var children = await Task.Run(() => entry.Children);
+                    item.Items.Clear();
+                    Fill(item, children);
+                };
+            }
+
+            into.Items.Add(item);
+        }
+
+        while (into.Items.Count > 0 && into.Items[^1] is Separator)
+            into.Items.RemoveAt(into.Items.Count - 1);
+    }
+
+    private void Invoke(MenuEntry entry)
+    {
+        var at = System.Windows.Forms.Cursor.Position;
+        entry.Invoke(window.Handle, at.X, at.Y);
+    }
+
+    private static void TidyLines(ContextMenu menu)
+    {
+        for (int i = menu.Items.Count - 1; i >= 0; i--)
+            if (menu.Items[i] is Separator && (i == 0 || i == menu.Items.Count - 1 || menu.Items[i - 1] is Separator))
+                menu.Items.RemoveAt(i);
+    }
+}

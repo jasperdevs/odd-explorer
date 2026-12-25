@@ -19,6 +19,7 @@
     <PublishReadyToRun Condition="'$(Configuration)' == 'Release' And '$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
     <!-- Another place can be given to build while the engine is being worked on. -->
     <EngineProject Condition="'$(EngineProject)' == ''">..\OddExplorer.Engine\OddExplorer.Engine.csproj</EngineProject>
+    <FilesProject Condition="'$(FilesProject)' == ''">..\OddExplorer.Files\OddExplorer.Files.csproj</FilesProject>
   </PropertyGroup>
 
   <ItemGroup>
@@ -31,7 +32,7 @@
     <SharedCode Include="$(SharedDesktop)Presentation\*.cs;$(SharedDesktop)Native\*.cs;$(SharedDesktop)Services\LocalizationService.Desktop.cs" />
     <SharedCode Include="$(SharedDesktop)UI\ButtonBorder.Desktop.cs;$(SharedDesktop)UI\OddSnapWindowChrome.cs;$(SharedDesktop)Helpers\HelperParts.cs" />
     <!-- These tell the system who they are, so they are compiled with our name in it. No sound: that belongs to recordings. -->
-    <Renamed Include="$(SharedDesktop)Platform\**\*.cs" Exclude="$(SharedDesktop)Platform\**\*Sound.cs;$(SharedDesktop)Platform\Systems.cs" />
+    <Renamed Include="$(SharedDesktop)Platform\**\*.cs" Exclude="$(SharedDesktop)Platform\**\*Sound.cs;$(SharedDesktop)Platform\Systems.cs;$(SharedDesktop)Platform\Mac\MacIcons.cs" />
     <SharedCode Include="$(Shared)Helpers\FluentIcons.cs;$(Shared)Helpers\FluentIconData.cs;$(Shared)Helpers\StreamlineIcons.cs;$(Shared)Services\HttpContentReader.cs" />
     <SharedCode Include="$(SharedDesktop)Helpers\TrayMenu.cs;$(SharedDesktop)Helpers\StreamlineIcons.Desktop.cs" />
     <!-- Text in pictures: Vision on a Mac, Tesseract on Linux if it is there. -->
@@ -70,6 +71,8 @@
 
   <ItemGroup>
     <ProjectReference Include="$(EngineProject)" />
+    <ProjectReference Include="$(FilesProject)" />
+    <ProjectReference Include="..\OddExplorer.Shell\OddExplorer.Shell.csproj" />
   </ItemGroup>
 
 </Project>

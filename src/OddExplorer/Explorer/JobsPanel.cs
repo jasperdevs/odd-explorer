@@ -1,0 +1,282 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using OddExplorer.Files;
+using OddExplorer.Services;
+using OddExplorer.UI;
+using OddSnap.UI;
+using Button = Wpf.Ui.Controls.Button;
+using ProgressBar = System.Windows.Controls.ProgressBar;
+
+namespace OddExplorer.Explorer;
+
+/// <summary>
+/// What is being copied, moved and deleted: how far it is, how long it takes, and what did not work. It comes when
+/// something takes longer than a moment, or when there is something to answer.
+/// </summary>
+internal sealed class JobsPanel : Border
+{
+    private readonly FileJobs _jobs;
+    private readonly StackPanel _lines = new();
+    private readonly Dictionary<Guid, Line> _shown = [];
+    private readonly HashSet<Guid> _dismissed = [];
+    private readonly System.Windows.Threading.DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly Dictionary<Guid, long> _firstSeen = [];
+
+    public JobsPanel(FileJobs jobs)
+    {
+        _jobs = jobs;
+        Width = 380;
+        MaxHeight = 420;
+        CornerRadius = new CornerRadius(8);
+        BorderThickness = new Thickness(1);
+        Padding = new Thickness(16, 8, 16, 12);
+        HorizontalAlignment = System.Windows.HorizontalAlignment.Right;
+        VerticalAlignment = VerticalAlignment.Bottom;
+        Margin = new Thickness(0, 0, 16, 12);
+        Visibility = Visibility.Collapsed;
+        SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorQuarternaryBrush");
+        SetResourceReference(BorderBrushProperty, "SurfaceStrokeColorFlyoutBrush");
+        Child = new ScrollViewer { Content = _lines, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        AutomationProperties.SetName(this, Words.T("What is being done"));
+        jobs.Changed += JobsChanged;
+        _timer.Tick += (_, _) => Update();
+        Update();
+        jobs.Ready.ContinueWith(_ => Dispatcher.BeginInvoke(ShowInterrupted), TaskScheduler.Default);
+    }
+
+    private readonly StackPanel _interrupted = new();
+
+    /// <summary>The computer went off in the middle of something. Nothing is lost, and someone decides what happens now.</summary>
+    private void ShowInterrupted()
+    {
+        _interrupted.Children.Clear();
+        foreach (var job in _jobs.Interrupted)
+        {
+            string to = job.ToFolder is { Length: > 0 } folder ? Location.Folder(folder).Title : "";
+            var title = new TextBlock { Text = Words.T(job.Kind == JobKind.Move ? "Moving to {0} was cut off" : job.Kind == JobKind.Copy ? "Copying to {0} was cut off" : "Something was cut off", to), FontSize = Sizes.Text, TextWrapping = TextWrapping.Wrap };
+            var about = new TextBlock { Text = Words.T("OddExplorer was closed in the middle, {0}. All files are still there.", Words.FullDate(job.StartedUtc)), FontSize = Sizes.SmallText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) };
+            title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+            about.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            _interrupted.Children.Add(title);
+            _interrupted.Children.Add(about);
+            _interrupted.Children.Add(WindowParts.Row(8, WindowParts.Answer("Go on", () => { job.Continue(); ShowInterrupted(); }, does: true), WindowParts.Answer("Undo it", () => { job.Undo(); ShowInterrupted(); }), WindowParts.Answer("Leave it", () => { job.Forget(); ShowInterrupted(); })));
+        }
+
+        if (_interrupted.Parent is null)
+            _lines.Children.Insert(0, _interrupted);
+        Update();
+    }
+
+    /// <summary>A question was asked. The window shows it, one after the other.</summary>
+    public event Action<Job, Question>? Asked;
+    public bool IsBusy => _jobs.All.Any(IsRunning);
+
+    public void Close()
+    {
+        _jobs.Changed -= JobsChanged;
+        _timer.Stop();
+    }
+
+    private void JobsChanged() => Dispatcher.BeginInvoke(Update);
+    private static bool IsRunning(Job job) => !job.IsFinished;
+
+    internal void Update()
+    {
+        long now = Environment.TickCount64;
+        var visible = new List<Job>();
+        bool any = false;
+        foreach (var job in _jobs.All)
+        {
+            _firstSeen.TryAdd(job.Id, now);
+            bool isRunning = IsRunning(job);
+            any |= isRunning;
+            // What is done in a moment needs no window that flashes up.
+            bool isLong = isRunning && now - _firstSeen[job.Id] > 500 || _shown.ContainsKey(job.Id) && isRunning;
+            bool hasProblems = job.State == JobState.DoneWithProblems && job.Problems.Any(problem => !problem.IsNote);
+            if (!_dismissed.Contains(job.Id) && (isLong || hasProblems || job.State == JobState.NeedsAnswer))
+                visible.Add(job);
+            if (job is { State: JobState.NeedsAnswer, Question: { } question })
+                Asked?.Invoke(job, question);
+        }
+
+        foreach (var gone in _shown.Keys.Where(id => visible.All(job => job.Id != id)).ToList())
+        {
+            _lines.Children.Remove(_shown[gone]);
+            _shown.Remove(gone);
+        }
+
+        foreach (var job in visible)
+        {
+            if (!_shown.TryGetValue(job.Id, out var line))
+            {
+                _shown[job.Id] = line = new Line(job, () => { _dismissed.Add(job.Id); Update(); });
+                _lines.Children.Add(line);
+            }
+
+            line.Update();
+        }
+
+        Visibility = visible.Count > 0 || _interrupted.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (any && !_timer.IsEnabled)
+            _timer.Start();
+        else if (!any)
+            _timer.Stop();
+    }
+
+    public static string Doing(Job job)
+    {
+        long count = Math.Max(1, job.Items);
+        string to = job.ToFolder is { Length: > 0 } folder ? Location.Folder(folder).Title : "";
+        return job.Kind switch
+        {
+            JobKind.Copy => Words.T(count == 1 ? "Copying to {1}" : "Copying {0} files to {1}", Words.Number(count), to),
+            JobKind.Move => Words.T(count == 1 ? "Moving to {1}" : "Moving {0} files to {1}", Words.Number(count), to),
+            JobKind.Delete or JobKind.DeleteForever => Words.T(count == 1 ? "Deleting" : "Deleting {0} files", Words.Number(count)),
+            JobKind.Rename => Words.T(count == 1 ? "Renaming" : "Renaming {0} files", Words.Number(count)),
+            JobKind.Undo => Words.T("Undoing"),
+            JobKind.Redo => Words.T("Doing it again"),
+            _ => Words.T("Making it")
+        };
+    }
+
+    public static string Done(Job job)
+    {
+        long count = Math.Max(1, job.Results.Count > 0 ? job.Results.Count : job.ItemsDone);
+        string to = job.ToFolder is { Length: > 0 } folder ? Location.Folder(folder).Title : "";
+        string one = job.Results.Count > 0 ? Path.GetFileName(job.Results[0]) : "";
+        return job.Kind switch
+        {
+            JobKind.Copy => count == 1 ? Words.T("Copied {0} to {1}", one, to) : Words.T("Copied {0} files to {1}", Words.Number(count), to),
+            JobKind.Move => count == 1 ? Words.T("Moved {0} to {1}", one, to) : Words.T("Moved {0} files to {1}", Words.Number(count), to),
+            JobKind.Delete => Words.Count(Math.Max(1, job.ItemsDone), "Deleted", "Deleted {0} files"),
+            JobKind.DeleteForever => Words.T("Deleted forever"),
+            JobKind.Rename => count == 1 ? Words.T("Renamed to {0}", one) : Words.T("Renamed {0} files", Words.Number(count)),
+            JobKind.Undo => Words.T("Undone"),
+            JobKind.Redo => Words.T("Done again"),
+            _ => ""
+        };
+    }
+
+    /// <summary>Why something did not work, and what helps.</summary>
+    public static string Why(Problem problem) => problem.Kind switch
+    {
+        ProblemKind.Locked => problem.LockedBy is { Length: > 0 } app ? Words.T("{0} has it open", app) : Words.T("Another program has it open"),
+        ProblemKind.NoAccess => Words.T("You may not change it"),
+        ProblemKind.NoSpace => Words.T("There is no room left"),
+        ProblemKind.TooLong => Words.T("The name and its folders are too long there"),
+        ProblemKind.Gone => Words.T("It is not there anymore"),
+        ProblemKind.Exists => Words.T("The name is taken there"),
+        ProblemKind.ReadError => Words.T("It could not be read. The drive may be damaged."),
+        ProblemKind.WriteError => Words.T("It could not be written. The drive may be damaged or write-protected."),
+        ProblemKind.CheckFailed => Words.T("The copy was not the same as the original, so it was removed. The original is still there."),
+        ProblemKind.DriveGone => Words.T("The drive or the network went away. The originals are still there."),
+        ProblemKind.NameNotAllowed => Words.T("That drive does not take this name"),
+        ProblemKind.TooLargeForDrive => Words.T("That drive takes no files over 4 GB"),
+        ProblemKind.Changed => Words.T("It was changed meanwhile"),
+        ProblemKind.IntoItself => Words.T("A folder can't go into itself"),
+        ProblemKind.KindDiffers => Words.T("There is a folder where a file should go, or the other way round"),
+        ProblemKind.CannotTrash => Words.T(OperatingSystem.IsWindows() ? "This drive has no Recycle Bin" : "This drive has no Trash"),
+        ProblemKind.NeedsRights => Words.T("The system wants more rights for this"),
+        ProblemKind.LostParts => Words.T("It was copied, but that drive can't keep everything that belongs to it"),
+        ProblemKind.Special => Words.T("It is not a normal file"),
+        ProblemKind.OnlineOnly => Words.T("It is only online"),
+        _ => problem.Detail is { Length: > 0 } detail ? detail : Words.T("It did not work")
+    };
+
+    private sealed class Line : StackPanel
+    {
+        private readonly Job _job;
+        private readonly TextBlock _title = new() { FontSize = Sizes.Text, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock _facts = new() { FontSize = Sizes.SmallText, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 4, 0, 0) };
+        private readonly ProgressBar _bar = new() { Height = 4, Maximum = 1, Margin = new Thickness(0, 6, 0, 0) };
+        private readonly Button _pause, _cancel;
+        private readonly StackPanel _problems = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 8, 0, 0) };
+        private int _problemsShown = -1;
+
+        public Line(Job job, Action dismiss)
+        {
+            _job = job;
+            Margin = new Thickness(0, 6, 0, 6);
+            _title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+            _facts.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            LocalizationService.SetSkipContentLocalization(this, true);
+            _pause = SearchWindow.IconButton("\uE769", "Pause", () => { if (job.State == JobState.Paused) job.Resume(); else job.Pause(); Update(); });
+            _cancel = SearchWindow.IconButton(Icons.Close, "Cancel", () => { if (IsRunning(job)) job.Cancel(); else dismiss(); });
+            var buttons = WindowParts.Row(0, _pause, _cancel);
+            DockPanel.SetDock(buttons, Dock.Right);
+            Children.Add(new DockPanel { Children = { buttons, _title } });
+            Children.Add(_bar);
+            Children.Add(_facts);
+            Children.Add(_problems);
+            AutomationProperties.SetName(_bar, Words.T("Progress"));
+        }
+
+        public void Update()
+        {
+            bool isRunning = IsRunning(_job);
+            int wrong = _job.Problems.Count(problem => !problem.IsNote);
+            _title.Text = isRunning ? Doing(_job) : Words.Count(wrong, "One file did not work", "{0} files did not work");
+            _bar.Visibility = _facts.Visibility = isRunning ? Visibility.Visible : Visibility.Collapsed;
+            _pause.Visibility = _job.State is JobState.Running or JobState.Paused ? Visibility.Visible : Visibility.Collapsed;
+            string pause = Words.T(_job.State == JobState.Paused ? "Go on" : "Pause");
+            ((TextBlock)_pause.Content).Text = _job.State == JobState.Paused ? "\uE768" : "\uE769";
+            _pause.ToolTip = pause;
+            AutomationProperties.SetName(_pause, pause);
+            AutomationProperties.SetName(_cancel, Words.T(isRunning ? "Cancel" : "Close"));
+            _bar.IsIndeterminate = _job.State is JobState.Counting or JobState.Waiting;
+            _bar.Value = _job.Bytes > 0 ? (double)_job.BytesDone / _job.Bytes : _job.Items > 0 ? (double)_job.ItemsDone / _job.Items : 0;
+            _facts.Text = _job.State switch
+            {
+                JobState.Waiting => Words.T("Waiting for the others"),
+                JobState.Counting => Words.T("Counting"),
+                JobState.Paused => Words.T("Paused"),
+                JobState.NeedsAnswer => Words.T("There is a question"),
+                JobState.Checking => Words.T("Checking that the copy is right"),
+                _ => string.Join("   ", new[]
+                {
+                    _job.Bytes > 0 ? Words.T("{0} of {1}", Words.Size(_job.BytesDone), Words.Size(_job.Bytes)) : Words.T("{0} of {1}", Words.Number(_job.ItemsDone), Words.Number(_job.Items)),
+                    _job.BytesPerSecond > 1 ? Words.T("{0} per second", Words.Size((long)_job.BytesPerSecond)) : "",
+                    _job.Left is { } left ? HowLong(left) : ""
+                }.Where(part => part.Length > 0))
+            };
+            if (!isRunning)
+                ShowProblems();
+        }
+
+        private void ShowProblems()
+        {
+            if (_problemsShown == _job.Problems.Count)
+                return;
+            _problemsShown = _job.Problems.Count;
+            _problems.Children.Clear();
+            _problems.Visibility = Visibility.Visible;
+            foreach (var problem in _job.Problems.Where(problem => !problem.IsNote).Take(20))
+            {
+                var name = new TextBlock { Text = Path.GetFileName(problem.Path), FontSize = Sizes.SmallText, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = problem.Path };
+                var why = new TextBlock { Text = Why(problem), FontSize = Sizes.SmallText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
+                name.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+                why.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+                _problems.Children.Add(name);
+                _problems.Children.Add(why);
+            }
+
+            int more = _job.Problems.Count(problem => !problem.IsNote) - 20;
+            if (more > 0)
+            {
+                var rest = new TextBlock { Text = Words.T("and {0} more", Words.Number(more)), FontSize = Sizes.SmallText, Margin = new Thickness(0, 0, 0, 8) };
+                rest.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+                _problems.Children.Add(rest);
+            }
+
+            var again = WindowParts.Answer("Try these again", () => { _job.Retry(); _cancel.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); });
+            again.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
+            _problems.Children.Add(again);
+        }
+
+        internal static string HowLong(TimeSpan left) => left.TotalSeconds < 60 ? Words.T("less than a minute left")
+            : left.TotalMinutes < 90 ? Words.Count((long)Math.Ceiling(left.TotalMinutes), "about a minute left", "about {0} minutes left")
+            : Words.Count((long)Math.Round(left.TotalHours), "about an hour left", "about {0} hours left");
+    }
+}

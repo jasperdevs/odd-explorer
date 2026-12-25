@@ -1,3 +1,4 @@
+using OddExplorer.Explorer;
 using OddExplorer.UI;
 using Xunit;
 
@@ -11,9 +12,11 @@ public class PictureTests
         var all = new TheoryData<string, string, bool>();
         // "1/3" is the second of three parts, to run them side by side.
         var part = (Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_PART") ?? "0/1").Split('/').Select(int.Parse).ToArray();
+        // Only some of them, while working on one window: "ExplorerGrid,Settings".
+        string[] only = Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_ONLY")?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
         int count = 0;
         foreach (string look in AppThread.Looks)
-            foreach (string name in Rooms.All)
+            foreach (string name in Rooms.All.Where(name => only.Length == 0 || only.Contains(name)))
                 foreach (bool dark in (bool[])[true, false])
                     if (count++ % part[1] == part[0])
                         all.Add(name, look, dark);
@@ -29,7 +32,8 @@ public class PictureTests
         var window = Rooms.Open(name, files);
         if (window is SearchWindow search && name is not ("SearchEmpty" or "SearchNothing"))
             AppThread.Until(() => search.List.Count > 0, "No results came.");
-        AppThread.Wait(450); // the preview, and what else comes a little later
+        AppThread.Until(() => ItemPictures.Shared.IsIdle, "The pictures did not come.");
+        AppThread.Wait(300); // the preview, and what else comes a little later
         AppThread.Save(window, $"{look}-{(dark ? "dark" : "light")}-{name}");
         Assert.True(window.IsVisible);
         Assert.InRange(window.ActualWidth, 300, 1920);

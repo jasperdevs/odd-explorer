@@ -1,0 +1,22 @@
+namespace OddExplorer.Shell;
+
+/// <summary>Windows that belong to the system or to other apps. false when there is no such thing here or it did not open.</summary>
+public static class SystemWindows
+{
+    public static bool ShowProperties(nint ownerWindow, IReadOnlyList<string> paths) =>
+        paths.Count > 0 && Quiet.Try(() => OperatingSystem.IsWindows() ? WindowsWindows.ShowProperties(ownerWindow, paths)
+                                         : OperatingSystem.IsLinux() && LinuxWindows.ShowProperties(paths), false);
+
+    public static bool OpenTerminal(string folder) =>
+        Directory.Exists(folder) && Quiet.Try(() => OperatingSystem.IsWindows() ? WindowsWindows.OpenTerminal(folder)
+                                                  : OperatingSystem.IsMacOS() ? Programs.Start("/usr/bin/open", ["-a", "Terminal", folder])
+                                                  : LinuxWindows.OpenTerminal(folder), false);
+
+    /// <summary>Windows only. The system asks first; false when the answer was no.</summary>
+    public static bool RunAsAdministrator(string path) =>
+        Quiet.Try(() => OperatingSystem.IsWindows() && WindowsWindows.RunAsAdministrator(path), false);
+
+    /// <summary>Windows only, on the window's thread: it returns when the dialog is closed, true when a drive was added.</summary>
+    public static bool MapNetworkDrive(nint ownerWindow) =>
+        Quiet.Try(() => OperatingSystem.IsWindows() && WindowsWindows.MapNetworkDrive(ownerWindow), false);
+}

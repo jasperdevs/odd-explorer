@@ -28,6 +28,7 @@ internal static partial class Installation
         key?.DeleteValue(Name, throwOnMissingValue: false);
         if (HasCommand)
             SetCommand(false);
+        Shell.DefaultForFolders.TurnOff();
     }
 
     private static string CommandFolder => Path.GetDirectoryName(Program) ?? "";

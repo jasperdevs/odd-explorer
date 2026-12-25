@@ -9,16 +9,32 @@ namespace OddExplorer.Services;
 /// </summary>
 internal static partial class FileActions
 {
+    /// <summary>Folders open in a window of ours. Without one, as in a test of a single window, the system's explorer shows them.</summary>
+    public static Action<string>? OpensFolder { get; set; }
+    public static Action<string>? ShowsFile { get; set; }
+
     public static void Open(string path)
     {
         MustExist(path);
+        if (OpensFolder is { } open && Directory.Exists(path) && !IsProgram(path))
+        {
+            open(path);
+            return;
+        }
+
         using var _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path) ?? "" });
     }
+
+    /// <summary>The programs of a Mac are folders.</summary>
+    private static bool IsProgram(string path) => OperatingSystem.IsMacOS() && Path.GetExtension(path) is ".app" or ".bundle" or ".pkg";
 
     public static void ShowInFolder(string path)
     {
         MustExist(path);
-        Reveal(path);
+        if (ShowsFile is { } show)
+            show(path);
+        else
+            Reveal(path);
     }
 
     /// <summary>To the Recycle Bin or the Trash.</summary>

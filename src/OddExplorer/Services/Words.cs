@@ -12,6 +12,9 @@ internal static class Words
     public static string T(string text) => LocalizationService.Translate(text);
     public static string T(string template, params object?[] values) => LocalizationService.Format(template, values);
 
+    /// <summary>One sentence for one, and another one with the number for any other.</summary>
+    public static string Count(long number, string one, string many) => number == 1 ? T(one) : T(many, Number(number));
+
     public static string Number(long number) => number.ToString("N0", LocalizationService.CurrentCulture);
 
     /// <summary>As the system's own file manager counts: 1024 on Windows, 1000 on a Mac and on Linux.</summary>
@@ -65,6 +68,19 @@ internal static class Words
         return string.Join(" › ", parts);
     }
 
+    public static string KindGroup(FileKind kind) => T(kind switch
+    {
+        FileKind.Folder => "Folders",
+        FileKind.Document => "Documents",
+        FileKind.Picture => "Pictures",
+        FileKind.Video => "Videos",
+        FileKind.Audio => "Music and sound",
+        FileKind.Archive => "Archives",
+        FileKind.Code => "Code",
+        FileKind.App => "Programs",
+        _ => "Other files"
+    });
+
     public static string Kind(FileKind kind) => T(kind switch
     {
         FileKind.Folder => "Folder",
@@ -79,6 +95,12 @@ internal static class Words
     });
 
     /// <summary>"PDF document", "Folder", "PNG picture".</summary>
+    public static string KindOf(OddExplorer.Explorer.Item item)
+    {
+        string end = item.Extension;
+        return end.Length is 0 or > 5 ? Kind(item.Kind) : $"{end.ToUpperInvariant()} · {Kind(item.Kind)}";
+    }
+
     public static string KindOf(SearchRow row)
     {
         string end = Path.GetExtension(row.Name).TrimStart('.');

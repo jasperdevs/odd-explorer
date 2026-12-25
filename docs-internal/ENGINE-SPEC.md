@@ -1,10 +1,10 @@
-# OddSearch engine: what it has to do
+# OddExplorer engine: what it has to do
 
-The engine is `src/OddSearch.Engine`, a .NET 9 class library (`net9.0`, no window code, no Avalonia, no WPF) that runs
-the same on Windows, macOS and Linux. `src/OddSearch.Cli` is its command line (`ods`), `src/OddSearch.Engine.Tests`
-its xUnit tests and `src/OddSearch.Bench` its measurements. The app (`src/OddSearch`) only calls the engine.
+The engine is `src/OddExplorer.Engine`, a .NET 9 class library (`net9.0`, no window code, no Avalonia, no WPF) that runs
+the same on Windows, macOS and Linux. `src/OddExplorer.Cli` is its command line (`oddex`), `src/OddExplorer.Engine.Tests`
+its xUnit tests and `src/OddExplorer.Bench` its measurements. The app (`src/OddExplorer`) only calls the engine.
 
-## Targets (measured by `OddSearch.Bench`, on made-up trees, never on someone's real files)
+## Targets (measured by `OddExplorer.Bench`, on made-up trees, never on someone's real files)
 
 | What | Target |
 |---|---|
@@ -127,12 +127,12 @@ Higher is better, cheap integers per hit, sorted fully for up to about 100 000 h
   from `System.IO.Hashing`) of what is left. Zero-length files, cloud placeholders and hard links to the same file are
   not duplicates. Progress, cancel. The engine reports groups and never deletes anything.
 
-## Command line (`ods`)
+## Command line (`oddex`)
 
-`ods <query words and filters>` prints paths, best first. Options: `--limit N` (default 50), `--sort`, `--json`,
-`-0` (null between paths), `--count`. Commands: `ods index` (build or catch up now), `ods status`, `ods roots
-[add|remove] <folder>`, `ods big [folder]`, `ods dupes <folder...>`, `ods --help`, `ods --version`.
-When the app runs, `ods` asks it through a pipe only that user can open (`System.IO.Pipes`, `CurrentUserOnly`), so
+`oddex <query words and filters>` prints paths, best first. Options: `--limit N` (default 50), `--sort`, `--json`,
+`-0` (null between paths), `--count`. Commands: `oddex index` (build or catch up now), `oddex status`, `oddex roots
+[add|remove] <folder>`, `oddex big [folder]`, `oddex dupes <folder...>`, `oddex --help`, `oddex --version`.
+When the app runs, `oddex` asks it through a pipe only that user can open (`System.IO.Pipes`, `CurrentUserOnly`), so
 answers come from the live index; otherwise it loads the saved index itself. Exit code 0 with results, 1 without,
 2 for a mistake in the command. `--data <folder>` uses another data folder (tests and benchmarks use it).
 
@@ -144,7 +144,7 @@ answers come from the live index; otherwise it loads the saved index itself. Exi
   after a restart, save and load, damaged files, duplicates, content extraction for each format (make the sample
   files in the test), the pipe, the command line's output.
 - Tests only touch the temp folder and never index the real home folder or drives.
-- `OddSearch.Bench`: `names <count>` makes a realistic made-up index in memory (word lists, extensions, depth and
+- `OddExplorer.Bench`: `names <count>` makes a realistic made-up index in memory (word lists, extensions, depth and
   folder sizes like a real disk, some other alphabets) and measures memory per file, save, load and the query times
   for a fixed list of queries (1 letter, 3 letters, word, two words, typo, filter only, no hits) as percentiles.
   `tree <count> <folder>` makes that many real empty and small files, then measures first scan, catch-up scan after

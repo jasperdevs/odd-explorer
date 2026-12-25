@@ -1,0 +1,216 @@
+namespace OddExplorer.Files;
+
+/// <param name="ReadAgain">Too much happened, or something got lost: read the whole folder again. The lists are empty then.</param>
+public sealed record FolderChanges(bool ReadAgain, IReadOnlyList<string> Removed, IReadOnlyList<Entry> AddedOrChanged, IReadOnlyList<(string Old, Entry New)> Renamed, bool FolderIsGone);
+
+/// <summary>
+/// Tells what happens in one folder (not below it), gathered for 100 ms. Start it before the folder is read: then nothing can
+/// be missed, and what is reported twice does no harm. Where the system reports nothing it looks again now and then.
+/// </summary>
+public sealed class FolderWatcher : IDisposable
+{
+    private const int Gather = 100, TooMany = 20_000;
+    private static readonly HashSet<FolderWatcher> Running = [];
+
+    private readonly string _path;
+    private readonly Action<FolderChanges> _changed;
+    private readonly object _gate = new(), _telling = new();
+    private readonly HashSet<string> _touched = [];
+    private readonly List<(string Old, string New)> _renamed = [];
+    private readonly Timer _gather, _look;
+    private readonly bool _network;
+    private FileSystemWatcher? _system;
+    private Dictionary<string, Entry>? _known;   // only when looking again is all there is
+    private Info? _self;
+    private bool _waiting, _readAgain, _gone, _disposed;
+
+    /// <param name="changed">Called on any thread, never two at a time. One last call can still come right after Dispose.</param>
+    public FolderWatcher(string path, Action<FolderChanges> changed)
+    {
+        _path = Paths.Full(path);
+        _changed = changed;
+        _gather = new Timer(_ => Tell());
+        _look = new Timer(_ => Look());
+        _network = Disk.Real.IsNetwork(_path);
+        _self = Self();
+        StartSystem();
+        // Servers often report only what this computer did, or nothing.
+        if (_system == null || _network) _known = Snapshot();
+        lock (Running) Running.Add(this);
+        _look.Change(Pause, Timeout.Infinite);
+    }
+
+    private int Pause => _system == null ? 3000 : _network ? 15_000 : 5000;
+
+    private Info? Self() { try { return Disk.Real.LookThrough(_path); } catch (DiskException) { return null; } }
+
+    private void StartSystem()
+    {
+        FileSystemWatcher? system = null;
+        try
+        {
+            system = new FileSystemWatcher(Paths.Raw(_path))
+            {
+                InternalBufferSize = 65536,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite | NotifyFilters.Attributes,
+            };
+            system.Created += (_, e) => Touch(e.Name);
+            system.Changed += (_, e) => Touch(e.Name);
+            system.Deleted += (_, e) => Touch(e.Name);
+            system.Renamed += (_, e) => Rename(e.OldName, e.Name);
+            system.Error += (_, _) => { lock (_gate) _readAgain = true; Start(); };
+            system.EnableRaisingEvents = true;
+            _system = system;
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException or PlatformNotSupportedException or System.ComponentModel.Win32Exception)
+        {
+            system?.Dispose();   // no more inotify watches, a drive that cannot
+        }
+    }
+
+    private void Touch(string? name)
+    {
+        // A name that is no valid text comes with a "?" from .NET: only a look at the folder tells which one it was.
+        lock (_gate) if (name == null || name.Contains('\uFFFD')) _readAgain = true; else _touched.Add(name);
+        Start();
+    }
+
+    private void Rename(string? old, string? name)
+    {
+        if (old == null || name == null) { Touch(old); Touch(name); return; }
+        lock (_gate)
+        {
+            _touched.Add(old); _touched.Add(name);
+            int before = _renamed.FindIndex(r => r.New == old);   // a → b → c is a → c
+            if (before >= 0) _renamed[before] = (_renamed[before].Old, name);
+            else if (_renamed.Count < 1000) _renamed.Add((old, name));
+        }
+        Start();
+    }
+
+    private void Start()
+    {
+        lock (_gate)
+        {
+            if (_waiting || _disposed) return;
+            _waiting = true;
+            _gather.Change(Gather, Timeout.Infinite);
+        }
+    }
+
+    private void Tell()
+    {
+        lock (_telling)
+        {
+            string[] touched; (string Old, string New)[] renamed; bool again;
+            lock (_gate)
+            {
+                _waiting = false;
+                if (_disposed || _gone) return;
+                touched = [.. _touched]; renamed = [.. _renamed]; again = _readAgain || _touched.Count > TooMany;
+                _touched.Clear(); _renamed.Clear(); _readAgain = false;
+            }
+            if (again) { if (CheckSelf()) Send(new(true, [], [], [], false)); return; }
+
+            var removed = new List<string>(); var changed = new List<Entry>(); var moved = new List<(string, Entry)>();
+            var now = new Dictionary<string, Entry?>();
+            Entry? Now(string name)
+            {
+                if (now.TryGetValue(name, out var entry)) return entry;
+                try { entry = Disk.Real.Get(Paths.Join(_path, name)); } catch (DiskException) { entry = null; }
+                // With capitals ignored, "a.txt" would be found under its new name "A.txt".
+                if (entry is { } found && found.Name != name) entry = null;
+                return now[name] = entry;
+            }
+            var told = new HashSet<string>();
+            foreach (var (old, name) in renamed)
+                if (old != name && !Parts.IsLive(old) && !Parts.IsLive(name) && Now(old) == null && Now(name) is { } entry && told.Add(name)) { told.Add(old); moved.Add((old, entry)); }
+            foreach (string name in touched)
+            {
+                if (told.Contains(name) || Parts.IsLive(name)) continue;
+                if (Now(name) is { } entry) changed.Add(entry); else removed.Add(name);
+            }
+            if (removed.Count > 0 && now.Values.All(e => e == null) && !CheckSelf()) return;   // all gone: perhaps the folder itself
+            if (_known is { } known)
+            {
+                foreach (string name in removed) known.Remove(name);
+                foreach (var (old, entry) in moved) { known.Remove(old); known[entry.Name] = entry; }
+                foreach (var entry in changed) known[entry.Name] = entry;
+            }
+            if (removed.Count + changed.Count + moved.Count > 0) Send(new(false, removed, changed, moved, false));
+        }
+    }
+
+    private void Send(FolderChanges changes) { if (!_disposed) _changed(changes); }
+
+    /// <summary>false: the folder is gone, and that has been told.</summary>
+    private bool CheckSelf()
+    {
+        var self = Self();
+        if (self != null)
+        {
+            if (_self == null || self.Value.IsSameFile(_self.Value) || self.Value.Id == 0) { _self = self; return true; }
+            // Another folder has the name now (removed and made again): watch that one.
+            _self = self;
+            _system?.Dispose(); _system = null;
+            StartSystem();
+            lock (_gate) _readAgain = true;
+            Start();
+            return true;
+        }
+        _gone = true;
+        Send(new(false, [], [], [], true));
+        Stop();
+        return false;
+    }
+
+    /// <summary>Now and then: is the folder still there, and for silent drives, what is new in it.</summary>
+    private void Look()
+    {
+        lock (_telling)
+        {
+            if (_disposed || _gone || !CheckSelf()) return;
+            long began = Environment.TickCount64;
+            if (_known is { } before && Snapshot() is { } after)
+            {
+                _known = after;
+                var removed = before.Keys.Where(name => !after.ContainsKey(name)).ToList();
+                var changed = after.Values.Where(e => !before.TryGetValue(e.Name, out var old) || old != e).ToList();
+                if (removed.Count + changed.Count > TooMany) Send(new(true, [], [], [], false));
+                else if (removed.Count + changed.Count > 0) Send(new(false, removed, changed, [], false));
+            }
+            // A slow folder is looked at less often: at most a twentieth of the time.
+            long pause = Math.Max(Pause, (Environment.TickCount64 - began) * 20);
+            lock (_gate) if (!_disposed && !_gone) _look.Change(pause, Timeout.Infinite);
+        }
+    }
+
+    private Dictionary<string, Entry>? Snapshot()
+    {
+        var all = new Dictionary<string, Entry>();
+        try { Disk.Real.List(_path, e => { if (!Parts.IsLive(e.Name)) all[e.Name] = e; }); return all; }
+        catch (DiskException) { return null; }
+    }
+
+    private void Stop()
+    {
+        lock (Running) Running.Remove(this);
+        lock (_gate) { _gather.Dispose(); _look.Dispose(); }
+        _system?.Dispose();
+        _system = null;
+    }
+
+    public void Dispose()
+    {
+        lock (_gate) { if (_disposed) return; _disposed = true; }
+        Stop();
+    }
+
+    /// <summary>Lets go of all folders on a drive that is about to be taken out: an open folder would keep it busy.</summary>
+    internal static void LetGo(string root)
+    {
+        FolderWatcher[] all;
+        lock (Running) all = [.. Running.Where(w => Paths.IsInside(w._path, root))];
+        foreach (var watcher in all) { watcher._system?.Dispose(); watcher._system = null; }
+    }
+}

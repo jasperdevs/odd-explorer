@@ -1,0 +1,69 @@
+using OddExplorer.Engine;
+using OddExplorer.Files;
+using EntryFlags = OddExplorer.Files.EntryFlags;
+
+namespace OddExplorer.Explorer;
+
+/// <summary>A file or folder as a view shows it. The same object stays when its file changes, so what is selected stays selected.</summary>
+internal sealed class Item(string folder, Entry entry)
+{
+    private string? _path;
+
+    public Entry Entry { get; private set; } = entry;
+    public string Folder { get; private set; } = folder;
+    public string Path => _path ??= System.IO.Path.Combine(Folder, Entry.Name);
+    public string Name => Entry.Name;
+
+    /// <summary>What stands under the icon when it is not the name of the file: "Local Disk (C:)".</summary>
+    public string? Label { get; init; }
+    public string ShownName => Label ?? Entry.Name;
+
+    /// <summary>A second line where there is room for one: the free space of a drive.</summary>
+    public string? Note { get; init; }
+    public double? Full { get; init; }
+
+    public bool IsFolder => (Entry.Flags & EntryFlags.Folder) != 0;
+
+    /// <summary>Opens as a folder. A Mac app is one on the disk, but nobody wants to look inside by accident.</summary>
+    public bool Opens => IsFolder && (Entry.Flags & EntryFlags.Package) == 0;
+    public bool IsHidden => (Entry.Flags & (EntryFlags.Hidden | EntryFlags.System)) != 0;
+    public bool IsLink => (Entry.Flags & EntryFlags.Link) != 0;
+    public bool IsOnlineOnly => (Entry.Flags & EntryFlags.OnlineOnly) != 0;
+    public DateTime Modified => new(Entry.ModifiedTicksUtc, DateTimeKind.Utc);
+    public DateTime Created => new(Entry.CreatedTicksUtc, DateTimeKind.Utc);
+
+    /// <summary>What everything in a folder takes, when the search knows it. Asked for once it can be seen.</summary>
+    public long? FolderSize { get; set; }
+    public long Size => IsFolder ? FolderSize ?? -1 : Entry.Size;
+
+    /// <summary>The letters that the search found.</summary>
+    public IReadOnlyList<MatchRange>? Matches { get; init; }
+
+    /// <summary>Lies in the Recycle Bin or the Trash.</summary>
+    public TrashedItem? Trashed { get; init; }
+
+    public string Extension
+    {
+        get
+        {
+            int dot = IsFolder ? -1 : Name.LastIndexOf('.');
+            return dot > 0 && dot < Name.Length - 1 ? Name[(dot + 1)..] : "";
+        }
+    }
+
+    public FileKind Kind => IsFolder ? FileKind.Folder : FileKinds.OfName(Name);
+
+    public void Update(Entry entry)
+    {
+        Entry = entry;
+        _path = null;
+    }
+}
+
+internal sealed record Group(string Title, int First, int Count);
+
+/// <summary>What a view shows, in the order it shows it.</summary>
+internal sealed record Arranged(Item[] Items, IReadOnlyList<Group> Groups)
+{
+    public static readonly Arranged Nothing = new([], []);
+}

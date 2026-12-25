@@ -1,0 +1,249 @@
+using System.Globalization;
+using System.Text;
+
+namespace OddExplorer.Files;
+
+internal enum Did
+{
+    /// <summary>Path is new (copy, new file or folder, shortcut). Undo: to the trash, when it is unchanged.</summary>
+    Made,
+    /// <summary>Path went to the trash as Other. Undo: restore.</summary>
+    Trashed,
+    /// <summary>Path became Other, inside a drive. Undo: back, with a question when something is in the way.</summary>
+    Moved,
+    /// <summary>The same through Rename: many of these can form circles, so they are taken back together.</summary>
+    Renamed,
+    /// <summary>Path was copied to Other on another drive, and is removed at its old place or about to be. Undo: move it back.</summary>
+    Carried,
+    /// <summary>The empty folder Path was removed after everything in it had moved. Undo: make it again.</summary>
+    Emptied,
+    /// <summary>The opposite: Path was made again, for things to come back into it. Redo: it goes, when it is empty.</summary>
+    Refilled,
+    /// <summary>Path was deleted or replaced for good, on a drive without a trash. Undo can only say so.</summary>
+    Final,
+}
+
+internal sealed record Done(Did What, string Path, string? Other = null, Digest Digest = default, long Time = 0);
+
+/// <summary>Something that can be undone, in memory and as a file.</summary>
+internal sealed class StoredStep
+{
+    public required JobKind Kind;
+    public List<Item> Work = [];
+    public List<Done> Actions = [];
+    public DateTime StartedUtc;
+    public int Count;
+    public string FirstName = "";
+    /// <summary>It came from Undo, so it belongs to Redo.</summary>
+    public bool ForRedo;
+    /// <summary>Folders at the target that were new or that somebody agreed to merge into. true: new, with everything below.</summary>
+    public Dictionary<string, bool> Folders = [];
+    public string? File;
+}
+
+/// <summary>
+/// The diary of one job: lines that are only ever added. Every line ends with a check number, so that a half written last line is seen.
+/// What a line promises is on the disk before the step it is about, wherever a lost line could cost a file (Flush).
+/// A finished job becomes a short ".step" file for Undo; a ".job" file that nobody has open belongs to a job that was cut off.
+/// </summary>
+internal sealed class Journal : IDisposable
+{
+    private readonly FileStream? _file;      // null: the folder of the app cannot be written to
+    private readonly StringBuilder _lines = new();
+    private readonly object _gate = new();
+    private string? _folder, _sourceFolder;
+    private readonly HashSet<string> _kept = [];
+    private readonly Func<bool>? _isCut;
+    public string Token { get; } = Parts.NewToken();
+    public string Path { get; }
+
+    public Journal(string folder, JobKind kind, JobKind original, bool forRedo, IReadOnlyList<Item> work, string? undoes, Func<bool>? isCut = null)
+    {
+        _isCut = isCut;
+        Path = System.IO.Path.Combine(folder, $"{NextNumber()}-{Token}.job");
+        // Nobody else may open it for writing: that is how another running app sees that this job is alive.
+        try { _file = new FileStream(Path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        Line("H", "1", kind.ToString(), original.ToString(), forRedo ? "1" : "0", DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture), undoes ?? "");
+        foreach (var item in work) Line("W", item.Source, item.ToFolder ?? "", item.Name ?? "");
+        Write();
+        Parts.Begin(Token);
+    }
+
+    private static long _last;
+    /// <summary>Later files have larger numbers, also after the clock was set back within this run.</summary>
+    public static string NextNumber()
+    {
+        long last, next;
+        do { last = Interlocked.Read(ref _last); next = Math.Max(last + 1, DateTime.UtcNow.Ticks); } while (Interlocked.CompareExchange(ref _last, next, last) != last);
+        return next.ToString("d19", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The numbers of a new run are behind all that are there, even when the clock was set back in between.</summary>
+    public static void StartAfter(long number) { long last; while ((last = Interlocked.Read(ref _last)) < number && Interlocked.CompareExchange(ref _last, number, last) != last) { } }
+
+    // ---- Lines ----
+
+    private void Line(params string[] fields) { lock (_gate) _lines.Append(Encode(fields)); }
+
+    internal static string Encode(params string[] fields)
+    {
+        var line = new StringBuilder();
+        for (int i = 0; i < fields.Length; i++)
+        {
+            if (i > 0) line.Append('\t');
+            // Names may hold line breaks and halves of letters that UTF-8 cannot write.
+            foreach (char c in fields[i])
+                if (c < 32 || c == '\\' || char.IsSurrogate(c)) line.Append('\\').Append(((int)c).ToString("x4")); else line.Append(c);
+        }
+        string text = line.ToString();
+        return text + "\t" + ((uint)ContentHash.Of(text)).ToString("x8") + "\n";
+    }
+
+    /// <summary>null: this line is not whole.</summary>
+    internal static string[]? Decode(string line)
+    {
+        int cut = line.LastIndexOf('\t');
+        if (cut < 0 || line[(cut + 1)..] != ((uint)ContentHash.Of(line[..cut])).ToString("x8")) return null;
+        string[] fields = line[..cut].Split('\t');
+        for (int i = 0; i < fields.Length; i++)
+        {
+            if (!fields[i].Contains('\\')) continue;
+            var text = new StringBuilder();
+            for (int at = 0; at < fields[i].Length; at++)
+                if (fields[i][at] == '\\') { text.Append((char)Convert.ToInt32(fields[i].Substring(at + 1, 4), 16)); at += 4; } else text.Append(fields[i][at]);
+            fields[i] = text.ToString();
+        }
+        return fields;
+    }
+
+    /// <summary>
+    /// To the system: survives the end of the app. false: it could not be written, because the disk is full, say.
+    /// The work goes on without: on a full disk it must still be possible to delete something or to move it away.
+    /// What is missing then, after the app was cut off as well, is Undo and the removal of a half copy, never a file. Only Keep insists.
+    /// </summary>
+    public bool Write(bool toDisk = false)
+    {
+        lock (_gate)
+        {
+            if (_file == null || _isCut?.Invoke() == true) { _lines.Clear(); return false; }
+            long good = _file.Position;
+            try
+            {
+                if (_lines.Length > 0) _file.Write(Encoding.UTF8.GetBytes(_lines.ToString()));
+                if (toDisk) _file.Flush(true);
+                _lines.Clear();
+                return true;
+            }
+            catch (IOException)
+            {
+                // No half line may stay in the middle. The lines come again with the next ones.
+                try { _file.SetLength(good); _file.Position = good; } catch (IOException) { }
+                return false;
+            }
+        }
+    }
+
+    /// <summary>To the disk: survives the end of the power too.</summary>
+    public bool Flush() => Write(true);
+
+    /// <summary>A part is about to be made. Write or Flush before it is.</summary>
+    public void Part(string part, string source, string target)
+    {
+        string folder = Paths.Parent(part)!, sourceFolder = Paths.Parent(source)!;
+        if (folder != _folder || sourceFolder != _sourceFolder) Line("D", _folder = folder, _sourceFolder = sourceFolder);
+        Line("P", Paths.Name(part), Paths.Name(source), Paths.Name(target));
+    }
+
+    /// <summary>The part is complete and on the disk, and what has its name now is about to be put away.</summary>
+    public void Replacing(string part, string target) { Line("R", part, target); Flush(); }
+    /// <summary>A file of the person gets a name for a moment.</summary>
+    public void Keep(string kept, string original, string final)
+    {
+        Line("K", kept, original, final);
+        if (!Flush()) throw new DiskException(ProblemKind.WriteError, 0, Path);   // nobody would find it again
+        _kept.Add(kept);
+    }
+    public void Kept(string kept) { _kept.Remove(kept); Line("k", kept); Write(); }
+    public void AboutToMove(string from, string to, bool rename) { Line("I", rename ? "r" : "m", from, to); Write(); }
+    public void AboutToTrash(string path) { Line("T", path); Write(); }
+    /// <summary>A new folder at the target, or one that may be merged into.</summary>
+    public void Folder(string from, string to, bool isNew, bool top) { Line("B", from, to, isNew ? "1" : "0", top ? "1" : "0"); Write(); }
+    public void Did(Done done) { Line("A", done.What.ToString(), done.Path, done.Other ?? "", done.Digest.ToString(), done.Time.ToString(CultureInfo.InvariantCulture)); Write(); }
+    /// <summary>The last action was taken back at once, because the step after it failed.</summary>
+    public void DidNot() { Line("X"); Write(); }
+    /// <summary>For Undo: this action of the original step is taken back.</summary>
+    public void Undid(int index) { Line("U", index.ToString(CultureInfo.InvariantCulture)); Write(); }
+
+    /// <summary>
+    /// The job has finished, and what Undo needs is saved. true: this file can go. Not when the drive was pulled out: then half copies are left on it,
+    /// or even a file under a strange name, and a later start of the app puts that right when the drive is there again.
+    /// </summary>
+    public bool End(bool driveIsGone)
+    {
+        bool clean = _kept.Count == 0 && !driveIsGone;
+        Line(clean ? "E" : "C");
+        Write();
+        return clean;
+    }
+
+    public void Dispose()
+    {
+        Write();
+        try { _file?.Dispose(); } catch (IOException) { }
+        Parts.End(Token);
+    }
+
+    // ---- Finished steps ----
+
+    public static void Save(string folder, StoredStep step, string ending = ".step", string? token = null)
+    {
+        string path = System.IO.Path.Combine(folder, $"{NextNumber()}-{token ?? Parts.NewToken()}{ending}");
+        var text = new StringBuilder();
+        text.Append(Encode("H", "1", step.Kind.ToString(), step.Kind.ToString(), step.ForRedo ? "1" : "0", step.StartedUtc.Ticks.ToString(CultureInfo.InvariantCulture), ""));
+        text.Append(Encode("N", step.Count.ToString(CultureInfo.InvariantCulture), step.FirstName));
+        if (ending != ".step") foreach (var item in step.Work) text.Append(Encode("W", item.Source, item.ToFolder ?? "", item.Name ?? ""));
+        if (ending != ".step") foreach (var (path2, isNew) in step.Folders) text.Append(Encode("M", path2, isNew ? "1" : "0"));
+        foreach (var done in step.Actions) text.Append(Encode("A", done.What.ToString(), done.Path, done.Other ?? "", done.Digest.ToString(), done.Time.ToString(CultureInfo.InvariantCulture)));
+        text.Append(Encode("E"));
+        using (var file = new FileStream(path + ".tmp", FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            file.Write(Encoding.UTF8.GetBytes(text.ToString()));
+            file.Flush(true);
+        }
+        System.IO.File.Move(path + ".tmp", path);
+        step.File = path;
+    }
+
+    public static List<string[]> ReadLines(string path)
+    {
+        var lines = new List<string[]>();
+        foreach (string line in System.IO.File.ReadAllText(path, Encoding.UTF8).Split('\n'))
+        {
+            if (line.Length == 0) continue;
+            if (Decode(line) is not { } fields) break;   // cut off here: whatever it was about has not begun
+            lines.Add(fields);
+        }
+        return lines;
+    }
+
+    public static Done ToDone(string[] f) => new(Enum.Parse<Did>(f[1]), f[2], f[3] == "" ? null : f[3], Digest.Parse(f[4]), long.Parse(f[5], CultureInfo.InvariantCulture));
+    public static Item ToItem(string[] f) => new(f[1], f[2] == "" ? null : f[2], f[3] == "" ? null : f[3]);
+
+    /// <summary>null: not a whole step.</summary>
+    public static StoredStep? Load(string path)
+    {
+        var lines = ReadLines(path);
+        if (lines.Count < 2 || lines[0][0] != "H" || lines[^1][0] != "E") return null;
+        var step = new StoredStep { Kind = Enum.Parse<JobKind>(lines[0][2]), ForRedo = lines[0][4] == "1", StartedUtc = new DateTime(long.Parse(lines[0][5], CultureInfo.InvariantCulture), DateTimeKind.Utc), File = path };
+        foreach (string[] f in lines)
+            switch (f[0])
+            {
+                case "N": step.Count = int.Parse(f[1], CultureInfo.InvariantCulture); step.FirstName = f[2]; break;
+                case "W": step.Work.Add(ToItem(f)); break;
+                case "M": step.Folders[f[1]] = f[2] == "1"; break;
+                case "A": step.Actions.Add(ToDone(f)); break;
+            }
+        return step;
+    }
+}

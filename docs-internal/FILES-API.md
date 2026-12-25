@@ -1,0 +1,93 @@
+# OddExplorer.Files: the public API
+
+Spec and reasons: `FILES-SPEC.md`. How it works: `FILES-NOTES.md`. Namespace `OddExplorer.Files`, `net9.0`, no window code.
+**Works now:** all of it compiles and is written; jobs, trash and undo are being tested. Paths must be absolute; `ArgumentException` otherwise. Nothing here is for the window's own
+thread except `FileJobs` (its methods return at once) and the properties of `Job`.
+
+```csharp
+[Flags] enum EntryFlags { None, Folder, Hidden, System, ReadOnly, Link, BrokenLink, OnlineOnly, Unreadable, Package }
+record struct Entry(string Name, long Size /* -1: folder */, long ModifiedTicksUtc, long CreatedTicksUtc, EntryFlags Flags) { bool IsFolder; bool IsLink; }
+
+static class Folder
+    void Read(string path, Action<List<Entry>> portion, CancellationToken ct = default)  // first portion quickly; throws FolderException
+    Entry? Get(string path)                                      // null: not there; links not followed
+    FolderProblem? Check(string path)                            // null: may be read
+enum FolderProblem { Gone, NoAccess, NotReady, Offline, TooLong, NotAFolder, Other }
+class FolderException : IOException { FolderProblem Reason; string Path; }
+
+class FolderWatcher(string path, Action<FolderChanges> changed) : IDisposable   // start it before Folder.Read
+record FolderChanges(bool ReadAgain, IReadOnlyList<string> Removed, IReadOnlyList<Entry> AddedOrChanged,
+                     IReadOnlyList<(string Old, Entry New)> Renamed, bool FolderIsGone)
+
+static class Names
+    NameProblem? Check(string folder, string name, bool ignoreExisting = false, string? itself = null)   // itself: path or name of the file being renamed
+    string ForbiddenLetters(string folder)                       // "\ / : * ? " < > |", for the message
+    string Free(string folder, string name, bool isFolder)       // the name itself when it is free, else "Name (2).txt"
+    string Extension(string name)                                // ".txt", ".tar.gz", "" for ".gitignore"
+    bool AreSame(string a, string b)                             // two paths, one place?
+enum NameProblem { Empty, Letters, Reserved, EndsWithDotOrSpace, TooLong, Exists }
+
+class RenameRules                                                // set what is needed, the rest does nothing
+    string Find, Replace; bool UseRegex, MatchCapitals
+    Capitals Capitals { AsIs, Lower, Upper, Title, Sentence }    string Before, After
+    bool Number; int NumberStart, NumberStep, NumberDigits; NamePart NumberPlace { Before, After }; string NumberSeparator; bool DropOldName
+    string DateFormat ("yyyy-MM-dd", "" for none); NamePart DatePlace; string DateSeparator
+    int RemoveFrom, RemoveCount; bool RemoveFromEnd
+    ExtensionRule Extension { Keep, Change, Lower, Upper }; string NewExtension
+    string? Mistake                                              // what is wrong with the regular expression or date
+    string Apply(Entry entry, int index)
+    IReadOnlyList<RenamePreview> Preview(IReadOnlyList<(string Path, Entry Entry)> files)
+record RenamePreview(string Path, string OldName, string NewName, NameProblem? Problem, bool IsDuplicate) { bool IsChanged; bool Works; }
+
+static class Places                                              // up to 2 s with a dead network drive
+    IReadOnlyList<Place> Standard();  IReadOnlyList<Place> Cloud();  IReadOnlyList<Place> Network()
+    IReadOnlyList<Drive> Drives()
+    event Action? Changed                                        // a drive came or went; any thread
+    bool Eject(Drive drive, out string? problem)
+record Place(PlaceKind Kind, string Name, string Path)           // Path is "" for the Recycle Bin of Windows: use ITrash.List
+enum PlaceKind { Home, Desktop, Documents, Downloads, Pictures, Music, Videos, Trash, Cloud, Network }
+record Drive(string Name, string Path, DriveKind Kind, long Total, long Free, bool IsReady, bool CanEject, string Format)   // -1: not known
+enum DriveKind { Fixed, Removable, Network, Optical, Image }
+
+class FileJobs(FileJobsOptions options) : IAsyncDisposable       // DisposeAsync cancels and waits until all files are clean
+    IReadOnlyList<Job> All;  void ForgetFinished();  event Action? Changed   // at most 10 times a second, any thread; also for NextUndo
+    Job Copy(IReadOnlyList<string> sources, string toFolder, JobOptions? options = null)
+    Job Move(IReadOnlyList<string> sources, string toFolder, JobOptions? options = null)
+    Job Duplicate(IReadOnlyList<string> sources)
+    Job Delete(IReadOnlyList<string> paths, bool forever = false)   // forever asks first: QuestionKind.DeleteForever
+    Job Rename(string path, string newName);  Job RenameMany(IReadOnlyList<(string Path, string NewName)> names)
+    Job NewFolder(string inFolder, string name);  Job NewFile(string inFolder, string name, ReadOnlyMemory<byte> content = default)   // taken: "Name (2)", see Results
+    Job Link(IReadOnlyList<string> sources, string toFolder)
+    UndoStep? NextUndo, NextRedo;  Job? Undo();  Job? Redo()     // also after a restart; at most 50 steps
+    Task Ready;  IReadOnlyList<InterruptedJob> Interrupted       // what was cut off the last time
+class FileJobsOptions { required string JournalFolder; ITrash Trash = Trash.System; IShortcuts? Shortcuts; bool Verify = true; TimeProvider Clock }
+record UndoStep(JobKind Kind, int Count, string FirstName)
+class InterruptedJob { JobKind Kind; string? ToFolder; DateTime StartedUtc; IReadOnlyList<string> Sources; Job Continue(); Job? Undo(); void Forget(); }
+
+class Job                                                        // every property may be read from any thread
+    Guid Id; JobKind Kind; JobState State; bool IsFinished; string? ToFolder, FromFolder, CurrentPath
+    long Items, ItemsDone, Bytes, BytesDone; double BytesPerSecond; TimeSpan? Left
+    IReadOnlyList<Problem> Problems; IReadOnlyList<string> Results; Question? Question; Task Completion
+    void Pause(); void Resume(); void Cancel(); void Skip(); Job Retry()
+enum JobKind { Copy, Move, Delete, DeleteForever, Rename, New, Link, Undo, Redo }
+enum JobState { Waiting, Counting, Running, Paused, NeedsAnswer, Checking, Done, DoneWithProblems, Canceled }
+record JobOptions(Choice? IfExists = null, bool Verify = true)
+record Problem(string Path, ProblemKind Kind, string? LockedBy = null, string? Detail = null) { bool IsNote }   // IsNote: done, but something could not be kept
+enum ProblemKind { Locked, NoAccess, NoSpace, TooLong, Gone, Exists, ReadError, WriteError, CheckFailed, DriveGone, NameNotAllowed, TooLargeForDrive,
+                   Changed, IntoItself, KindDiffers, CannotTrash, NeedsRights, LostParts, Special, OnlineOnly, Other }
+
+record Question(QuestionKind Kind, Entry Source, string SourcePath, Entry? Target, string? TargetPath, bool? SameContent, int MoreLikeThis)
+    long Bytes                                                   // NoSpace: how much is missing; OnlineOnly: how much would be downloaded
+    void Answer(Choice choice, bool forAll = false, string? newName = null)
+enum QuestionKind { Exists         /* Replace, KeepBoth, Skip, ReplaceOlder */, FolderExists /* Merge, KeepBoth, Skip, Replace */,
+                    DeleteForever  /* Continue, Cancel */, CannotTrash /* Continue: for good, Skip */, NoSpace /* Continue, Skip */, OnlineOnly /* Continue, Skip */ }
+enum Choice { Replace, KeepBoth, Skip, Merge, ReplaceOlder, Continue, Cancel }
+
+interface ITrash { TrashedItem? Put(string path); void Restore(TrashedItem item, string to); IReadOnlyList<TrashedItem> List(); void Remove(TrashedItem item); void Empty(); bool Works(string path); }
+record TrashedItem(string Path, string? From, DateTime DeletedUtc, Entry Entry)
+static class Trash { ITrash System }
+interface IShortcuts { string Extension; void Make(string target, string path); }   // null in the options: .lnk on Windows, else symbolic links
+```
+
+Changes to FILES-SPEC.md: `Job` has `IsFinished`; `FileJobs` has `ForgetFinished`, `Ready`, `Interrupted`; `ITrash` has `Remove`; `Question` has
+`Bytes`; `JobKind.Link`; more reasons in `ProblemKind`; `Problem.IsNote`; the enums `NamePart`, `ExtensionRule`.

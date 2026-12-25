@@ -1,5 +1,7 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Threading;
+using OddExplorer.Explorer;
 using OddExplorer.Services;
 using OddExplorer.UI;
 using OddSnap.Helpers;
@@ -14,6 +16,8 @@ public partial class App
     private HotkeyService? _hotkey;
     private TrayIcon? _tray;
     private Finder _finder = null!;
+    private Workspace _shared = null!;
+    private readonly List<ExplorerWindow> _windows = []; // the one that was used last is at the end
     private SearchWindow? _search;
     private SettingsWindow? _settingsWindow;
     private SpaceWindow? _space;
@@ -51,6 +55,10 @@ public partial class App
 
         _finder = new Finder(_settings.Settings);
         _finder.Start();
+        _shared = new Workspace(_settings, _finder);
+        _shared.Jobs.Changed += () => Dispatcher.BeginInvoke(ShowQuestion);
+        FileActions.OpensFolder = path => OpenFolder(path);
+        FileActions.ShowsFile = path => OpenFolder(path);
 
         try
         {
@@ -63,6 +71,7 @@ public partial class App
         }
 
         _tray = new TrayIcon(_settings.Settings);
+        _tray.Open += () => Do(AppRequest.Open);
         _tray.Search += () => Do(AppRequest.Search);
         _tray.Settings += () => Do(AppRequest.Settings);
         _tray.LargeFiles += () => OpenSpace(SpacePage.Files);
@@ -75,7 +84,7 @@ public partial class App
 
         // Started by the system it waits quietly for its shortcut.
         bool quiet = arguments.Contains("--background");
-        if (!_settings.Settings.HasSetUp && !quiet && request == AppRequest.Search && query is null)
+        if (!_settings.Settings.HasSetUp && !quiet && request == AppRequest.Open && query is null)
             OpenSetup();
         else if (!quiet)
             Do(request, query);
@@ -103,7 +112,7 @@ public partial class App
         {
             FollowSettings();
             if (setup.GotToTheEnd)
-                OpenSearch(null, toggles: false);
+                OpenFolder(null);
         };
         setup.Show();
         setup.Activate();
@@ -113,7 +122,7 @@ public partial class App
     {
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsWindow(_settings, _finder);
+            _settingsWindow = new SettingsWindow(_settings, _finder, _shared);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Changed += FollowSettings;
             _settingsWindow.HotkeyChanged += UseHotkey;
@@ -201,6 +210,9 @@ public partial class App
             case AppRequest.Settings:
                 OpenSettings();
                 break;
+            case AppRequest.Open:
+                OpenFolder(query);
+                break;
             default:
                 OpenSearch(query, toggles: false);
                 break;
@@ -225,9 +237,58 @@ public partial class App
             _search.Open(query);
     }
 
+    /// <summary>A folder from another program comes as a tab into the window that was used last. A file is shown in its folder.</summary>
+    private void OpenFolder(string? path)
+    {
+        if (_isClosing)
+            return;
+        // The control panel and other places that are no folders at all belong to Windows.
+        if (OperatingSystem.IsWindows() && path is not null && (path.StartsWith("::", StringComparison.Ordinal) || path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)))
+        {
+            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe") { ArgumentList = { path }, UseShellExecute = false });
+            return;
+        }
+
+        string? file = path is not null && !Directory.Exists(path) && File.Exists(path) ? Path.GetFileName(path) : null;
+        var place = path is null ? null : Location.Folder(file is null ? path : Path.GetDirectoryName(path)!);
+        var window = _windows.LastOrDefault();
+        if (window is null)
+            window = OpenWindow(place is null ? null : [place]);
+        else if (place is not null && !window.Active.Place.Equals(place))
+            window.AddTab(place);
+        if (file is not null)
+            window.Active.SelectWhenThere([file]);
+        if (window.WindowState == WindowState.Minimized)
+            window.WindowState = WindowState.Normal;
+        window.Activate();
+    }
+
+    private ExplorerWindow OpenWindow(IReadOnlyList<Location>? places)
+    {
+        var window = new ExplorerWindow(_shared, places);
+        _windows.Add(window);
+        window.Activated += (_, _) => { _windows.Remove(window); _windows.Add(window); };
+        window.Closed += (_, _) => _windows.Remove(window);
+        window.SettingsRequested += OpenSettings;
+        window.SpaceRequested += OpenSpace;
+        window.NewWindowRequested += () => OpenWindow([Location.Home]);
+        window.Show();
+        return window;
+    }
+
+    /// <summary>A copy that goes on after its window was closed can have a question. It needs a window to ask it in.</summary>
+    private void ShowQuestion()
+    {
+        if (!_isClosing && _windows.Count == 0 && _shared.Jobs.All.Any(job => job.Question is not null))
+            OpenWindow([Location.Home]);
+    }
+
     private void Quit()
     {
         if (_isClosing)
+            return;
+        int working = _shared.Jobs.All.Count(job => !job.IsFinished);
+        if (working > 0 && !ThemedConfirmDialog.Confirm(_windows.LastOrDefault(), "Stop and quit?", "Files are still being copied, moved or deleted. What is done stays, and OddExplorer offers to go on with the rest next time.", "Quit", "Go on"))
             return;
         _isClosing = true;
         Shutdown();
@@ -239,6 +300,9 @@ public partial class App
         _hotkey?.Dispose();
         _tray?.Dispose();
         SingleInstance.Stop();
+        foreach (var window in _windows.ToList())
+            window.Close();
+        _shared?.Dispose();
         _finder?.Dispose();
         _settings?.Dispose();
         base.OnExit(e);

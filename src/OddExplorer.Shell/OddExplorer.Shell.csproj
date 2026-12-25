@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- What the desktop knows about files: icons, thumbnails, other apps' menu entries, "Open with", PDF pages. No window code of ours.
+       Files that end in .Windows.cs, .Mac.cs and .Linux.cs are all compiled everywhere and chosen when the app runs.
+       Only what needs WinRT (PDF pages on Windows) is behind #if WINDOWS. -->
+  <PropertyGroup>
+    <TargetFrameworks>net9.0;net9.0-windows10.0.19041.0</TargetFrameworks>
+    <TargetFrameworks Condition="!$([MSBuild]::IsOSPlatform('windows'))">net9.0</TargetFrameworks>
+    <RootNamespace>OddExplorer.Shell</RootNamespace>
+    <AssemblyName>OddExplorer.Shell</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>13</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Tmds.DBus.Protocol" Version="[0.94.1]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OddExplorer.Shell.Tests" />
+  </ItemGroup>
+
+</Project>

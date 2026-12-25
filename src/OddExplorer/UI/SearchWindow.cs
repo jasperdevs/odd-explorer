@@ -185,23 +185,30 @@ internal sealed class SearchWindow : CaptureToolbarWindow
             ToolTip = key is null ? translated : $"{translated} ({HotkeyFormatter.Shown(key)})",
             VerticalAlignment = VerticalAlignment.Center,
         };
+        button.Resources["ButtonBackgroundDisabled"] = System.Windows.Media.Brushes.Transparent;
         AutomationProperties.SetName(button, translated);
         button.Click += (_, _) => clicked();
         return button;
     }
 
-    private Grid BuildSearchRow()
+    /// <summary>For a box that is inside something with a frame already.</summary>
+    internal static void TakeFrameAway(TextBox box)
     {
-        // The box is the window: it has no frame of its own.
-        _box.Template = (ControlTemplate)XamlReader.Parse("""
+        box.Template = (ControlTemplate)XamlReader.Parse("""
             <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="TextBox">
-                <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="Center" Margin="0" Padding="0"
+                <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" Padding="0"
                               HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
             </ControlTemplate>
             """);
-        _box.Background = System.Windows.Media.Brushes.Transparent;
-        _box.BorderThickness = _box.Padding = new Thickness(0);
+        box.Background = System.Windows.Media.Brushes.Transparent;
+        box.BorderThickness = box.Padding = new Thickness(0);
+    }
+
+    private Grid BuildSearchRow()
+    {
+        // The box is the window: it has no frame of its own.
+        TakeFrameAway(_box);
         _box.SetResourceReference(ForegroundProperty, "TextFillColorPrimaryBrush");
         _box.SetResourceReference(System.Windows.Controls.Primitives.TextBoxBase.CaretBrushProperty, "TextFillColorPrimaryBrush");
         AutomationProperties.SetName(_box, Words.T("Search"));
@@ -290,9 +297,10 @@ internal sealed class SearchWindow : CaptureToolbarWindow
         _choices.Children.Add(sort);
     }
 
-    private static Button Chip(string name, bool isOn, Action clicked, bool opens = false, bool closes = false)
+    /// <param name="literal">The name of a folder or something else that is no word of ours.</param>
+    internal static Button Chip(string name, bool isOn, Action clicked, bool opens = false, bool closes = false, bool literal = false)
     {
-        string text = Words.T(name);
+        string text = literal ? name : Words.T(name);
         var label = new TextBlock { Text = text, FontSize = Sizes.SmallText, VerticalAlignment = VerticalAlignment.Center };
         object content = label;
         if (opens || closes)

@@ -10,7 +10,7 @@ public sealed partial class TrayIcon : IDisposable
     private AppSettings _settings;
     private bool _disposed;
 
-    public event Action? Search, Settings, LargeFiles, Duplicates, Quit;
+    public event Action? Open, Search, Settings, LargeFiles, Duplicates, Quit;
 
     public void Update(AppSettings settings)
     {
@@ -29,9 +29,10 @@ public sealed partial class TrayIcon : IDisposable
         System.Windows.Media.ImageSource? Icon(string id) => FluentIcons.GetImage(id, color);
 
         string? keys = _settings.HotkeyKey == 0 ? null : HotkeyFormatter.Format(_settings.HotkeyModifiers, _settings.HotkeyKey);
+        menu.Add(T("Open OddExplorer"), null, Icon("folder"), () => Open?.Invoke());
         menu.Add(T("Search files"), keys, Icon("search"), () => Search?.Invoke());
         menu.AddSeparator();
-        menu.Add(T("Large files"), null, Icon("folder"), () => LargeFiles?.Invoke());
+        menu.Add(T("Large files"), null, Icon("filter"), () => LargeFiles?.Invoke());
         menu.Add(T("Duplicates"), null, Icon("copy"), () => Duplicates?.Invoke());
         menu.AddSeparator();
         menu.Add(T("Settings"), null, Icon("gear"), () => Settings?.Invoke());

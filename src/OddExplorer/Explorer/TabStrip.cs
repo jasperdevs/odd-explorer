@@ -1,0 +1,133 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Shell;
+using OddExplorer.Services;
+using OddExplorer.UI;
+using OddSnap.UI;
+
+namespace OddExplorer.Explorer;
+
+/// <summary>The tabs at the top of the window. They can be put in another order, closed with the middle button, and files can be held over one to open it.</summary>
+internal sealed class TabStrip : Grid
+{
+    private const double Widest = 220, Narrowest = 60;
+    private readonly StackPanel _row = new() { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom };
+    private readonly Wpf.Ui.Controls.Button _add;
+    private readonly System.Windows.Threading.DispatcherTimer _spring = new() { Interval = TimeSpan.FromMilliseconds(700) };
+    private IReadOnlyList<string> _titles = [];
+    private int _current, _held = -1, _springsTo = -1;
+    private double _heldAt;
+
+    public TabStrip()
+    {
+        LocalizationService.SetSkipContentLocalization(this, true);
+        _add = SearchWindow.IconButton(Icons.Add, "New tab", () => Added?.Invoke(), "Ctrl+T");
+        ((TextBlock)_add.Content).FontSize = 12;
+        _add.Margin = new Thickness(4, 0, 0, 2);
+        _add.VerticalAlignment = VerticalAlignment.Bottom;
+        WindowChrome.SetIsHitTestVisibleInChrome(_add, true);
+        Children.Add(_row);
+        SizeChanged += (_, _) => Build();
+        _spring.Tick += (_, _) => { _spring.Stop(); if (_springsTo >= 0) Chosen?.Invoke(_springsTo); };
+    }
+
+    public event Action<int>? Chosen;
+    public event Action<int>? Closed;
+    public event Action? Added;
+    public event Action<int, int>? Moved;
+    public event Action<int, UIElement>? MenuRequested;
+
+    public void Show(IReadOnlyList<string> titles, int current)
+    {
+        (_titles, _current) = (titles, current);
+        Build();
+    }
+
+    private void Build()
+    {
+        if (_row.Children.Contains(_add))
+            _row.Children.Remove(_add);
+        _row.Children.Clear();
+        double width = ActualWidth <= 0 ? Widest : Math.Clamp((ActualWidth - 44) / Math.Max(1, _titles.Count), Narrowest, Widest);
+        for (int i = 0; i < _titles.Count; i++)
+            _row.Children.Add(Make(i, width));
+        _row.Children.Add(_add);
+    }
+
+    private Border Make(int index, double width)
+    {
+        bool isCurrent = index == _current;
+        var name = new TextBlock { Text = _titles[index], FontSize = Sizes.SmallText, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(12, 0, 4, 0) };
+        name.SetResourceReference(TextBlock.ForegroundProperty, isCurrent ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush");
+        var close = SearchWindow.IconButton(Icons.Close, "Close tab", () => Closed?.Invoke(index), "Ctrl+W");
+        close.Width = close.MinWidth = close.Height = 24;
+        close.Margin = new Thickness(0, 0, 4, 0);
+        close.Focusable = false;
+        ((TextBlock)close.Content).FontSize = 9;
+        close.Visibility = isCurrent && width > 80 ? Visibility.Visible : Visibility.Collapsed;
+        DockPanel.SetDock(close, Dock.Right);
+        var tab = new Border { Width = width, Height = 32, CornerRadius = new CornerRadius(6, 6, 0, 0), Child = new DockPanel { Children = { close, name } }, Background = System.Windows.Media.Brushes.Transparent, ToolTip = _titles[index] };
+        if (isCurrent)
+            tab.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+        AutomationProperties.SetName(tab, _titles[index]);
+        AutomationProperties.SetHelpText(tab, isCurrent ? Words.T("Open now") : "");
+        WindowChrome.SetIsHitTestVisibleInChrome(tab, true);
+        tab.MouseEnter += (_, _) =>
+        {
+            if (!isCurrent)
+                tab.SetResourceReference(Border.BackgroundProperty, "SubtleFillColorSecondaryBrush");
+            close.Visibility = width > 80 ? Visibility.Visible : Visibility.Collapsed;
+        };
+        tab.MouseLeave += (_, _) =>
+        {
+            if (!isCurrent)
+                tab.Background = System.Windows.Media.Brushes.Transparent;
+            close.Visibility = isCurrent && width > 80 ? Visibility.Visible : Visibility.Collapsed;
+        };
+        tab.MouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            (_held, _heldAt) = (index, e.GetPosition(_row).X);
+            if (!isCurrent)
+                Chosen?.Invoke(index);
+        };
+        tab.MouseDown += (_, e) =>
+        {
+            if (e.ChangedButton != MouseButton.Middle)
+                return;
+            e.Handled = true;
+            Closed?.Invoke(index);
+        };
+        tab.MouseRightButtonUp += (_, e) => { e.Handled = true; MenuRequested?.Invoke(index, tab); };
+        tab.AllowDrop = true;
+        tab.DragEnter += (_, _) => { _springsTo = index; _spring.Stop(); _spring.Start(); };
+        tab.DragOver += (_, e) => { e.Handled = true; e.Effects = System.Windows.DragDropEffects.None; };
+        tab.DragLeave += (_, _) => { _springsTo = -1; _spring.Stop(); };
+        return tab;
+    }
+
+    /// <summary>A held tab goes to where the mouse is, one place at a time.</summary>
+    protected override void OnMouseMove(System.Windows.Input.MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_held < 0)
+            return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            _held = -1;
+            return;
+        }
+
+        double x = e.GetPosition(_row).X;
+        if (Math.Abs(x - _heldAt) < 8 || _row.Children.Count < 2)
+            return;
+        int to = Math.Clamp((int)(x / ((FrameworkElement)_row.Children[0]).Width), 0, _titles.Count - 1);
+        if (to == _held)
+            return;
+        int from = _held;
+        (_held, _heldAt) = (to, x);
+        Moved?.Invoke(from, to);
+    }
+}

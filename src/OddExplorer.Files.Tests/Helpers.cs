@@ -1,0 +1,307 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Text;
+
+namespace OddExplorer.Files.Tests;
+
+/// <summary>A folder of the test's own in the temp folder, gone at the end.</summary>
+public sealed class Temp : IDisposable
+{
+    public string Root { get; }
+
+    public Temp()
+    {
+        Root = Path.Combine(Path.GetTempPath(), "oddexplorer-files-tests", Guid.NewGuid().ToString("N")[..10]);
+        Directory.CreateDirectory(Root);
+        Root = Real(Root);
+    }
+
+    /// <summary>On a Mac the temp folder is behind a link (/var → /private/var).</summary>
+    private static string Real(string path)
+    {
+        if (!OperatingSystem.IsMacOS()) return path;
+        return path.StartsWith("/var/") ? "/private" + path : path;
+    }
+
+    public string this[string name] => Path.Combine(Root, name.Replace('/', Path.DirectorySeparatorChar));
+
+    public string File(string name, string text = "text", DateTime? modified = null) => File(name, Encoding.UTF8.GetBytes(text), modified);
+
+    public string File(string name, byte[] data, DateTime? modified = null)
+    {
+        string path = this[name];
+        Directory.CreateDirectory(Paths.Raw(Paths.Parent(path)!));
+        System.IO.File.WriteAllBytes(Paths.Raw(path), data);
+        if (modified is { } when) System.IO.File.SetLastWriteTimeUtc(Paths.Raw(path), when);
+        return path;
+    }
+
+    public string Folder(string name) { string path = this[name]; Directory.CreateDirectory(Paths.Raw(path)); return path; }
+    public string Text(string name) => System.IO.File.ReadAllText(Paths.Raw(this[name]));
+    public bool Has(string name) => Disk.Real.Look(this[name]) != null;
+
+    /// <summary>Every file below a folder with its content, every folder with "/".</summary>
+    public SortedDictionary<string, string> Tree(string name = "")
+    {
+        var all = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        void Walk(string folder, string start) => Disk.Real.List(folder, e =>
+        {
+            string path = Paths.Join(folder, e.Name), relative = start + e.Name;
+            if (e.IsLink) all[relative] = "→" + Disk.Real.LinkText(path);
+            else if (e.IsFolder) { all[relative + "/"] = ""; Walk(path, relative + "/"); }
+            else all[relative] = ReadShort(path);
+        });
+        Walk(name == "" ? Root : this[name], "");
+        return all;
+    }
+
+    private static string ReadShort(string path)
+    {
+        using var file = new FileStream(Paths.Raw(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (file.Length > 100_000) return file.Length + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file));
+        byte[] data = new byte[file.Length];
+        file.ReadExactly(data);
+        return Encoding.Latin1.GetString(data);
+    }
+
+    public string[] Names(string name = "")
+    {
+        var list = new List<string>();
+        Disk.Real.List(name == "" ? Root : this[name], e => list.Add(e.Name));
+        return [.. list.Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>Nothing of ours may be left anywhere.</summary>
+    public void NoLeftovers() => Assert.DoesNotContain(Tree().Keys, k => k.Contains("oddexplorer-part") || k.Contains("oddexplorer-kept"));
+
+    public void Dispose()
+    {
+        for (int i = 0; ; i++)
+            try
+            {
+                if (!OperatingSystem.IsWindows()) foreach (string folder in Directory.EnumerateDirectories(Root, "*", SearchOption.AllDirectories)) if (new DirectoryInfo(folder).LinkTarget == null) System.IO.File.SetUnixFileMode(folder, (UnixFileMode)0x1C0);
+                FreedesktopTrash.Wipe(Disk.Real, Root);
+                return;
+            }
+            catch (IOException) when (i < 20) { Thread.Sleep(100); }
+            catch (IOException) { return; }
+    }
+}
+
+/// <summary>Jobs with a trash and a journal of their own, on a disk that can be told to fail.</summary>
+internal sealed class Bench : IDisposable
+{
+    public readonly Temp Temp = new();
+    public readonly FaultDisk Disk = new();
+    public FreedesktopTrash Trash;
+    public FileJobs Jobs;
+    public readonly ConcurrentQueue<Question> Asked = new();
+
+    public Bench(bool verify = true)
+    {
+        Trash = new FreedesktopTrash(Disk, Temp["_trash"], true);
+        Jobs = Open(verify);
+    }
+
+    public FileJobs Open(bool verify = true) => new(new FileJobsOptions { JournalFolder = Temp["_journal"], Trash = Trash, Disk = Disk, Verify = verify, IsCut = () => Disk.IsCut });
+
+    /// <summary>As if the app had been closed and started again.</summary>
+    public void Restart()
+    {
+        Jobs.DisposeAsync().AsTask().Wait();
+        Disk.IsCut = false;
+        Disk.CutAt = 0;
+        Jobs = Open();
+        Jobs.Ready.Wait();
+    }
+
+    /// <summary>Makes a folder that behaves like a drive of its own.</summary>
+    public string Drive(string name, bool capitals = false, long free = long.MaxValue)
+    {
+        string path = Temp.Folder(name);
+        Disk.Drives.Add(new FaultDisk.FakeDrive(path, (ulong)(Disk.Drives.Count + 1000), free) { CapitalsCount = capitals });
+        return path;
+    }
+
+    public Job Run(Job job, Func<Question, Choice>? answer = null, bool forAll = false, string? newName = null)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!job.Completion.Wait(1))
+        {
+            if (clock.Elapsed.TotalSeconds > 60) throw new TimeoutException($"{job.Kind} is still {job.State}: {job.CurrentPath}");
+            if (job.Question is not { } question) continue;
+            Asked.Enqueue(question);
+            if (answer == null) { question.Answer(Choice.Cancel); throw new InvalidOperationException($"Nobody expected a question: {question.Kind} {question.SourcePath} → {question.TargetPath}"); }
+            question.Answer(answer(question), forAll, newName);
+            while (job.Question == question) Thread.Sleep(0);
+        }
+        return job;
+    }
+
+    /// <summary>Runs it, and nothing may go wrong.</summary>
+    public Job Fine(Job? job, Func<Question, Choice>? answer = null, bool forAll = false)
+    {
+        Run(job!, answer, forAll);
+        Assert.True(job!.State == JobState.Done, $"{job.State}: {string.Join("; ", job.Problems)}");
+        return job;
+    }
+
+    public SortedDictionary<string, string> Tree()
+    {
+        var all = Temp.Tree();
+        foreach (string key in all.Keys.Where(k => k.StartsWith("_trash") || k.StartsWith("_journal")).ToList()) all.Remove(key);
+        return all;
+    }
+
+    public void Dispose()
+    {
+        Disk.Fault = null;
+        Jobs.DisposeAsync().AsTask().Wait();
+        Temp.Dispose();
+    }
+}
+
+/// <summary>The real disk with a layer in front: any step can fail, folders can be drives, drives can be full, bytes can get lost.</summary>
+internal sealed class FaultDisk : Disk
+{
+    public sealed class FakeDrive(string root, ulong id, long free)
+    {
+        public readonly string Root = root; public readonly ulong Id = id; public long Free = free;
+        public bool CapitalsCount, NoStreams; public bool Gone; public long LargestFile = long.MaxValue;
+        public bool Holds(string path) => path == Root || path.StartsWith(Root + Paths.Separator);
+    }
+
+    private readonly Disk _real = Real;
+    public readonly List<FakeDrive> Drives = [];
+    /// <summary>Called before every step with its name and path; what it returns is thrown.</summary>
+    public Func<string, string, DiskException?>? Fault;
+    /// <summary>Changes what is written: a bad cable.</summary>
+    public Action<string, long, byte[]>? Spoil;
+    public Action<string, long>? OnRead;
+    public ConcurrentQueue<string> Steps = new();
+
+    public FakeDrive? On(string path) => Drives.FirstOrDefault(d => d.Holds(path));
+
+    /// <summary>The app is "killed" at this step: just before it, or right after it and before anything about it can be written down.</summary>
+    public int CutAt, StepCount;
+    public bool CutAfter;
+    public volatile bool IsCut;
+    private sealed class CutException : Exception;
+
+    private void Step(string name, string path)
+    {
+        if (IsCut) throw new CutException();
+        if (Interlocked.Increment(ref StepCount) == CutAt) { IsCut = true; if (!CutAfter) throw new CutException(); }
+        if (On(path) is { Gone: true }) throw new DiskException(name is "look" or "list" ? ProblemKind.Gone : ProblemKind.DriveGone, 1167, path);
+        if (Fault?.Invoke(name, path) is { } error) throw error;
+    }
+
+    private Info? Move(string path, Info? info) => info is { } i && On(path) is { } drive ? i with { Volume = drive.Id } : info;
+
+    public override void List(string folder, Action<Entry> each, CancellationToken ct = default) { Step("list", folder); _real.List(folder, each, ct); }
+    public override Entry? Get(string path) { if (On(path) is { Gone: true }) return null; Step("get", path); return _real.Get(path); }
+    public override Info? Look(string path) { if (On(path) is { Gone: true }) return null; Step("look", path); return Move(path, _real.Look(path)); }
+    public override Info? LookThrough(string path) { if (On(path) is { Gone: true }) return null; return Move(path, _real.LookThrough(path)); }
+    public override void CheckFolder(string path) => _real.CheckFolder(path);
+    public override bool IsNetwork(string path) => _real.IsNetwork(path);
+    public override string Extras(string path) => _real.Extras(path);
+    public override string? LinkText(string path) => _real.LinkText(path);
+    public override string? WhoLocks(string path) => _real.WhoLocks(path);
+
+    public override DriveFacts Facts(string folder)
+    {
+        Step("facts", folder);
+        var facts = _real.Facts(folder);
+        return On(folder) is { } drive ? facts with { Id = drive.Id, Root = drive.Root, Free = drive.Free, CapitalsCount = drive.CapitalsCount, LargestFile = drive.LargestFile } : facts;
+    }
+
+    public override Renaming Rename(string from, string to)
+    {
+        Step("rename", from); Step("rename to", to);
+        return On(from) != On(to) ? Renaming.OtherDrive : _real.Rename(from, to);
+    }
+    public override bool MakeFolder(string path) { Step("make folder", path); return _real.MakeFolder(path); }
+    public override void DeleteFile(string path, Info? expected)
+    {
+        Step("delete", path);
+        if (expected is { } e && On(path) != null) expected = e with { Volume = _real.Look(path)?.Volume ?? 0 };
+        _real.DeleteFile(path, expected);
+    }
+    public override bool DeleteEmptyFolder(string path) { Step("delete folder", path); return _real.DeleteEmptyFolder(path); }
+    public override bool CopyLink(string from, string to) { Step("copy link", to); return _real.CopyLink(from, to); }
+    public override bool MakeLink(string target, string path, bool toFolder) { Step("make link", path); return _real.MakeLink(target, path, toFolder); }
+    public override string? CopyFolderLook(string from, string to) { Step("folder look", to); return _real.CopyFolderLook(from, to); }
+    public override Part? Clone(Source source, string path, CancellationToken ct)
+    {
+        if (Drives.Count > 0 || Fault != null || Spoil != null || CutAt > 0) return null;
+        return _real.Clone(((FaultSource)source).Inner, path, ct) is { } part ? new FaultPart(this, part) { IsWhole = part.IsWhole } : null;
+    }
+    public override void FlushFolder(string path) { Step("flush folder", path); _real.FlushFolder(path); }
+
+    public override Source Open(string path)
+    {
+        Step("open", path);
+        return new FaultSource(this, _real.Open(path));
+    }
+
+    public override Part Create(string path, Source? like = null, bool plain = false)
+    {
+        Step("create", path);
+        return new FaultPart(this, _real.Create(path, (like as FaultSource)?.Inner, plain));
+    }
+
+    private sealed class FaultSource(FaultDisk disk, Source inner) : Source(inner.Path)
+    {
+        public Source Inner => inner;
+        public override Info Info => disk.Move(Path, inner.Info)!.Value;
+        public override Info Now() => disk.Move(Path, inner.Now())!.Value;
+        public override int Read(long offset, Span<byte> buffer) { disk.Step("read", Path); disk.OnRead?.Invoke(Path, offset); return inner.Read(offset, buffer); }
+        public override IReadOnlyList<(long Offset, long Length)>? Data() => inner.Data();
+        public override void Dispose() => inner.Dispose();
+    }
+
+    private sealed class FaultPart(FaultDisk disk, Part inner) : Part(inner.Path)
+    {
+        private long _used;
+        private void Use(long bytes)
+        {
+            if (disk.On(Path) is not { } drive) return;
+            lock (drive)
+            {
+                if (drive.Free < bytes) throw new DiskException(ProblemKind.NoSpace, 112, Path);
+                if (drive.Free != long.MaxValue) { drive.Free -= bytes; _used += bytes; }
+            }
+        }
+        public override void Reserve(long size, bool holes) { disk.Step("reserve", Path); inner.Reserve(size, holes); }
+        public override void Write(long offset, ReadOnlySpan<byte> data)
+        {
+            disk.Step("write", Path);
+            Use(data.Length);
+            if (disk.Spoil == null) { inner.Write(offset, data); return; }
+            byte[] copy = data.ToArray();
+            disk.Spoil(Path, offset, copy);
+            inner.Write(offset, copy);
+        }
+        public override string? CopyLook(Source source)
+        {
+            disk.Step("copy look", Path);
+            string? lost = inner.CopyLook(((FaultSource)source).Inner);
+            return disk.On(Path) is { NoStreams: true } && disk._real.Extras(source.Path) is { Length: > 0 } extras ? extras : lost;
+        }
+        public override void Flush(bool settle, bool others = false) { disk.Step(settle ? "settle" : "flush", Path); inner.Flush(settle, others); }
+        public override Source ReadBack() { disk.Step("read back", Path); return new FaultSource(disk, inner.ReadBack()); }
+        public override bool Place(string target)
+        {
+            disk.Step("place", target);
+            bool done = inner.Place(target);
+            if (done) Keep();
+            return done;
+        }
+        public override void Dispose()
+        {
+            if (!Placed && disk.On(Path) is { } drive) lock (drive) { if (drive.Free != long.MaxValue) drive.Free += _used; _used = 0; }
+            if (Placed || disk.IsCut) inner.Keep();   // who is killed cannot clean up
+            inner.Dispose();
+        }
+    }
+}

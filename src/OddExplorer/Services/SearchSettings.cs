@@ -12,6 +12,9 @@ public enum ResultAction
 /// <summary>The part of the settings that is about searching.</summary>
 public sealed partial class AppSettings
 {
+    /// <summary>The windows with folders. How single folders look is in a file of its own.</summary>
+    public OddExplorer.Explorer.ExplorerSettings Explorer { get; set; } = new();
+
     /// <summary>Win+Shift+F, Super+Shift+F, and Control+Shift+F on a Mac: F as in find, and free on all three.</summary>
     public const uint DefaultHotkeyModifiers = 0x0008 | 0x0004, DefaultHotkeyKey = 'F';
 

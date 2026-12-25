@@ -18,7 +18,7 @@ public partial class SetupWizard : Window
 
     internal event Action? HotkeyChanged;
 
-    /// <summary>Whether to open the search now: someone who came to the end wants to try it.</summary>
+    /// <summary>Whether to open the first window now: someone who came to the end wants to try it.</summary>
     internal bool GotToTheEnd { get; private set; }
 
     internal SetupWizard(SettingsService service)
@@ -115,10 +115,10 @@ public partial class SetupWizard : Window
         bool last = page == _pages.Length - 1;
         SkipBtn.Visibility = page == 0 ? Visibility.Visible : Visibility.Collapsed;
         BackBtn.Visibility = page == 0 ? Visibility.Collapsed : Visibility.Visible;
-        NextBtn.Content = Words.T(last ? "Try it" : "Next");
+        NextBtn.Content = Words.T(last ? "Open it" : "Next");
         var settings = _service.Settings;
         string keys = HotkeyFormatter.Format(settings.HotkeyModifiers, settings.HotkeyKey);
-        DoneText.Text = Words.T(OperatingSystem.IsMacOS() ? "Press {0} to search. OddExplorer is in the menu bar at the top." : "Press {0} to search. OddExplorer is next to the clock.", keys);
+        DoneText.Text = Words.T(OperatingSystem.IsMacOS() ? "Press {0} to search from everywhere. OddExplorer is in the Dock and in the menu bar." : "Press {0} to search from everywhere. OddExplorer is next to the clock.", keys);
     }
 
     private void Next_Click(object sender, RoutedEventArgs e)

@@ -19,13 +19,14 @@
     <AssemblyName>OddExplorer</AssemblyName>
     <RootNamespace>OddExplorer</RootNamespace>
     <Title>OddExplorer</Title>
-    <Description>Finds any file on your computer while you type</Description>
+    <Description>A file explorer with instant search</Description>
     <StartupObject>OddExplorer.App</StartupObject>
     <SelfContained>false</SelfContained>
     <RollForward>Major</RollForward>
     <Shared>$(OddSnapSource)OddSnap\</Shared>
     <!-- Another place can be given to build while the engine is being worked on. -->
     <EngineProject Condition="'$(EngineProject)' == ''">..\OddExplorer.Engine\OddExplorer.Engine.csproj</EngineProject>
+    <FilesProject Condition="'$(FilesProject)' == ''">..\OddExplorer.Files\OddExplorer.Files.csproj</FilesProject>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
@@ -89,6 +90,8 @@
 
   <ItemGroup>
     <ProjectReference Include="$(EngineProject)" />
+    <ProjectReference Include="$(FilesProject)" />
+    <ProjectReference Include="..\OddExplorer.Shell\OddExplorer.Shell.csproj" />
   </ItemGroup>
 
 </Project>

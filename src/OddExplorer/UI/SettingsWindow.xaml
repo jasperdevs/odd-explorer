@@ -340,7 +340,9 @@
                             <StackPanel x:Name="NavItems">
                                 <RadioButton x:Name="GeneralTab" Tag="&#xE9E9;" Content="General" GroupName="Main" IsChecked="True"
                                              Checked="TabChanged" Style="{StaticResource NavItem}"/>
-                                <RadioButton x:Name="FoldersTab" Tag="&#xE8B7;" Content="Folders" GroupName="Main"
+                                <RadioButton x:Name="ExplorerTab" Tag="&#xE8B7;" Content="Folders" GroupName="Main"
+                                             Checked="TabChanged" Style="{StaticResource NavItem}"/>
+                                <RadioButton x:Name="FoldersTab" Tag="&#xE721;" Content="Search" GroupName="Main"
                                              Checked="TabChanged" Style="{StaticResource NavItem}"/>
                                 <RadioButton x:Name="InsideTab" Tag="&#xE8D2;" Content="Inside files" GroupName="Main"
                                              Checked="TabChanged" Style="{StaticResource NavItem}"/>
@@ -370,6 +372,10 @@
             <!-- The pages are put together in code, from the cards above. -->
             <ScrollViewer x:Name="GeneralPanel" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="24,48,24,24">
                 <StackPanel x:Name="GeneralPage"/>
+            </ScrollViewer>
+
+            <ScrollViewer x:Name="ExplorerPanel" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="24,48,24,24" Visibility="Collapsed">
+                <StackPanel x:Name="ExplorerPage"/>
             </ScrollViewer>
 
             <ScrollViewer x:Name="FoldersPanel" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="24,48,24,24" Visibility="Collapsed">

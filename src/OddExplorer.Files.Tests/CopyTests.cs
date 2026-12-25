@@ -1,0 +1,470 @@
+using System.Text;
+
+namespace OddExplorer.Files.Tests;
+
+public class CopyTests
+{
+    private static readonly DateTime When = new(2020, 2, 3, 4, 5, 6, DateTimeKind.Utc);
+
+    private static byte[] Noise(int size, int seed = 1) { var data = new byte[size]; new Random(seed).NextBytes(data); return data; }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Copies_a_tree_exactly(bool otherDrive)
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("from/a.txt", "hello", When);
+        temp.File("from/empty", "");
+        temp.File("from/.hidden", "h");
+        temp.File("from/deep/er/b.bin", Noise(3_000_000), When.AddDays(1));
+        temp.File("from/deep/er/large.bin", Noise(9_000_001), When.AddDays(2));
+        temp.Folder("from/nothing in it");
+        for (int i = 0; i < 300; i++) temp.File($"from/many/{i}.txt", "number " + i, When.AddMinutes(i));
+        File.SetAttributes(temp["from/empty"], FileAttributes.ReadOnly);
+        if (OperatingSystem.IsWindows()) File.SetAttributes(temp["from/.hidden"], FileAttributes.Hidden);
+        else File.SetUnixFileMode(temp["from/a.txt"], (UnixFileMode)0x1E8);
+        Directory.SetLastWriteTimeUtc(temp["from/deep"], When.AddYears(-1));
+        Directory.SetLastWriteTimeUtc(temp["from/many"], When.AddYears(-2));
+        string to = otherDrive ? bench.Drive("to") : temp.Folder("to");
+        var before = temp.Tree("from");
+        var job = bench.Fine(bench.Jobs.Copy([temp["from"]], to));
+        Assert.Equal(before, temp.Tree("to/from"));
+        Assert.Equal(before, temp.Tree("from"));
+        foreach (string file in before.Keys)
+        {
+            var a = Folder.Get(temp["from/" + file.TrimEnd('/')])!.Value; var b = Folder.Get(temp["to/from/" + file.TrimEnd('/')])!.Value;
+            Assert.Equal((file, a.ModifiedTicksUtc, a.Flags), (file, b.ModifiedTicksUtc, b.Flags));
+            if (OperatingSystem.IsWindows() && !a.IsFolder) Assert.Equal(a.CreatedTicksUtc, b.CreatedTicksUtc);
+        }
+        if (!OperatingSystem.IsWindows()) Assert.Equal((UnixFileMode)0x1E8, File.GetUnixFileMode(temp["to/from/a.txt"]));
+        Assert.Equal([temp["to/from"]], job.Results);
+        Assert.Equal(job.Items, job.ItemsDone);
+        Assert.Equal(before.Count + 1, job.Items);
+        Assert.Equal((job.Bytes, 12_000_001 + 5 + 1 + before.Where(f => f.Key.StartsWith("many/")).Sum(f => (long)f.Value.Length)), (job.BytesDone, job.Bytes));
+        temp.NoLeftovers();
+        File.SetAttributes(temp["from/empty"], FileAttributes.Normal);
+        File.SetAttributes(temp["to/from/empty"], FileAttributes.Normal);
+    }
+
+    [Fact]
+    public void Keeps_streams_and_the_mark_from_the_internet()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Windows only");
+        using var bench = new Bench();
+        string file = bench.Temp.File("a.txt", "content", When);
+        File.WriteAllText(file + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3");
+        File.WriteAllBytes(file + ":notes", Noise(200_000));
+        File.SetLastWriteTimeUtc(file, When);
+        bench.Fine(bench.Jobs.Copy([file], bench.Temp.Folder("to")));
+        string copy = bench.Temp["to/a.txt"];
+        Assert.Equal("[ZoneTransfer]\r\nZoneId=3", File.ReadAllText(copy + ":Zone.Identifier"));
+        Assert.Equal(Noise(200_000), File.ReadAllBytes(copy + ":notes"));
+        Assert.Equal(When, File.GetLastWriteTimeUtc(copy));
+    }
+
+    [Fact]
+    public void Says_so_when_a_drive_cannot_keep_a_stream_and_a_move_leaves_the_original()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Windows only");
+        using var bench = new Bench();
+        string stick = bench.Drive("stick");
+        bench.Disk.Drives[0].NoStreams = true;
+        string file = bench.Temp.File("a.txt", "content");
+        File.WriteAllText(file + ":notes", "important");
+        var job = bench.Run(bench.Jobs.Copy([file], stick));
+        Assert.True(Assert.Single(job.Problems) is { Kind: ProblemKind.LostParts, IsNote: true });
+        File.Delete(bench.Temp["stick/a.txt"]);
+        job = bench.Run(bench.Jobs.Move([file], stick));
+        Assert.Equal(ProblemKind.LostParts, Assert.Single(job.Problems).Kind);
+        Assert.Equal("important", File.ReadAllText(file + ":notes"));
+        Assert.True(bench.Temp.Has("stick/a.txt"));
+        // Trying again must not take the copy for the whole.
+        bench.Run(job.Retry());
+        Assert.Equal("important", File.ReadAllText(file + ":notes"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Files_with_holes_stay_small_and_over_4_GB_work(bool otherDrive)
+    {
+        if (OperatingSystem.IsMacOS()) Assert.Skip("Holes are made differently there");
+        using var bench = new Bench();
+        string file = bench.Temp["big.bin"];
+        const long size = 5L << 30;
+        using (var stream = File.Create(file))
+        {
+            if (OperatingSystem.IsWindows()) Sparse(stream.SafeFileHandle);
+            stream.SetLength(size);
+            foreach (long at in new[] { 0L, 3L << 30, size - 10 }) { stream.Position = at; stream.Write("0123456789"u8); }
+        }
+        string to = otherDrive ? bench.Drive("to") : bench.Temp.Folder("to");
+        bench.Fine(bench.Jobs.Copy([file], to));
+        string copy = bench.Temp["to/big.bin"];
+        Assert.Equal(size, new FileInfo(copy).Length);
+        using var back = File.OpenRead(copy);
+        byte[] ten = new byte[10];
+        foreach (long at in new[] { 0L, 3L << 30, size - 10 }) { back.Position = at; back.ReadExactly(ten); Assert.Equal("0123456789"u8.ToArray(), ten); }
+        using var source = Disk.Real.Open(copy);
+        Assert.True(source.Data()!.Sum(r => r.Length) < 1 << 20);
+    }
+
+    internal static unsafe void Sparse(Microsoft.Win32.SafeHandles.SafeFileHandle file) => Assert.True(Win.DeviceIoControl(file, 0x900C4, null, 0, null, 0, out _, 0));
+
+    [Fact]
+    public void Links_are_copied_as_links_and_circles_end()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("outside/precious.txt", "do not touch");
+        temp.File("from/a.txt", "a");
+        if (!Links.Folder(temp["from/up"], temp["from"]) || !Links.Folder(temp["from/out"], temp["outside"])) Assert.Skip("No links here");
+        bench.Fine(bench.Jobs.Copy([temp["from"]], temp.Folder("to")));
+        Assert.Equal(["a.txt", "out", "up"], temp.Names("to/from"));
+        Assert.True(Folder.Get(temp["to/from/up"])!.Value.IsLink);
+        Assert.Equal(Disk.Real.LinkText(temp["from/out"]), Disk.Real.LinkText(temp["to/from/out"]));
+        // Deleting for good and moving to another drive take the links, never what they lead to.
+        bench.Fine(bench.Jobs.Delete([temp["to/from"]], forever: true), _ => Choice.Continue);
+        Assert.Empty(temp.Names("to"));
+        bench.Fine(bench.Jobs.Move([temp["from"]], bench.Drive("drive")));
+        Assert.False(temp.Has("from"));
+        Assert.True(Folder.Get(temp["drive/from/out"])!.Value.IsLink);
+        Assert.Equal("do not touch", temp.Text("outside/precious.txt"));
+    }
+
+    [Fact]
+    public void A_folder_never_goes_into_itself()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("a/b/c.txt", "c");
+        foreach (bool move in new[] { false, true })
+            foreach (string to in new[] { temp["a"], temp["a/b"], OperatingSystem.IsLinux() ? temp["a/b"] : temp["A/B"] })
+            {
+                var job = bench.Run(move ? bench.Jobs.Move([temp["a"]], to) : bench.Jobs.Copy([temp["a"]], to));
+                Assert.Equal(ProblemKind.IntoItself, Assert.Single(job.Problems).Kind);
+            }
+        if (Links.Folder(temp["side"], temp["a/b"]))
+        {
+            Assert.Equal(ProblemKind.IntoItself, Assert.Single(bench.Run(bench.Jobs.Copy([temp["a"]], temp["side"])).Problems).Kind);
+            Assert.Equal(ProblemKind.IntoItself, Assert.Single(bench.Run(bench.Jobs.Move([temp["a"]], temp["side"])).Problems).Kind);
+        }
+        Assert.Equal(["b/", "b/c.txt"], temp.Tree("a").Keys);
+    }
+
+    [Fact]
+    public void Onto_itself_a_copy_gets_a_new_name_and_a_move_does_nothing()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("a.txt", "a"); temp.File("dir/x", "x");
+        bench.Fine(bench.Jobs.Copy([temp["a.txt"], temp["dir"]], temp.Root));
+        Assert.Equal("a", temp.Text("a (2).txt"));
+        Assert.Equal("x", temp.Text("dir (2)/x"));
+        var job = bench.Fine(bench.Jobs.Duplicate([temp["a (2).txt"]]));
+        Assert.Equal([temp["a (3).txt"]], job.Results);
+        var before = bench.Tree();
+        bench.Fine(bench.Jobs.Move([temp["a.txt"], temp["dir"]], temp.Root));
+        Assert.Equal(before, bench.Tree());
+        if (Links.Folder(temp["alias"], temp["dir"]))
+        {
+            // The same folder under another name.
+            bench.Fine(bench.Jobs.Move([temp["dir/x"]], temp["alias"]));
+            Assert.Equal("x", temp.Text("dir/x"));
+        }
+    }
+
+    public static TheoryData<bool, bool> Ways => new() { { false, false }, { false, true }, { true, false }, { true, true } };
+
+    [Theory, MemberData(nameof(Ways))]
+    public void Every_answer_to_a_file_that_is_there(bool move, bool otherDrive)
+    {
+        foreach (var choice in new[] { Choice.Replace, Choice.KeepBoth, Choice.Skip, Choice.ReplaceOlder, Choice.Cancel })
+        {
+            using var bench = new Bench();
+            var temp = bench.Temp;
+            string to = otherDrive ? bench.Drive("to") : temp.Folder("to");
+            string a = temp.File("from/a.txt", "new", When);
+            temp.File("to/a.txt", "old!", choice == Choice.ReplaceOlder ? When.AddDays(1) : When.AddDays(-1));
+            var before = bench.Tree();
+            var job = move ? bench.Jobs.Move([a], to) : bench.Jobs.Copy([a], to);
+            bench.Run(job, _ => choice);
+            var question = Assert.Single(bench.Asked);
+            Assert.Equal((QuestionKind.Exists, 3L, 4L, false, 0), (question.Kind, question.Source.Size, question.Target!.Value.Size, question.SameContent, question.MoreLikeThis));
+            Assert.Equal((a, temp["to/a.txt"]), (question.SourcePath, question.TargetPath));
+            Assert.Equal(choice == Choice.Cancel ? JobState.Canceled : JobState.Done, job.State);
+            bool replaced = choice == Choice.Replace, both = choice == Choice.KeepBoth;
+            Assert.Equal(replaced ? "new" : "old!", temp.Text("to/a.txt"));
+            Assert.Equal(both, temp.Has("to/a (2).txt"));
+            Assert.Equal(!move || !(replaced || both), temp.Has("from/a.txt"));
+            // On a drive without a trash the old one is really gone; else it is in the trash.
+            if (replaced && !otherDrive) Assert.Equal("old!", File.ReadAllText(Assert.Single(bench.Trash.List()).Path));
+            temp.NoLeftovers();
+            if (!replaced || !otherDrive)
+            {
+                while (bench.Jobs.NextUndo != null) bench.Fine(bench.Jobs.Undo(), _ => Choice.Continue);
+                Assert.Equal(before, bench.Tree());
+            }
+        }
+    }
+
+    [Theory, MemberData(nameof(Ways))]
+    public void Merging_folders_asks_for_each_file_and_do_it_for_all_works(bool move, bool otherDrive)
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        string to = otherDrive ? bench.Drive("to") : temp.Folder("to");
+        for (int i = 0; i < 5; i++) { temp.File($"from/d/{i}", "new" + i); temp.File($"to/d/{i}", "old" + i); }
+        temp.File("from/d/sub/only new", "n"); temp.File("to/d/only old", "o"); temp.File("from/d/x/y", "xy"); temp.File("to/d/x/z", "xz");
+        var job = move ? bench.Jobs.Move([temp["from/d"]], to) : bench.Jobs.Copy([temp["from/d"]], to);
+        var more = new List<(QuestionKind, int)>();
+        bench.Run(job, q => { more.Add((q.Kind, q.MoreLikeThis)); return q.Kind == QuestionKind.FolderExists ? Choice.Merge : Choice.KeepBoth; }, forAll: true);
+        Assert.Equal(JobState.Done, job.State);
+        Assert.Equal([(QuestionKind.FolderExists, 1), (QuestionKind.Exists, 4)], more);
+        Assert.Equal("new3", temp.Text("to/d/3 (2)"));
+        Assert.Equal("old3", temp.Text("to/d/3"));
+        Assert.Equal("xy", temp.Text("to/d/x/y"));
+        Assert.Equal("n", temp.Text("to/d/sub/only new"));
+        Assert.Equal(!move, temp.Has("from/d"));
+        temp.NoLeftovers();
+    }
+
+    [Fact]
+    public void Options_answer_in_advance()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("from/d/a", "new", When); temp.File("from/d/b", "new", When); temp.File("to/d/a", "old", When.AddDays(-1)); temp.File("to/d/b", "newer", When.AddDays(1));
+        bench.Fine(bench.Jobs.Copy([temp["from/d"]], temp["to"], new JobOptions(Choice.Skip)));
+        Assert.Equal(("old", "newer"), (temp.Text("to/d/a"), temp.Text("to/d/b")));
+        bench.Fine(bench.Jobs.Copy([temp["from/d"]], temp["to"], new JobOptions(Choice.ReplaceOlder)));
+        Assert.Equal(("new", "newer"), (temp.Text("to/d/a"), temp.Text("to/d/b")));
+        bench.Fine(bench.Jobs.Copy([temp["from/d"]], temp["to"], new JobOptions(Choice.Replace)));
+        Assert.Equal(("new", "new"), (temp.Text("to/d/a"), temp.Text("to/d/b")));
+        bench.Fine(bench.Jobs.Copy([temp["from/d"]], temp["to"], new JobOptions(Choice.KeepBoth)));
+        Assert.True(temp.Has("to/d (2)/a"));
+    }
+
+    [Fact]
+    public void A_file_and_a_folder_with_one_name_never_mix()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("from/x", "a file"); temp.File("to/x/inside", "in a folder"); temp.File("from2/x/deep", "folder"); temp.File("to2/x", "file");
+        // "Replace" in the options was meant for files by files: here it asks all the same.
+        bench.Fine(bench.Jobs.Copy([temp["from/x"]], temp["to"], new JobOptions(Choice.Replace)), _ => Choice.KeepBoth);
+        Assert.Equal("a file", temp.Text("to/x (2)"));
+        bench.Fine(bench.Jobs.Move([temp["from2/x"]], temp["to2"], new JobOptions(Choice.Replace)), _ => Choice.Replace);
+        Assert.Equal("folder", temp.Text("to2/x/deep"));
+        Assert.Equal(2, bench.Asked.Count);
+        bench.Fine(bench.Jobs.Undo());
+        Assert.Equal("file", temp.Text("to2/x"));
+        Assert.Equal("folder", temp.Text("from2/x/deep"));
+    }
+
+    [Fact]
+    public void Names_that_differ_only_in_capitals_are_never_merged_silently()
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("Needs a source where capitals count");
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("from/a.txt", "small"); temp.File("from/A.txt", "LARGE");
+        // The target pretends not to see capitals; the real one does, so only the question can be tested here.
+        bench.Fine(bench.Jobs.Copy([temp["from"]], temp.Folder("to")));
+        Assert.Equal(2, temp.Names("to/from").Length);
+    }
+
+    [Fact]
+    public void In_a_windows_folder_where_capitals_count_the_copy_asks()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Windows only");
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        if (!CaseSensitive(temp.Folder("from"))) Assert.Skip("This Windows cannot switch it on");
+        foreach (string name in new[] { "a.txt", "A.txt" }) { using var part = Disk.Real.Create(temp["from/" + name], null, true); part.Write(0, Encoding.ASCII.GetBytes(name)); part.Keep(); }
+        Assert.Equal(2, temp.Names("from").Length);
+        var job = bench.Run(bench.Jobs.Copy([temp["from"]], temp.Folder("to"), new JobOptions(Choice.Replace)), q => q.Kind == QuestionKind.Exists ? Choice.KeepBoth : Choice.Cancel);
+        Assert.Equal(JobState.Done, job.State);
+        Assert.Single(bench.Asked);
+        Assert.Equal(2, temp.Names("to/from").Length);
+        Assert.Equal(["A.txt", "a.txt"], temp.Tree("to/from").Values.Order(StringComparer.Ordinal));
+        bench.Fine(bench.Jobs.Undo());
+        Assert.Empty(temp.Names("to"));
+        bench.Run(bench.Jobs.Move([temp["from"]], bench.Drive("drive")), _ => Choice.Replace);
+        Assert.Single(temp.Names("drive/from"));
+    }
+
+    private static unsafe bool CaseSensitive(string folder)
+    {
+        using var file = Win.CreateFile(Paths.Raw(folder), 0x100 | 0x80 | 2 | 4 | 0x40, Win.ShareAll, 0, Win.OpenExisting, Win.BackupSemantics, 0);
+        uint on = 1;
+        return !file.IsInvalid && Win.SetFileInformationByHandle(file, Win.CaseInfoClass, &on, 4);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Odd_names_and_long_paths_can_be_copied_moved_renamed_and_deleted(bool otherDrive)
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        string deep = "from/" + string.Join("/", Enumerable.Range(0, 6).Select(i => new string((char)('a' + i), 70)));
+        string[] names = OperatingSystem.IsWindows() ? ["dot.", "dot", "space ", "CON", "nul.txt", "\uD83D\uDE00", "\uD800half", "שלום"] : ["dot.", "space ", "line\nbreak", "\uD83D\uDE00", "שלום", "tab\t"];
+        foreach (string name in names) temp.File(deep + "/" + name, "is " + name.Length + name[0]);
+        temp.Folder(deep + "/folder.");
+        var before = temp.Tree("from");
+        string to = otherDrive ? bench.Drive("to") : temp.Folder("to");
+        bench.Fine(bench.Jobs.Copy([temp["from"]], to));
+        Assert.Equal(before, temp.Tree("to/from"));
+        bench.Fine(bench.Jobs.Delete([temp["to/from"]], true), _ => Choice.Continue);
+        bench.Fine(bench.Jobs.Move([temp["from"]], to));
+        Assert.Equal(before, temp.Tree("to/from"));
+        Assert.False(temp.Has("from"));
+        string odd = Path.Combine(temp["to"], deep.Replace('/', Path.DirectorySeparatorChar)) + Path.DirectorySeparatorChar + "dot.";
+        bench.Fine(bench.Jobs.Rename(odd, "plain"));
+        bench.Restart();
+        bench.Fine(bench.Jobs.Undo());
+        Assert.Equal(before, temp.Tree("to/from"));
+        bench.Fine(bench.Jobs.Undo());
+        Assert.Equal(before, temp.Tree("from"));
+    }
+
+    [Fact]
+    public void Read_only_files_can_be_moved_and_deleted()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        foreach (string name in new[] { "a", "b" }) { temp.File("from/" + name, name); File.SetAttributes(temp["from/" + name], FileAttributes.ReadOnly); }
+        bench.Fine(bench.Jobs.Move([temp["from"]], bench.Drive("to")));
+        Assert.False(temp.Has("from"));
+        Assert.Equal(EntryFlags.ReadOnly, Folder.Get(temp["to/from/a"])!.Value.Flags);
+        bench.Fine(bench.Jobs.Delete([temp["to/from"]], true), _ => Choice.Continue);
+        Assert.Empty(temp.Names("to"));
+    }
+
+    [Fact]
+    public void Online_only_files_are_not_opened_without_a_yes()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Windows only");
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("from/here", "here"); temp.File("from/cloud", "in the cloud");
+        File.SetAttributes(temp["from/cloud"], FileAttributes.Offline);
+        Assert.True((Folder.Get(temp["from/cloud"])!.Value.Flags & EntryFlags.OnlineOnly) != 0);
+        bool opened = false;
+        bench.Disk.Fault = (step, path) => { if (step == "open" && path.EndsWith("cloud")) opened = true; return null; };
+        bench.Run(bench.Jobs.Copy([temp["from"]], temp.Folder("to")), q => { Assert.Equal((QuestionKind.OnlineOnly, 12L), (q.Kind, q.Bytes)); return Choice.Skip; });
+        Assert.Equal(["here"], temp.Names("to/from"));
+        Assert.False(opened);
+        bench.Fine(bench.Jobs.Move([temp["from"]], temp.Folder("inside the drive")));   // a rename needs no download
+        Assert.False(opened);
+        bench.Fine(bench.Jobs.Copy([temp["inside the drive/from"]], temp.Folder("to2")), _ => Choice.Continue);
+        Assert.Equal("in the cloud", temp.Text("to2/from/cloud"));
+    }
+
+    [Fact]
+    public void Pause_resume_cancel_and_skip()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("from/1 large", Noise(20 << 20)); temp.File("from/2 large", Noise(20 << 20, 2)); temp.File("from/small", "s");
+        bench.Disk.OnRead = (_, _) => Thread.Sleep(5);
+        var job = bench.Jobs.Copy([temp["from"]], temp.Folder("to"));
+        while (job.BytesDone < 2 << 20) Thread.Sleep(1);
+        job.Pause();
+        Thread.Sleep(50);
+        long at = job.BytesDone;
+        Assert.Equal(JobState.Paused, job.State);
+        Thread.Sleep(100);
+        Assert.Equal(at, job.BytesDone);
+        job.Resume();
+        while (job.BytesDone < 22 << 20) Thread.Sleep(1);
+        job.Cancel();
+        bench.Run(job);
+        Assert.Equal(JobState.Canceled, job.State);
+        temp.NoLeftovers();
+        Assert.Equal(1, temp.Names("to/from").Count(n => n.Contains("large")));
+        bench.Disk.OnRead = null;
+        // "Try again" after a cancel does the rest, without a question about what is there already.
+        bench.Fine(job.Retry());
+        Assert.Equal(temp.Tree("from"), temp.Tree("to/from"));
+
+        bench.Disk.OnRead = (_, _) => Thread.Sleep(5);
+        job = bench.Jobs.Copy([temp["from/1 large"], temp["from/small"]], temp.Folder("to2"));
+        while (job.BytesDone < 1 << 20) Thread.Sleep(1);
+        job.Skip();
+        bench.Fine(job);
+        Assert.Equal(["small"], temp.Names("to2"));
+        temp.NoLeftovers();
+    }
+
+    [Fact]
+    public void Quick_jobs_do_not_wait_behind_a_long_copy_and_long_ones_on_one_drive_do()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("large", Noise(30 << 20)); temp.File("other", Noise(1000)); temp.File("quick", "q");
+        bench.Disk.OnRead = (path, _) => { if (path.EndsWith("large")) Thread.Sleep(20); };
+        var slow = bench.Jobs.Copy([temp["large"]], temp.Folder("to"));
+        while (slow.BytesDone == 0) Thread.Sleep(1);
+        var behind = bench.Jobs.Copy([temp["other"]], temp["to"]);
+        bench.Fine(bench.Jobs.Rename(temp["quick"], "quicker"));
+        bench.Fine(bench.Jobs.NewFolder(temp.Root, "new"));
+        bench.Fine(bench.Jobs.Move([temp["quicker"]], temp["new"]));
+        bench.Fine(bench.Jobs.Delete([temp["new"]]));
+        Assert.False(slow.IsFinished);
+        Assert.Equal(JobState.Waiting, behind.State);
+        string a = bench.Drive("a"), b = bench.Drive("b");
+        temp.File("a/x", "x");
+        bench.Fine(bench.Jobs.Copy([temp["a/x"]], b));   // two other drives
+        Assert.False(slow.IsFinished);
+        slow.Pause();
+        bench.Fine(behind);                               // who pauses lets others by
+        slow.Resume();
+        bench.Fine(slow);
+        Assert.Equal(7, bench.Jobs.All.Count);
+        bench.Jobs.ForgetFinished();
+        Assert.Empty(bench.Jobs.All);
+    }
+
+    [Fact]
+    public void Changed_is_told_at_most_ten_times_a_second()
+    {
+        using var bench = new Bench();
+        int told = 0;
+        bench.Jobs.Changed += () => Interlocked.Increment(ref told);
+        for (int i = 0; i < 200; i++) bench.Temp.File("from/" + i, "x");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        bench.Fine(bench.Jobs.Copy([bench.Temp["from"]], bench.Temp.Folder("to")));
+        Thread.Sleep(250);
+        Assert.InRange(told, 1, clock.ElapsedMilliseconds / 100 + 2);
+    }
+
+    [Fact]
+    public void New_files_folders_and_links()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        Assert.Equal([temp["New folder"]], bench.Fine(bench.Jobs.NewFolder(temp.Root, "New folder")).Results);
+        Assert.Equal([temp["New folder (2)"]], bench.Fine(bench.Jobs.NewFolder(temp.Root, "New folder")).Results);
+        bench.Fine(bench.Jobs.NewFile(temp.Root, "a.txt", "content"u8.ToArray()));
+        bench.Fine(bench.Jobs.NewFile(temp.Root, "a.txt"));
+        Assert.Equal(("content", ""), (temp.Text("a.txt"), temp.Text("a (2).txt")));
+        Assert.True((Folder.Get(temp["a.txt"])!.Value.Flags & EntryFlags.Hidden) == 0);
+        Assert.Throws<ArgumentException>(() => bench.Jobs.NewFile(temp.Root, "../x"));
+        Assert.Throws<ArgumentException>(() => bench.Jobs.Rename(temp["a.txt"], "sub/x"));
+        if (OperatingSystem.IsWindows()) Assert.Equal(ProblemKind.NameNotAllowed, Assert.Single(bench.Run(bench.Jobs.NewFile(temp.Root, "a?")).Problems).Kind);
+        var link = bench.Fine(bench.Jobs.Link([temp["a.txt"]], temp["New folder"]));
+        string made = Assert.Single(link.Results);
+        Assert.Equal(OperatingSystem.IsWindows() ? "a.txt.lnk" : "a.txt", Path.GetFileName(made));
+        if (!OperatingSystem.IsWindows()) Assert.Equal(temp["a.txt"], new FileInfo(made).LinkTarget);
+        else Assert.Contains("a.txt", Encoding.Unicode.GetString(File.ReadAllBytes(made)) + Encoding.Latin1.GetString(File.ReadAllBytes(made)));
+        for (int i = 0; i < 5; i++) bench.Fine(bench.Jobs.Undo());
+        Assert.Empty(bench.Tree());
+        for (int i = 0; i < 5; i++) bench.Fine(bench.Jobs.Redo());
+        Assert.Equal("content", temp.Text("a.txt"));
+        temp.NoLeftovers();
+    }
+}

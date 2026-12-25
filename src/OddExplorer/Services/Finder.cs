@@ -53,6 +53,9 @@ internal sealed class Finder : IDisposable
         Engine.LearnFromOpened = _settings.LearnFromOpened;
     }
 
+    /// <summary>Whether everything in a folder is in the list of files, so that looking there is enough.</summary>
+    public bool Knows(string folder) => Engine.Roots.Any(root => Same(root, folder) || folder.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase));
+
     public static bool Same(string one, string other) => string.Equals(
         Path.TrimEndingDirectorySeparator(one), Path.TrimEndingDirectorySeparator(other), OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 

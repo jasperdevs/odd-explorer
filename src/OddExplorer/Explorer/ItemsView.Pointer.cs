@@ -1,0 +1,311 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using DataObject = System.Windows.DataObject;
+using DragDropEffects = System.Windows.DragDropEffects;
+using DragEventArgs = System.Windows.DragEventArgs;
+using MouseEventArgs = System.Windows.Input.MouseEventArgs;
+using Point = System.Windows.Point;
+
+namespace OddExplorer.Explorer;
+
+/// <summary>Files that are being dragged, or were dropped, and what someone wants done with them.</summary>
+internal enum DropWish { Copy, Move, Link, Ask }
+
+internal sealed partial class ItemsView
+{
+    private Point? _pressedAt;
+    private bool _chooseOnRelease, _dragsBand, _rightDrag;
+    private HashSet<Item> _beforeBand = [];
+    private readonly DispatcherTimer _scrollOn = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(30) };
+    private double _scrollBy;
+
+    /// <summary>What this app drags now. Files of its own know that they are not coming from somewhere else.</summary>
+    public static IReadOnlyList<string>? Dragged { get; private set; }
+
+    private int RowAt(Point point)
+    {
+        foreach (int row in RowsBetween(point.Y - 0.01, point.Y + 0.01))
+            if (RectOf(row).Contains(point))
+                return row;
+        return -1;
+    }
+
+    private void HandlePointer()
+    {
+        _canvas.MouseLeftButtonDown += Pressed;
+        _canvas.MouseRightButtonDown += RightPressed;
+        _canvas.MouseMove += Moved;
+        _canvas.MouseLeftButtonUp += Released;
+        _canvas.MouseRightButtonUp += RightReleased;
+        _canvas.MouseDown += (_, e) =>
+        {
+            if (e.ChangedButton == MouseButton.Middle && RowAt(e.GetPosition(_canvas)) is >= 0 and var row)
+            {
+                e.Handled = true;
+                OpenRequested?.Invoke([_shown.Items[row]], true);
+            }
+        };
+        _canvas.LostMouseCapture += (_, _) => EndBand();
+        _scrollOn.Tick += (_, _) => _scroller.ScrollToVerticalOffset(_scroller.VerticalOffset + _scrollBy);
+        Unloaded += (_, _) => _scrollOn.Stop();
+    }
+
+    private void Pressed(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        _byKeyboard = false;
+        EndRename(true);
+        Focus();
+        var at = e.GetPosition(_canvas);
+        int row = RowAt(at);
+        var held = Keyboard.Modifiers;
+        bool shift = (held & ModifierKeys.Shift) != 0, control = (held & ModifierKeys.Control) != 0;
+        if (e.ClickCount == 2 && row >= 0 && !shift)
+        {
+            _pressedAt = null;
+            _canvas.ReleaseMouseCapture();
+            if (!_chosen.Contains(_shown.Items[row]))
+                Choose(row, false, false, false);
+            OpenRequested?.Invoke(ChosenInOrder, control);
+            return;
+        }
+
+        _pressedAt = at;
+        _chooseOnRelease = false;
+        // Beside the name of a file that is not chosen starts a frame around several, as everywhere.
+        _dragsBand = row < 0 || !_chosen.Contains(_shown.Items[row]) && _cells.TryGetValue(row, out var cell) && !cell.IsOnContent(e.GetPosition(cell));
+        if (row < 0)
+        {
+            if (!shift && !control && _chosen.Count > 0)
+                SelectNone();
+        }
+        else if (_chosen.Contains(_shown.Items[row]) && !shift)
+        {
+            _chooseOnRelease = true; // it may be the start of dragging all of them
+        }
+        else
+        {
+            Choose(row, shift, control, scroll: false);
+        }
+
+        _beforeBand = shift || control ? [.. _chosen] : [];
+        _canvas.CaptureMouse();
+    }
+
+    private void Moved(object sender, MouseEventArgs e)
+    {
+        var at = e.GetPosition(_canvas);
+        if (_pressedAt is not { } from)
+            return;
+        bool left = e.LeftButton == MouseButtonState.Pressed, right = _rightDrag && e.RightButton == MouseButtonState.Pressed;
+        if (!left && !right)
+            return;
+        if (_band.Visibility != Visibility.Visible && Math.Abs(at.X - from.X) < 5 && Math.Abs(at.Y - from.Y) < 5)
+            return;
+        if (_dragsBand && left)
+        {
+            Band(from, at);
+            return;
+        }
+
+        _pressedAt = null;
+        _chooseOnRelease = false;
+        _canvas.ReleaseMouseCapture();
+        Drag(right);
+    }
+
+    private void Band(Point from, Point to)
+    {
+        var frame = new Rect(from, new Point(Math.Clamp(to.X, 0, _canvas.ActualWidth), Math.Clamp(to.Y, 0, Math.Max(_canvas.ActualHeight, _canvas.MinHeight))));
+        _band.Visibility = Visibility.Visible;
+        (_band.Width, _band.Height) = (Math.Max(1, frame.Width), Math.Max(1, frame.Height));
+        Canvas.SetLeft(_band, frame.Left);
+        Canvas.SetTop(_band, frame.Top);
+        double top = _scroller.VerticalOffset, bottom = top + _scroller.ViewportHeight;
+        ScrollWhileOutside(to.Y < top ? to.Y - top : to.Y > bottom ? to.Y - bottom : 0);
+
+        var inside = RowsBetween(frame.Top, frame.Bottom).Where(row => RectOf(row).IntersectsWith(frame)).Select(row => _shown.Items[row]).ToHashSet();
+        inside.SymmetricExceptWith(_beforeBand); // with Ctrl held it turns around what was chosen before
+        if (inside.SetEquals(_chosen))
+            return;
+        _chosen.Clear();
+        _chosen.UnionWith(inside);
+        _current = _anchor = _chosen.FirstOrDefault();
+        Selected();
+    }
+
+    private void ScrollWhileOutside(double distance)
+    {
+        _scrollBy = Math.Clamp(distance, -60, 60);
+        if (distance == 0)
+            _scrollOn.Stop();
+        else if (!_scrollOn.IsEnabled)
+            _scrollOn.Start();
+    }
+
+    private void EndBand()
+    {
+        _pressedAt = null;
+        _dragsBand = false;
+        _band.Visibility = Visibility.Collapsed;
+        ScrollWhileOutside(0);
+    }
+
+    private void Released(object sender, MouseButtonEventArgs e)
+    {
+        bool wasBand = _band.Visibility == Visibility.Visible;
+        int row = RowAt(e.GetPosition(_canvas));
+        bool choose = _chooseOnRelease && !wasBand && row >= 0;
+        _chooseOnRelease = false;
+        EndBand();
+        _canvas.ReleaseMouseCapture();
+        if (choose)
+            Choose(row, false, (Keyboard.Modifiers & ModifierKeys.Control) != 0, scroll: false);
+    }
+
+    private void RightPressed(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        _byKeyboard = false;
+        EndRename(true);
+        Focus();
+        int row = RowAt(e.GetPosition(_canvas));
+        if (row < 0)
+            SelectNone();
+        else if (!_chosen.Contains(_shown.Items[row]))
+            Choose(row, false, false, scroll: false);
+        (_pressedAt, _rightDrag, _dragsBand) = (row < 0 ? null : e.GetPosition(_canvas), true, false);
+    }
+
+    private void RightReleased(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (!_rightDrag)
+            return;
+        (_pressedAt, _rightDrag) = (null, false);
+        MenuRequested?.Invoke(null);
+    }
+
+    /// <summary>With the menu key it opens beside the file and not where the mouse happens to be.</summary>
+    public UIElement? CellOfCurrent => _current is not null && _cells.TryGetValue(RowOf(_current), out var cell) ? cell : this;
+
+    // Dragging out
+
+    private void Drag(bool asks)
+    {
+        var paths = ChosenInOrder.Select(item => item.Path).ToArray();
+        if (paths.Length == 0)
+            return;
+        var data = new DataObject();
+        var list = new System.Collections.Specialized.StringCollection();
+        list.AddRange(paths);
+        data.SetFileDropList(list);
+        (Dragged, s_asks) = (paths, asks);
+        try
+        {
+            System.Windows.DragDrop.DoDragDrop(this, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        }
+        finally
+        {
+            (Dragged, s_asks) = (null, false);
+            _rightDrag = false;
+        }
+    }
+
+    private static bool s_asks;
+
+    // Dropping here
+
+    private Item? _dropAt;
+    private readonly DispatcherTimer _springs = new() { Interval = TimeSpan.FromMilliseconds(900) };
+
+    /// <summary>Files were let go over a folder of this list, or over the list itself (null).</summary>
+    public event Action<Item?, IReadOnlyList<string>, DropWish>? Dropped;
+
+    /// <summary>What would happen there: asked while something is held over it.</summary>
+    public Func<Item?, IReadOnlyList<string>, DropWish?, DropWish?>? WhatWouldHappen { get; set; }
+
+    /// <summary>Something is held over a folder long enough to go into it.</summary>
+    public event Action<Item>? SpringOpened;
+
+    private void HandleDrops()
+    {
+        DragEnter += Over;
+        DragOver += Over;
+        DragLeave += (_, _) => DropTarget(null);
+        Drop += (_, e) =>
+        {
+            var target = _dropAt;
+            DropTarget(null);
+            if (FilesIn(e) is not { } files || Wish(target, files) is not { } wish)
+                return;
+            e.Handled = true;
+            SetEffect(e, wish);
+            Dropped?.Invoke(target, files, wish);
+        };
+        _springs.Tick += (_, _) =>
+        {
+            _springs.Stop();
+            if (_dropAt is { Opens: true } folder)
+                SpringOpened?.Invoke(folder);
+        };
+    }
+
+    private void Over(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (FilesIn(e) is not { } files)
+        {
+            e.Effects = DragDropEffects.None;
+            return;
+        }
+
+        double y = e.GetPosition(_scroller).Y;
+        ScrollWhileOutside(y < 28 ? (y - 28) / 2 : y > _scroller.ActualHeight - 28 ? (y - _scroller.ActualHeight + 28) / 2 : 0);
+        int row = RowAt(e.GetPosition(_canvas));
+        var over = row >= 0 && _shown.Items[row] is { IsFolder: true } folder && !files.Contains(folder.Path) ? folder : null;
+        DropTarget(over);
+        if (Wish(over, files) is { } wish)
+            SetEffect(e, wish);
+        else
+            e.Effects = DragDropEffects.None;
+    }
+
+    private DropWish? Wish(Item? target, IReadOnlyList<string> files) => WhatWouldHappen?.Invoke(target, files, WishOfKeys());
+
+    /// <summary>As everywhere: Ctrl copies, Shift moves, both or Alt make a link, the right button asks.</summary>
+    internal static DropWish? WishOfKeys()
+    {
+        if (s_asks)
+            return DropWish.Ask;
+        var held = HeldKeys.Now;
+        bool control = (held & ModifierKeys.Control) != 0, shift = (held & ModifierKeys.Shift) != 0, alt = (held & ModifierKeys.Alt) != 0;
+        if (OperatingSystem.IsMacOS())
+            return alt ? control ? DropWish.Link : DropWish.Copy : control ? DropWish.Move : null;
+        return alt || control && shift ? DropWish.Link : control ? DropWish.Copy : shift ? DropWish.Move : null;
+    }
+
+    internal static void SetEffect(DragEventArgs e, DropWish wish)
+    {
+        var effect = wish switch { DropWish.Move => DragDropEffects.Move, DropWish.Link => DragDropEffects.Link, _ => DragDropEffects.Copy };
+        // Some programs only let their files be copied.
+        e.Effects = (e.AllowedEffects & effect) != 0 ? effect : e.AllowedEffects & DragDropEffects.Copy;
+    }
+
+    internal static IReadOnlyList<string>? FilesIn(DragEventArgs e) => Dragged ?? (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) && e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] { Length: > 0 } files ? files : null);
+
+    private void DropTarget(Item? item)
+    {
+        if (item is null)
+            ScrollWhileOutside(0);
+        if (_dropAt == item)
+            return;
+        _dropAt = item;
+        _springs.Stop();
+        if (item is not null)
+            _springs.Start();
+        PaintAll();
+    }
+}

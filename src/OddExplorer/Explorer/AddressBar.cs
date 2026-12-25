@@ -1,0 +1,405 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using OddExplorer.Files;
+using OddExplorer.Services;
+using OddExplorer.UI;
+using OddSnap.UI;
+using Button = Wpf.Ui.Controls.Button;
+using ControlAppearance = Wpf.Ui.Controls.ControlAppearance;
+using KeyEventArgs = System.Windows.Input.KeyEventArgs;
+using TextBox = System.Windows.Controls.TextBox;
+
+namespace OddExplorer.Explorer;
+
+/// <summary>
+/// The way to the folder. A click on a part goes there, files can be dropped on each, the small arrows show what else is
+/// in it, and a click beside them turns it into a box to type in.
+/// </summary>
+internal sealed class AddressBar : Border
+{
+    private readonly StackPanel _parts = new() { Orientation = System.Windows.Controls.Orientation.Horizontal };
+    private readonly TextBox _box = new() { FontSize = Sizes.Text, BorderThickness = new Thickness(0), Background = System.Windows.Media.Brushes.Transparent, Padding = new Thickness(6, 0, 6, 0), MinHeight = 0, Height = 30, VerticalContentAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed, FocusVisualStyle = null };
+    private readonly Popup _popup = new() { Placement = PlacementMode.Bottom, StaysOpen = true, AllowsTransparency = true };
+    private readonly StackPanel _suggested = new();
+    private readonly System.Windows.Threading.DispatcherTimer _spring = new() { Interval = TimeSpan.FromMilliseconds(900) };
+    private Location _place = Location.Home;
+    private IReadOnlyList<string> _offers = [];
+    private int _offer = -1, _asked;
+    private string? _springsTo;
+    private bool _completes;
+
+    public AddressBar()
+    {
+        Height = Sizes.ControlHeight;
+        CornerRadius = new CornerRadius(4);
+        BorderThickness = new Thickness(1);
+        ClipToBounds = true;
+        SetResourceReference(BackgroundProperty, "ControlFillColorDefaultBrush");
+        SetResourceReference(BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+        LocalizationService.SetSkipContentLocalization(this, true);
+        LocalizationService.SetIsLeftToRight(this, true);
+        _box.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "TextFillColorPrimaryBrush");
+        SearchWindow.TakeFrameAway(_box);
+        _box.Padding = new Thickness(8, 0, 8, 0);
+        AutomationProperties.SetName(_box, Words.T("Address"));
+        AutomationProperties.SetName(this, Words.T("Address"));
+        Child = new Grid { Children = { _parts, _box } };
+
+        var list = new Border { Child = _suggested, Padding = new Thickness(4), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Margin = new Thickness(0, 4, 0, 0) };
+        list.SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorQuarternaryBrush");
+        list.SetResourceReference(BorderBrushProperty, "SurfaceStrokeColorFlyoutBrush");
+        _popup.Child = list;
+        _popup.PlacementTarget = this;
+
+        MouseLeftButtonDown += (_, e) =>
+        {
+            if (_box.Visibility == Visibility.Visible)
+                return;
+            e.Handled = true;
+            StartTyping();
+        };
+        SizeChanged += (_, _) => Build();
+        _box.PreviewKeyDown += Typed;
+        _box.TextChanged += (_, _) => Suggest();
+        _box.LostKeyboardFocus += (_, _) => StopTyping();
+        _spring.Tick += (_, _) =>
+        {
+            _spring.Stop();
+            if (_springsTo is { } folder)
+                Requested?.Invoke(Location.Folder(folder));
+        };
+    }
+
+    public event Action<Location>? Requested;
+    public event Action<Location>? ElsewhereRequested;
+
+    /// <summary>What was typed is a file: it is shown in its folder.</summary>
+    public event Action<string>? FileRequested;
+    public event Action<string>? SearchRequested;
+    public event Action<string>? TerminalRequested;
+    public event Action<string, IReadOnlyList<string>, DropWish>? Dropped;
+
+    /// <summary>After typing the keyboard goes back to the files.</summary>
+    public event Action? Left;
+    public bool IsTyping => _box.Visibility == Visibility.Visible;
+    internal TextBox Box => _box;
+    internal IEnumerable<string> ShownParts => _parts.Children.OfType<Button>().Select(part => part.Tag as string).OfType<string>();
+
+    public void Show(Location place)
+    {
+        _place = place;
+        StopTyping();
+        Build();
+    }
+
+    /// <summary>From the drive or the own folder down to here.</summary>
+    internal static List<(string Name, string? Path)> PartsOf(Location place)
+    {
+        if (place.Kind != PageKind.Folder)
+            return [(place.Title, null)];
+        var parts = new List<(string, string?)>();
+        string home = Path.TrimEndingDirectorySeparator(Words.Home);
+        for (string? at = Path.TrimEndingDirectorySeparator(place.Path); at is { Length: > 0 }; at = Path.GetDirectoryName(at))
+        {
+            // "Home" stands for everything above the own folder, as on Linux and the Mac.
+            bool isHome = Finder.Same(at, home);
+            parts.Insert(0, (isHome ? NameOfHome() : Location.Folder(at).Title, at));
+            if (isHome)
+                break;
+        }
+
+        return parts;
+    }
+
+    private static string NameOfHome() => KnownPlaces.Current.Standard().FirstOrDefault(place => place.Kind == PlaceKind.Home)?.Name is { Length: > 0 } name ? name : Path.GetFileName(Path.TrimEndingDirectorySeparator(Words.Home));
+
+    private void Build()
+    {
+        _parts.Children.Clear();
+        var parts = PartsOf(_place);
+        double room = ActualWidth - 64; // some empty place to click into always stays
+        double used = 0;
+        int first = parts.Count;
+        for (int i = parts.Count - 1; i >= 0; i--)
+        {
+            // Its letters are only known once it is in the window.
+            UIElement[] pair = [Part(parts[i].Name, parts[i].Path), Arrow(parts[i].Path)];
+            for (int k = 0; k < pair.Length; k++)
+            {
+                _parts.Children.Insert(k, pair[k]);
+                pair[k].Measure(new System.Windows.Size(double.PositiveInfinity, 30));
+            }
+
+            double width = pair.Sum(one => one.DesiredSize.Width);
+            if (used + width + (i > 0 ? 36 : 0) > room && first < parts.Count)
+            {
+                _parts.Children.RemoveRange(0, pair.Length);
+                break;
+            }
+
+            used += width;
+            first = i;
+        }
+
+        if (first > 0)
+        {
+            Button more = null!;
+            more = Small("\uE712", Words.T("Folders above"), () =>
+            {
+                var menu = ItemMenu.New();
+                foreach (var (name, path) in parts.Take(first).Reverse())
+                    menu.Items.Add(ItemMenu.Named(name, () => Requested?.Invoke(Location.Folder(path!))));
+                menu.PlacementTarget = more;
+                menu.Placement = PlacementMode.Bottom;
+                menu.IsOpen = true;
+            });
+            _parts.Children.Insert(0, more);
+        }
+    }
+
+    private Button Part(string name, string? path)
+    {
+        var part = new Button { Content = new TextBlock { Text = name.Length > 32 ? name[..30].TrimEnd() + "…" : name, FontSize = Sizes.Text }, Appearance = ControlAppearance.Transparent, BorderThickness = new Thickness(0), Height = 28, MinWidth = 0, Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(1, 0, 0, 0), Focusable = false, Tag = name };
+        AutomationProperties.SetName(part, name);
+        if (path is null)
+            return part;
+        part.ToolTip = path;
+        part.Click += (_, _) => Requested?.Invoke(Location.Folder(path));
+        part.MouseDown += (_, e) =>
+        {
+            if (e.ChangedButton != MouseButton.Middle)
+                return;
+            e.Handled = true;
+            ElsewhereRequested?.Invoke(Location.Folder(path));
+        };
+        DropTarget.Make(part, () => path, (files, wish) => Dropped?.Invoke(path, files, wish), over =>
+        {
+            _springsTo = over ? path : null;
+            _spring.Stop();
+            if (over)
+                _spring.Start();
+        });
+        return part;
+    }
+
+    private Button Arrow(string? path)
+    {
+        Button arrow = null!;
+        arrow = Small("\uE76C", Words.T("Folders in it"), () => _ = ShowFolders(arrow, path));
+        arrow.Visibility = path is null ? Visibility.Collapsed : Visibility.Visible;
+        return arrow;
+    }
+
+    private static Button Small(string glyph, string name, Action clicked)
+    {
+        var button = new Button { Content = Icons.Of(glyph, 9), Appearance = ControlAppearance.Transparent, BorderThickness = new Thickness(0), Height = 28, Width = 20, MinWidth = 0, Padding = new Thickness(0), Focusable = false };
+        AutomationProperties.SetName(button, name);
+        button.Click += (_, _) => clicked();
+        return button;
+    }
+
+    private async Task ShowFolders(Button from, string? path)
+    {
+        if (path is null)
+            return;
+        var folders = await Task.Run(() => FoldersIn(path, "", 400));
+        var menu = ItemMenu.New();
+        menu.MaxHeight = 480;
+        foreach (string name in folders)
+            menu.Items.Add(ItemMenu.Named(name, () => Requested?.Invoke(Location.Folder(Path.Combine(path, name)))));
+        if (folders.Count == 0)
+            menu.Items.Add(ItemMenu.Entry("No folders in it", isEnabled: false));
+        menu.PlacementTarget = from;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    private static List<string> FoldersIn(string path, string start, int most)
+    {
+        var found = new List<string>();
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            Files.Folder.Read(path, portion => found.AddRange(portion.Where(entry => entry.IsFolder && ((entry.Flags & EntryFlags.Hidden) == 0 || start.StartsWith('.')) && entry.Name.StartsWith(start, StringComparison.CurrentCultureIgnoreCase)).Select(entry => entry.Name)), limit.Token);
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException)
+        {
+            // What was found until then is better than nothing.
+        }
+
+        var order = new NaturalOrder(LocalizationService.CurrentCulture);
+        found.Sort(order.Compare);
+        return found.Count > most ? found[..most] : found;
+    }
+
+    // Typing
+
+    public void StartTyping(string? text = null)
+    {
+        _parts.Visibility = Visibility.Collapsed;
+        _box.Visibility = Visibility.Visible;
+        _completes = false;
+        _box.Text = text ?? (_place.Kind == PageKind.Folder ? _place.Path : "");
+        SetResourceReference(BorderBrushProperty, "AccentFillColorDefaultBrush");
+        _box.UpdateLayout();
+        _box.Focus();
+        if (text is null)
+            _box.SelectAll();
+        else
+            _box.CaretIndex = _box.Text.Length;
+        _completes = true;
+    }
+
+    private void StopTyping()
+    {
+        if (!IsTyping)
+            return;
+        _completes = false;
+        _asked++;
+        _popup.IsOpen = false;
+        _box.Visibility = Visibility.Collapsed;
+        _parts.Visibility = Visibility.Visible;
+        SetResourceReference(BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+    }
+
+    private void Typed(object sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Escape:
+                StopTyping();
+                Left?.Invoke();
+                break;
+            case Key.Enter:
+                Enter(_offer >= 0 && _popup.IsOpen ? _offers[_offer] : _box.Text);
+                break;
+            case Key.Down or Key.Up when _popup.IsOpen:
+                _offer = (_offer + (e.Key == Key.Down ? 1 : -1) + _offers.Count + (_offer < 0 && e.Key == Key.Up ? 1 : 0)) % _offers.Count;
+                Paint();
+                break;
+            case Key.Tab when _popup.IsOpen:
+                _box.Text = _offers[Math.Max(0, _offer)] + Path.DirectorySeparatorChar;
+                _box.CaretIndex = _box.Text.Length;
+                break;
+            default:
+                return;
+        }
+
+        e.Handled = true;
+    }
+
+    internal void Enter(string text)
+    {
+        string folder = _place.Kind == PageKind.Folder ? _place.Path : "";
+        StopTyping();
+        Left?.Invoke();
+        string typed = text.Trim();
+        if (typed.Length == 0)
+            return;
+        if (typed.ToLowerInvariant() is "cmd" or "powershell" or "pwsh" or "wt" or "terminal" or "bash" && folder.Length > 0 && !Directory.Exists(Path.Combine(folder, typed)))
+        {
+            TerminalRequested?.Invoke(folder);
+            return;
+        }
+
+        if (Location.Read(typed, folder) is not { } path)
+        {
+            SearchRequested?.Invoke(typed);
+            return;
+        }
+
+        // Whether it is a file is asked beside the window: the address may lead to a computer that is off.
+        Task.Run(() => Files.Folder.Get(path)).ContinueWith(found => Dispatcher.BeginInvoke(() =>
+        {
+            if (found is { IsCompletedSuccessfully: true, Result: { IsFolder: false } })
+                FileRequested?.Invoke(path);
+            else
+                Requested?.Invoke(Location.Folder(path));
+        }), TaskScheduler.Default);
+    }
+
+    /// <summary>The folders that start with what is typed.</summary>
+    private async void Suggest()
+    {
+        if (!_completes)
+            return;
+        int turn = ++_asked;
+        string text = _box.Text.Trim('"', ' ');
+        int cut = text.LastIndexOfAny(OperatingSystem.IsWindows() ? ['\\', '/'] : ['/']);
+        string current = _place.Kind == PageKind.Folder ? _place.Path : "";
+        var folder = cut >= 0 ? Location.Read(text[..(cut + 1)], current) : null;
+        var offers = folder is null ? [] : await Task.Run(() => FoldersIn(folder, text[(cut + 1)..], 8).Select(name => Path.Combine(folder, name)).ToList());
+        if (turn != _asked || !IsTyping)
+            return;
+        (_offers, _offer) = (offers, -1);
+        _suggested.Children.Clear();
+        foreach (string offer in offers)
+        {
+            var line = new Border { Padding = new Thickness(10, 6, 10, 6), CornerRadius = new CornerRadius(4), Background = System.Windows.Media.Brushes.Transparent, Child = new TextBlock { Text = Path.GetFileName(offer), FontSize = Sizes.Text } };
+            line.MouseEnter += (_, _) => { _offer = Array.IndexOf([.. offers], offer); Paint(); };
+            line.MouseLeftButtonDown += (_, e) => { e.Handled = true; Enter(offer); };
+            _suggested.Children.Add(line);
+        }
+
+        _suggested.MinWidth = Math.Min(420, ActualWidth);
+        _popup.IsOpen = offers.Count > 0;
+    }
+
+    private void Paint()
+    {
+        for (int i = 0; i < _suggested.Children.Count; i++)
+            if (i == _offer)
+                ((Border)_suggested.Children[i]).SetResourceReference(BackgroundProperty, "SubtleFillColorSecondaryBrush");
+            else
+                ((Border)_suggested.Children[i]).Background = System.Windows.Media.Brushes.Transparent;
+    }
+}
+
+/// <summary>A button or line that stands for a folder and takes files that are let go over it.</summary>
+internal static class DropTarget
+{
+    public static void Make(FrameworkElement part, Func<string?> folder, Action<IReadOnlyList<string>, DropWish> dropped, Action<bool>? hovered = null)
+    {
+        part.AllowDrop = true;
+        bool isOver = false;
+        part.DragEnter += Over;
+        part.DragOver += Over;
+        part.DragLeave += (_, _) => Leave();
+        part.Drop += (_, e) =>
+        {
+            Leave();
+            if (folder() is not { } target || ItemsView.FilesIn(e) is not { } files || Commands.WishFor(target, files, ItemsView.WishOfKeys()) is not { } wish)
+                return;
+            e.Handled = true;
+            ItemsView.SetEffect(e, wish);
+            dropped(files, wish);
+        };
+
+        void Over(object sender, System.Windows.DragEventArgs e)
+        {
+            e.Handled = true;
+            if (!isOver)
+            {
+                isOver = true;
+                part.Opacity = 0.6;
+                hovered?.Invoke(true);
+            }
+
+            if (folder() is { } target && ItemsView.FilesIn(e) is { } files && Commands.WishFor(target, files, ItemsView.WishOfKeys()) is { } wish)
+                ItemsView.SetEffect(e, wish);
+            else
+                e.Effects = System.Windows.DragDropEffects.None;
+        }
+
+        void Leave()
+        {
+            isOver = false;
+            part.Opacity = 1;
+            hovered?.Invoke(false);
+        }
+    }
+}

@@ -47,6 +47,9 @@ public sealed class SearchEngine : IDisposable
     ContentStatus ContentStatus { get; }
     string? GetExcerpt(string path, string text, int radius = 80); // reads the file again; null when not found or not readable
 
+    SearchRow? Find(string path);         // the entry with exactly this path, null when not indexed; a folder's Size is the sum of everything below
+    long? FolderSize(string path);        // bytes below a folder, from the index, at once; null when the folder is not indexed
+
     IReadOnlyList<SearchRow> BiggestFiles(int count, string? folder = null, CancellationToken ct = default);
     IReadOnlyList<FolderSize> FolderSizes(string folder, CancellationToken ct = default);    // what is directly in the folder, biggest first, folders with the sum of everything below
     IReadOnlyList<FolderSize> BiggestFolders(int count, string? folder = null, CancellationToken ct = default);
@@ -71,7 +74,6 @@ public sealed class EngineOptions
     int ScanThreads = 0;                  // 0 = processors, at most 8
     TimeSpan SaveInterval = 5 minutes;    // saved this long after the first unsaved change
     bool? CaseSensitiveNames = null;      // null = Linux yes, Windows and macOS no
-    bool UseElevatedFastPath = true;      // Windows: read the NTFS file table when the process is elevated
     ITextInPictures? TextInPictures;      // the app's reader for text in pictures; null = pictures are not read
     bool LearnFromOpened = true;          // ranking by use; also a property on the engine
 }
@@ -85,9 +87,22 @@ public static class FileText
 
 public static class EngineDefaults
 {
-    static string DataFolder { get; }                 // LocalAppData/OddExplorer (or the system's equivalent)
+    static string DataFolder { get; }                 // LocalAppData/OddExplorer/index, the same as the app's AppStoragePaths.IndexDirectory;
+                                                      // a portable copy (program in <folder>/current): <folder>/OddExplorer Data/index
     static IReadOnlyList<string> Roots();             // Windows: fixed local drives; elsewhere: home and the app folders
     static IReadOnlyList<string> Excludes { get; }    // $RECYCLE.BIN, System Volume Information, /proc, .Trash*, ...
+}
+
+public static class FileKinds
+{
+    static FileKind OfName(string name);              // by the extension of a file name or path, any case; Other when unknown
+}
+
+public static class CommandLine                       // all of `oddex`; src/OddExplorer.Cli only calls Run
+{
+    static int Run(string[] args, TextWriter output, TextWriter error); // asks the running app through the pipe, else opens the saved index; returns the exit code
+    static string Version { get; }
+    const string Help;
 }
 
 public static class CloudFiles
@@ -112,9 +127,12 @@ public sealed class SearchQuery            // what the user typed plus what the 
     IReadOnlyList<string>? Extensions;     // without dot
     long? MinSize; long? MaxSize;          // bytes, inclusive
     DateTime? ModifiedFrom; DateTime? ModifiedBefore; // local or UTC by its Kind; from inclusive, before exclusive
-    string? InFolder;                      // only below this folder (full path or name)
+    string? InFolder;                      // only below this folder: a full path (any characters, no quoting needed, a
+                                           // separator at the end is fine) or a folder name. The folder itself is not a result.
+                                           // With empty Text: everything below it. A path that is not indexed: no results.
     string? PathContains;
-    string? Content;                       // text inside files (needs the content index)
+    string? Content;                       // text inside files (needs the content index): every word must be in the file,
+                                           // anywhere in a word, no case, no accents; words under 3 letters cannot be looked up
 }
 
 public sealed class SearchOptions
@@ -165,7 +183,6 @@ public sealed class EngineStatus
     int CloudFoldersNotEntered;           // online-only folders that were listed as entries but not opened
     bool LoadedFromDisk;                  // false = the saved index was missing or not trusted
     DateTime? LastSavedUtc;
-    bool ElevatedFastPath;                // the NTFS file table was used
     IReadOnlyList<RootStatus> Roots;      // Path, Offline, Watching, PeriodicRescan, LastScanUtc
     int WatchLimit;                       // Linux: the inotify limit that was hit, 0 = not hit
     string? WatchLimitFix;                // the sysctl line that raises it
@@ -234,3 +251,10 @@ engine.Dispose();                                       // on exit: stops, saves
 - Call `RefreshRows` (or `RefreshEntry`) for what is on screen or in the preview: sizes and times of files in folders
   that did not change since the last run can be stale until the background refresh reaches them.
 - The engine never reads the data of cloud placeholder files and never deletes or changes any file.
+- Files in the data folder: `index.odx` (names), `engine.json` (roots, excludes, content folders), `usage.json`
+  (what was opened), `content.db` (text inside files, only when switched on). All user-only.
+- Search inside files only reads files in `ContentFolders` that are also below an indexed root. Switching
+  `ContentEnabled` off keeps `content.db`; `RemoveContentFolder` takes that folder's text out of it.
+- `oddex` (src/OddExplorer.Cli, assembly `oddex`) uses `EngineDefaults.DataFolder` unless `--data <folder>` or the
+  environment variable `ODDEXPLORER_DATA` says otherwise. Through the pipe it can also add and remove roots and start
+  a catch-up in the running app.

@@ -13,7 +13,46 @@ concurrency:
   group: check-${{ github.ref }}-${{ github.workflow }}
   cancel-in-progress: true
 
+# On these machines, which belong to nobody, tests may use the real trash, clipboard, registry and menus.
+env:
+  ODDEXPLORER_TEST_DESKTOP: 1
+  ODDEXPLORER_TEST_TRASH: 1
+
 jobs:
+  libraries:
+    name: Files, search and system on ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: Windows }
+          - { os: ubuntu-22.04, name: Linux }
+          - { os: macos-15, name: macOS }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - name: Get what Linux needs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb dbus-x11 libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme libpoppler-glib8 xdg-utils
+      - name: Copying, moving, deleting and undo
+        if: always()
+        run: dotnet test src/OddExplorer.Files.Tests --logger "console;verbosity=normal"
+      - name: Search
+        if: always()
+        run: dotnet test src/OddExplorer.Engine.Tests --logger "console;verbosity=normal"
+      - name: What the system adds
+        if: always() && runner.os != 'Linux'
+        run: dotnet test src/OddExplorer.Shell.Tests --logger "console;verbosity=normal"
+      - name: What the system adds, on Linux
+        if: always() && runner.os == 'Linux'
+        run: xvfb-run -a dbus-run-session -- dotnet test src/OddExplorer.Shell.Tests --logger "console;verbosity=normal"
+
   windows:
     name: Windows
     runs-on: windows-latest
@@ -31,8 +70,6 @@ jobs:
           dotnet restore src/OddExplorer
           dotnet list src/OddExplorer package --vulnerable --include-transitive | tee holes.txt
           ! grep -q 'has the following vulnerable' holes.txt
-      - name: Test the engine
-        run: dotnet test src/OddExplorer.Engine.Tests --logger "console;verbosity=normal"
       - name: Test the app
         run: dotnet test src/OddExplorer.Tests --logger "console;verbosity=normal"
       - name: Start it
@@ -65,9 +102,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq xvfb openbox dbus-x11 fonts-cantarell fonts-noto-core fonts-noto-cjk tesseract-ocr
-      - name: Test the engine
-        run: dotnet test src/OddExplorer.Engine.Tests --logger "console;verbosity=normal"
+          sudo apt-get install -yq xvfb openbox dbus-x11 fonts-cantarell fonts-noto-core fonts-noto-cjk tesseract-ocr libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme libpoppler-glib8
       - name: Test the app
         run: dotnet test src/OddExplorer.Desktop.Tests --logger "console;verbosity=normal"
       - name: Build

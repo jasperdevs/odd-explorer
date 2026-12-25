@@ -1,0 +1,660 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using OddExplorer.Engine;
+using OddExplorer.Files;
+using OddExplorer.Services;
+using OddExplorer.UI;
+using OddSnap.UI;
+using Button = Wpf.Ui.Controls.Button;
+using HorizontalAlignment = System.Windows.HorizontalAlignment;
+
+namespace OddExplorer.Explorer;
+
+/// <summary>
+/// One place on the screen that shows a folder, the first page, the trash or what a search found, and remembers where it has
+/// been. What is done with files is in <see cref="Commands"/>.
+/// </summary>
+internal sealed class Pane : Grid, IDisposable
+{
+    private const int MostFound = 10_000;
+    private readonly ItemsView _items = new();
+    private readonly StackPanel _message = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 420, Visibility = Visibility.Collapsed };
+    private readonly FolderModel _model;
+    private readonly List<Visit> _visits = [];
+    private readonly DispatcherTimer _slow = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private ColumnsView? _columns;
+    private int _at = -1;
+    private Visit? _returning;
+    private IReadOnlyCollection<string>? _selectWhenThere;
+    private long _selectUntil;
+    private SearchResults? _found;
+    private int _searches;
+    private bool _renameWhenThere;
+
+    /// <summary>A place with what was seen there, so that going back shows exactly that.</summary>
+    private sealed class Visit(Location place)
+    {
+        public Location Place { get; set; } = place;
+        public double Offset { get; set; }
+        public IReadOnlyCollection<string> Selected { get; set; } = [];
+    }
+
+    public Pane(Workspace space, Location start)
+    {
+        Space = space;
+        _model = new FolderModel(space.Explorer);
+        Background = System.Windows.Media.Brushes.Transparent;
+        Children.Add(_items);
+        Children.Add(_message);
+        Prepare(_items);
+        _items.SelectionChanged += () => SelectionChanged?.Invoke();
+        _model.Changed += FolderChanged;
+        _model.StateChanged += () => { ShowMessage(); StateChanged?.Invoke(); };
+        _model.Gone += () => { };
+        _slow.Tick += (_, _) => { _slow.Stop(); ShowMessage(); };
+        space.SettingsChanged += FollowSettings;
+        space.Finder.Changed += FilesChanged;
+        Places.Changed += PlacesChanged;
+        Go(start);
+    }
+
+    public Workspace Space { get; }
+    public Location Place => _at < 0 ? Location.Home : _visits[_at].Place;
+
+    /// <summary>The list that has the keyboard. In columns that is one of several.</summary>
+    public ItemsView Items => _columns?.Active ?? _items;
+
+    /// <summary>Where new files go. null on pages that are no folder.</summary>
+    public string? Folder => Place.Kind == PageKind.Folder ? _columns is { ActiveFolder.Length: > 0 } columns ? columns.ActiveFolder : Place.Path : null;
+    public IReadOnlyList<Item> Chosen => Items.ChosenInOrder;
+    public bool CanGoBack => _at > 0;
+    public bool CanGoForward => _at < _visits.Count - 1;
+    public ViewSettings View => _columns is not null ? _items.View with { View = ViewKind.Columns } : _items.View;
+    public FolderModel Model => _columns?.Last ?? _model;
+    public SearchResults? Found => _found;
+
+    public event Action? PlaceChanged;
+    public event Action? SelectionChanged;
+    public event Action? StateChanged;
+
+    /// <summary>A folder that is to be opened somewhere else: in a new tab.</summary>
+    public event Action<Location>? ElsewhereRequested;
+    public event Action<UIElement?>? MenuRequested;
+    public event Action? PreviewRequested;
+    public event Action<string, IReadOnlyList<string>, DropWish>? Dropped;
+    public event Action<Item, string>? Renamed;
+    public event Action<string>? Failed;
+
+    private void Prepare(ItemsView items)
+    {
+        items.OpenRequested += Open;
+        items.MenuRequested += beside => MenuRequested?.Invoke(beside);
+        items.PreviewRequested += () => PreviewRequested?.Invoke();
+        items.ViewChanged += Use;
+        items.Renamed += (item, name) => Renamed?.Invoke(item, name);
+        items.Seen = AskForSize;
+        items.WhatWouldHappen = (target, files, wish) => (target?.Path ?? Folder) is { } folder && Place.Kind != PageKind.Trash ? Commands.WishFor(folder, files, wish) : null;
+        items.Dropped += (target, files, wish) =>
+        {
+            if ((target?.Path ?? Folder) is { } folder)
+                Dropped?.Invoke(folder, files, wish);
+        };
+        items.SpringOpened += folder => Go(Location.Folder(folder.Path));
+    }
+
+    // Going somewhere
+
+    public void Go(Location place, IReadOnlyCollection<string>? select = null)
+    {
+        if (_at >= 0 && place == Place)
+        {
+            if (select is not null)
+                SelectWhenThere(select);
+            else
+                Refresh();
+            return;
+        }
+
+        Remember();
+        // Typing in the search box is one step, not one for each letter.
+        if (_at >= 0 && Place.Kind == PageKind.Search && place.Kind == PageKind.Search)
+        {
+            _visits[_at].Place = place;
+        }
+        else
+        {
+            if (_at >= 0)
+                _visits.RemoveRange(_at + 1, _visits.Count - _at - 1);
+            _visits.Add(new Visit(place));
+            if (_visits.Count > 100)
+                _visits.RemoveAt(0);
+            _at = _visits.Count - 1;
+        }
+
+        _returning = null;
+        Show(select);
+    }
+
+    public void Back() => Step(-1);
+    public void Forward() => Step(1);
+
+    private void Step(int by)
+    {
+        if (_at + by < 0 || _at + by >= _visits.Count)
+            return;
+        Remember();
+        _at += by;
+        _returning = _visits[_at];
+        Show(null);
+    }
+
+    /// <summary>Up, with the folder selected that someone came from.</summary>
+    public void Up()
+    {
+        if (Place.Parent is { } parent)
+            Go(parent, Place.Kind == PageKind.Folder ? [Path.GetFileName(Path.TrimEndingDirectorySeparator(Place.Path)) is { Length: > 0 } name ? name : Place.Path] : null);
+    }
+
+    private void Remember()
+    {
+        if (_at < 0)
+            return;
+        _visits[_at].Offset = _items.Place;
+        _visits[_at].Selected = [.. _items.Chosen.Take(1000).Select(item => item.Name)];
+    }
+
+    private void Show(IReadOnlyCollection<string>? select)
+    {
+        _found = null;
+        _searches++;
+        _items.ShowsExtensions = Space.Explorer.ShowExtensions;
+        _items.ShowsFolders = Place.Kind is PageKind.Search or PageKind.Trash;
+        _selectWhenThere = null;
+        _renameWhenThere = false;
+        if (select is not null)
+            SelectWhenThere(select);
+        var view = Place.Kind == PageKind.Folder ? Space.Memory.For(Place.Path) : null;
+        UseColumns(view?.View == ViewKind.Columns);
+        switch (Place.Kind)
+        {
+            case PageKind.Folder:
+                if (_columns is not null)
+                {
+                    _columns.Open(Place.Path);
+                    break;
+                }
+
+                _model.Open(Place.Path, view!);
+                _slow.Start();
+                break;
+            case PageKind.Home:
+                ShowHome(isNew: true);
+                break;
+            case PageKind.Trash:
+                ShowTrash(isNew: true);
+                break;
+            case PageKind.Search:
+                _ = SearchAsync(isNew: true);
+                break;
+        }
+
+        ShowMessage();
+        PlaceChanged?.Invoke();
+        SelectionChanged?.Invoke();
+    }
+
+    private void UseColumns(bool columns)
+    {
+        if (!columns)
+        {
+            if (_columns is null)
+                return;
+            _columns.Close();
+            Children.Remove(_columns);
+            _columns = null;
+            _items.Visibility = Visibility.Visible;
+            return;
+        }
+
+        if (_columns is not null)
+            return;
+        _columns = new ColumnsView(Space, Prepare);
+        _columns.SelectionChanged += () => SelectionChanged?.Invoke();
+        _columns.FolderChanged += folder =>
+        {
+            _visits[_at].Place = Location.Folder(folder);
+            PlaceChanged?.Invoke();
+        };
+        Children.Insert(0, _columns);
+        _items.Visibility = Visibility.Collapsed;
+    }
+
+    private void FolderChanged(bool isNew)
+    {
+        if (Place.Kind != PageKind.Folder || _columns is not null)
+            return;
+        _slow.Stop();
+        _items.Show(_model.Shown, _model.View, isNew);
+        if (_returning is { } visit && _model.State != FolderState.Loading)
+        {
+            _returning = null;
+            _items.SelectNames(visit.Selected, scroll: false);
+            _items.ScrollToOffset(visit.Offset);
+        }
+
+        SelectWaiting(_items);
+        ShowMessage();
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>Files that someone just made or copied here are selected as soon as they show up.</summary>
+    public void SelectWhenThere(IReadOnlyCollection<string> names, bool rename = false)
+    {
+        (_selectWhenThere, _selectUntil, _renameWhenThere) = (names, Environment.TickCount64 + 5000, rename);
+        SelectWaiting(Items);
+    }
+
+    private void SelectWaiting(ItemsView items)
+    {
+        if (_selectWhenThere is not { Count: > 0 } names)
+            return;
+        if (Environment.TickCount64 > _selectUntil)
+        {
+            _selectWhenThere = null;
+            return;
+        }
+
+        if (!items.SelectNames(names))
+            return;
+        if (items.Chosen.Count < names.Count && _model.State == FolderState.Loading)
+            return; // the others are still on their way
+        _selectWhenThere = null;
+        if (_renameWhenThere && items.Current is { } item)
+            items.StartRename(item);
+        _renameWhenThere = false;
+    }
+
+    // Pages that are no folder
+
+    private void ShowHome(bool isNew)
+    {
+        int turn = _searches;
+        // Asking about drives can take a moment when one of them sleeps.
+        Task.Run(HomePage.Build).ContinueWith(made => Dispatcher.BeginInvoke(() =>
+        {
+            if (turn != _searches || made.IsFaulted)
+                return;
+            _items.Show(made.Result, HomePage.View, isNew);
+            SelectWaiting(_items);
+            StateChanged?.Invoke();
+        }), TaskScheduler.Default);
+    }
+
+    private void ShowTrash(bool isNew)
+    {
+        int turn = _searches;
+        var view = Space.Memory.For(Place.Saved) with { Group = GroupKey.None };
+        Task.Run(() => TrashPage.Build(Space.Trash, view, DateTime.UtcNow)).ContinueWith(made => Dispatcher.BeginInvoke(() =>
+        {
+            if (turn != _searches || made.IsFaulted)
+                return;
+            _items.Show(made.Result, view.View == ViewKind.Columns ? view with { View = ViewKind.Details } : view, isNew);
+            ShowMessage();
+            StateChanged?.Invoke();
+        }), TaskScheduler.Default);
+    }
+
+    private ViewSettings _searchView = new() { Sort = SortKey.Folder, Columns = [SortKey.Modified, SortKey.Size] };
+    private bool _searchSorted;
+
+    private CancellationTokenSource? _searching;
+
+    private async Task SearchAsync(bool isNew)
+    {
+        int turn = ++_searches;
+        var place = Place;
+        var filters = place.Filters ?? new Filters();
+        var options = filters.ToOptions(place.Query, MostFound);
+        if (_searchSorted)
+            options = new SearchOptions
+            {
+                Sort = _searchView.Sort switch { SortKey.Modified or SortKey.Created => SortBy.Modified, SortKey.Size => SortBy.Size, SortKey.Folder => SortBy.Path, _ => SortBy.Name },
+                Descending = _searchView.Descending,
+                Count = MostFound
+            };
+        (_walked, _isWalked) = (null, false);
+        if (filters.Folder is { } within && !Space.Finder.Knows(within))
+        {
+            await WalkAsync(within, filters, place.Query, turn, isNew);
+            return;
+        }
+
+        try
+        {
+            // Each side of each tab stops its own last search, and nobody else's.
+            _searching?.Cancel();
+            var stop = _searching = new CancellationTokenSource();
+            var found = await Task.Run(() =>
+            {
+                try
+                {
+                    return Space.Finder.Engine.Search(filters.ToQuery(place.Query), options, stop.Token);
+                }
+                catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+                {
+                    return null;
+                }
+            });
+            if (found is null || turn != _searches)
+                return;
+            var known = isNew ? [] : _items.Items.ToDictionary(item => item.Path, StringComparer.Ordinal);
+            _found = found;
+            _items.Show(new Arranged([.. found.Rows.Where(row => !row.IsGone).Select(Made)], []), _searchSorted ? _searchView : _searchView with { Sort = (SortKey)(-1) }, isNew);
+            if (_returning is { } visit)
+            {
+                _returning = null;
+                _items.SelectNames(visit.Selected, scroll: false);
+                _items.ScrollToOffset(visit.Offset);
+            }
+
+            ShowMessage();
+            StateChanged?.Invoke();
+
+            Item Made(SearchRow row)
+            {
+                var entry = new Entry(row.Name, row.IsFolder ? -1 : row.Size, row.ModifiedUtc.Ticks, 0,
+                    (row.IsFolder ? Files.EntryFlags.Folder : 0) | (row.IsCloudPlaceholder ? Files.EntryFlags.OnlineOnly : 0));
+                if (!known.TryGetValue(row.Path, out var item))
+                    return new Item(row.Folder, entry) { Matches = row.NameMatches };
+                item.Update(entry);
+                return item;
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            AppDiagnostics.LogError("explorer.search", ex);
+            Failed?.Invoke(Words.T("The search did not work: {0}", ex.Message));
+        }
+    }
+
+    /// <summary>For the line at the bottom.</summary>
+    public string FoundText => _found is not { } found ? _walked is { } walked ? Words.T(walked == 1 ? "{0} result" : "{0} results", Words.Number(walked)) : ""
+        : found.Total == 0 ? "" : found.ExactCount == 0 && found.UsedTypos ? Words.T("Nothing is called exactly that. These are close.")
+        : found.Total > MostFound ? Words.T("The first {0} of {1} results", Words.Number(MostFound), Words.Number(found.Total))
+        : Words.T(found.Total == 1 ? "{0} result" : "{0} results", Words.Number(found.Total));
+
+    private int? _walked;
+
+    /// <summary>A stick or a network folder that the list of files does not know is looked through on the spot.</summary>
+    private async Task WalkAsync(string folder, Filters filters, string text, int turn, bool isNew)
+    {
+        var items = new List<Item>();
+        using var stop = new CancellationTokenSource();
+        var walking = Task.Run(() => FolderSearch.Find(folder, text, filters, MostFound, item => { lock (items) items.Add(item); }, stop.Token));
+        int shown = -1;
+        while (true)
+        {
+            bool isDone = await Task.WhenAny(walking, Task.Delay(shown < 0 ? 100 : 400)) == walking;
+            if (turn != _searches)
+            {
+                stop.Cancel();
+                return;
+            }
+
+            Item[] now;
+            lock (items)
+                now = [.. items];
+            if (now.Length != shown || isDone)
+            {
+                _walked = shown = now.Length;
+                _items.Show(new Arranged(now, []), _searchView with { Sort = (SortKey)(-1) }, isNew);
+                isNew = false;
+                StateChanged?.Invoke();
+            }
+
+            if (!isDone)
+                continue;
+            _isWalked = true;
+            ShowMessage();
+            return;
+        }
+    }
+
+    private bool _isWalked;
+
+    private void FilesChanged()
+    {
+        if (Place.Kind == PageKind.Search && _walked is null && IsVisible && !_items.IsRenaming)
+            _ = SearchAsync(isNew: false);
+    }
+
+    private void PlacesChanged() => Dispatcher.BeginInvoke(() =>
+    {
+        if (Place.Kind == PageKind.Home)
+            ShowHome(isNew: false);
+    });
+
+    // What is shown
+
+    public void Use(ViewSettings view)
+    {
+        switch (Place.Kind)
+        {
+            case PageKind.Folder:
+                Space.Memory.Keep(Place.Path, view);
+                bool columns = view.View == ViewKind.Columns;
+                if (columns != (_columns is not null))
+                {
+                    var chosen = Items.Chosen.Select(item => item.Name).ToList();
+                    UseColumns(columns);
+                    if (columns)
+                    {
+                        _columns!.Open(Place.Path);
+                    }
+                    else
+                    {
+                        _model.Open(Place.Path, view);
+                        SelectWhenThere(chosen);
+                    }
+
+                    PlaceChanged?.Invoke();
+                }
+                else if (_columns is not null)
+                {
+                    _columns.Use(view);
+                }
+                else
+                {
+                    _model.Use(view);
+                }
+
+                break;
+            case PageKind.Search:
+                if ((view.Sort, view.Descending) != (_items.View.Sort, _items.View.Descending))
+                    _searchSorted = true;
+                _searchView = view.View == ViewKind.Columns ? view with { View = ViewKind.Details } : view with { Group = GroupKey.None };
+                _ = SearchAsync(isNew: true);
+                break;
+            case PageKind.Trash:
+                Space.Memory.Keep(Place.Saved, view);
+                ShowTrash(isNew: false);
+                break;
+        }
+
+        StateChanged?.Invoke();
+    }
+
+    public void Refresh()
+    {
+        switch (Place.Kind)
+        {
+            case PageKind.Folder when _columns is not null:
+                _columns.Refresh();
+                break;
+            case PageKind.Folder:
+                _model.Refresh();
+                break;
+            case PageKind.Home:
+                ShowHome(isNew: false);
+                break;
+            case PageKind.Trash:
+                ShowTrash(isNew: false);
+                break;
+            case PageKind.Search:
+                _ = SearchAsync(isNew: false);
+                break;
+        }
+    }
+
+    private void FollowSettings()
+    {
+        _items.ShowsExtensions = Space.Explorer.ShowExtensions;
+        Refresh();
+    }
+
+    /// <summary>The search knows how much is in a folder. Explorers that do not have a list like that have to count it again each time.</summary>
+    private void AskForSize(Item item)
+    {
+        if (!item.IsFolder || item.FolderSize is not null || !Space.Explorer.ShowFolderSizes || _items.View.View != ViewKind.Details || Place.Kind == PageKind.Trash)
+            return;
+        item.FolderSize = -1; // asked for
+        Task.Run(() => Space.Finder.Engine.FolderSize(item.Path)).ContinueWith(size =>
+        {
+            if (size is { IsCompletedSuccessfully: true, Result: { } bytes })
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+                {
+                    item.FolderSize = bytes;
+                    _items.ShowAgain(item);
+                });
+        }, TaskScheduler.Default);
+    }
+
+    private void Open(IReadOnlyList<Item> items, bool elsewhere)
+    {
+        if (Place.Kind == PageKind.Trash)
+            return;
+        var folders = items.Where(item => item.Opens).ToList();
+        if (folders.Count == 1 && items.Count == 1 && !elsewhere)
+        {
+            Go(Location.Folder(folders[0].Path));
+            return;
+        }
+
+        foreach (var folder in folders)
+            ElsewhereRequested?.Invoke(Location.Folder(folder.Path));
+        foreach (var file in items.Where(item => !item.Opens).Take(15)) // nobody wants to open 500 by accident
+            OpenFile(file);
+    }
+
+    private void OpenFile(Item file) => Task.Run(() =>
+    {
+        try
+        {
+            FileActions.Open(file.Path);
+            Space.Finder.Engine.RecordOpened(file.Path, Place.Kind == PageKind.Search ? Place.Query : null);
+        }
+        catch (Exception ex)
+        {
+            Dispatcher.BeginInvoke(() => Failed?.Invoke(ex.Message));
+        }
+    });
+
+    // What stands where the files would be
+
+    private void ShowMessage()
+    {
+        _message.Children.Clear();
+        _message.Visibility = Visibility.Collapsed;
+        if (_columns is not null)
+            return;
+        switch (Place.Kind)
+        {
+            case PageKind.Folder when _model.State == FolderState.Problem:
+                Say(WhyNot(_model.Problem ?? FolderProblem.Other), Words.T(_model.Problem switch
+                {
+                    FolderProblem.Offline => "The other computer does not answer. It may be off, or there is no connection.",
+                    FolderProblem.NotReady => "Put a disk in, or connect the drive again.",
+                    FolderProblem.NoAccess when OperatingSystem.IsMacOS() => "You can allow it in System Settings, under Privacy & Security, Files and Folders.",
+                    _ => ""
+                }), ("Try again", Refresh));
+                break;
+            case PageKind.Folder when _model.State == FolderState.Loading:
+                if (!_slow.IsEnabled && _items.Count == 0)
+                    Say(Words.T("Opening the folder"), "");
+                break;
+            case PageKind.Folder when _model.Shown.Items.Length == 0:
+                Say(Words.T("This folder is empty"), _model.Hidden > 0 ? Words.Count(_model.Hidden, "There is one hidden file.", "There are {0} hidden files.") : "");
+                break;
+            case PageKind.Trash when _items.Count == 0:
+                Say(Words.T("Nothing was deleted"), "");
+                break;
+            case PageKind.Search when _isWalked && _walked == 0:
+                Say(Words.T("Nothing found"), Words.T("Try fewer letters or another word."));
+                break;
+            case PageKind.Search when _found is { Total: 0 }:
+                Say(Words.T("Nothing found"), Space.Finder.Engine.Status.State is EngineState.Scanning or EngineState.Loading ? Words.T("The list of your files is still being made. Try again in a moment.") : Words.T("Try fewer letters or another word."));
+                break;
+        }
+    }
+
+    public static string WhyNot(FolderProblem problem) => Words.T(problem switch
+    {
+        FolderProblem.Gone => "This folder is not there anymore",
+        FolderProblem.NoAccess => "You may not open this folder",
+        FolderProblem.NotReady => "This drive is empty",
+        FolderProblem.Offline => "This place can't be reached",
+        FolderProblem.TooLong => "The way to this folder is too long for this system",
+        _ => "This folder can't be opened"
+    });
+
+    private void Say(string title, string text, (string Name, Action Do)? action = null)
+    {
+        var heading = new TextBlock { Text = title, FontSize = Sizes.Text, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        heading.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        _message.Children.Add(heading);
+        if (text.Length > 0)
+        {
+            var more = new TextBlock { Text = text, FontSize = Sizes.Text, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
+            more.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            _message.Children.Add(more);
+        }
+
+        if (action is { } offered)
+        {
+            var button = new Button { Content = Words.T(offered.Name), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0) };
+            button.Click += (_, _) => offered.Do();
+            _message.Children.Add(button);
+        }
+
+        // An empty folder still takes files and has a menu.
+        _message.IsHitTestVisible = action is not null;
+        _message.Visibility = Visibility.Visible;
+        AutomationProperties.SetName(_message, title);
+    }
+
+    /// <summary>Between columns, where the list itself has no left and right.</summary>
+    protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (_columns is null || Keyboard.Modifiers != ModifierKeys.None || Items.IsRenaming)
+            return;
+        if (e.Key is Key.Left or Key.Right)
+            e.Handled = _columns.Step(e.Key == Key.Right ? 1 : -1);
+    }
+
+    public void FocusItems() => Items.Focus();
+
+    public void Dispose()
+    {
+        Space.SettingsChanged -= FollowSettings;
+        Space.Finder.Changed -= FilesChanged;
+        Places.Changed -= PlacesChanged;
+        _slow.Stop();
+        _columns?.Close();
+        _model.Dispose();
+    }
+}

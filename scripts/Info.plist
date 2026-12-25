@@ -24,9 +24,6 @@
     <string>13.0</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.utilities</string>
-    <!-- In the menu bar only, not in the Dock. -->
-    <key>LSUIElement</key>
-    <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
     <!-- macOS shows these when a folder is read that it guards, and refuses a program that has none. -->

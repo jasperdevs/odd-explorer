@@ -1,5 +1,7 @@
 using System.Windows;
 using OddExplorer.Engine;
+using OddExplorer.Explorer;
+using OddExplorer.Files;
 using OddExplorer.UI;
 using OddSnap.UI;
 
@@ -8,11 +10,12 @@ namespace OddExplorer.Tests;
 /// <summary>Every window of the app, open and filled with made-up files, for the pictures of all of them.</summary>
 internal static class Rooms
 {
-    public static readonly string[] All = ["Search", "SearchEmpty", "SearchNothing", "SearchPicture", "SearchFilter", "SearchLarge", "SearchNarrow", "Settings", "SettingsFolders", "SettingsInside", "SettingsAbout", "Setup", "SetupFiles", "SetupDone", "Space", "SpaceFolders", "SpaceDuplicates", "Rename", "Question"];
+    public static readonly string[] All = ["Search", "SearchEmpty", "SearchNothing", "SearchPicture", "SearchFilter", "SearchLarge", "SearchNarrow", "Settings", "SettingsExplorer", "SettingsFolders", "SettingsInside", "SettingsAbout", "Setup", "SetupFiles", "SetupDone", "Space", "SpaceFolders", "SpaceDuplicates", "Rename", "Question",
+        "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerGroups", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "QuickPicture", "QuickText", "RenameMany", "Exists"];
 
     public static Window Open(string name, MadeUpFiles files)
     {
-        OddSnap.UI.UiScale.Set(name == "SearchLarge" ? 1.4 : 1);
+        OddSnap.UI.UiScale.Set(name is "SearchLarge" or "ExplorerLarge" ? 1.4 : 1);
         var finder = files.Start(contents: name.StartsWith("Settings", StringComparison.Ordinal));
         switch (name)
         {
@@ -25,7 +28,7 @@ internal static class Rooms
                 if (name == "SearchFilter")
                     search.Use(new Filters { Kind = FileKind.Picture, Changed = WhenChanged.Month });
                 return search;
-            case "Settings" or "SettingsFolders" or "SettingsInside" or "SettingsAbout":
+            case "Settings" or "SettingsExplorer" or "SettingsFolders" or "SettingsInside" or "SettingsAbout":
                 files.Settings.LeftOut = [files.PathOf("Downloads")];
                 var settings = new SettingsWindow(files.Service, finder);
                 settings.Show();
@@ -45,16 +48,72 @@ internal static class Rooms
                 if (name == "SpaceDuplicates")
                     _ = space.FindDuplicatesAsync();
                 return space;
+            case var _ when name.StartsWith("Explorer", StringComparison.Ordinal) || name.StartsWith("Quick", StringComparison.Ordinal):
+                return OpenExplorer(name, files);
+            case "RenameMany":
+                string folder = files.PathOf("Pictures/2026 Lake trip");
+                var many = new RenameManyWindow([.. Directory.GetFiles(folder).Select(path => new Item(folder, Folder.Get(path)!.Value))], _ => { });
+                many.Show();
+                many.Set("from the", "at the", number: true);
+                AppThread.Until(() => many.Updated.IsCompleted, "The names were not made.");
+                return many;
+            case "Exists":
+                Entry there = Folder.Get(files.PathOf("Documents/Taxes/Invoice 2026-02 Lindner.txt"))!.Value;
+                var question = new QuestionDialog(new Files.Question(QuestionKind.Exists, there with { Size = 212_400, ModifiedTicksUtc = there.ModifiedTicksUtc + TimeSpan.TicksPerDay * 3 }, files.PathOf("Downloads/x"), there with { Size = 198_100 }, files.PathOf("Documents/Taxes/x"), false, 4), files.PathOf("Documents/Taxes"));
+                question.Show();
+                AppThread.Settle();
+                return question;
             case "Rename":
                 var rename = new RenameDialog(files.PathOf("Documents/Taxes/Invoice 2026-03 Lindner.txt"));
                 rename.Show();
                 AppThread.Settle();
                 return rename;
             default:
-                var question = ThemedConfirmDialog.Create("Delete this?", "Invoice photo.png\n\nYou can get it back from the Recycle Bin.", "Delete", "Cancel");
-                question.Show();
+                var confirm = ThemedConfirmDialog.Create("Delete this?", "Invoice photo.png\n\nYou can get it back from the Recycle Bin.", "Delete", "Cancel");
+                confirm.Show();
                 AppThread.Settle();
-                return question;
+                return confirm;
         }
+    }
+
+    private static Window OpenExplorer(string name, MadeUpFiles files)
+    {
+        var space = files.Space;
+        space.Explorer.ShowPreview = name == "ExplorerPreview";
+        var start = name switch
+        {
+            "ExplorerHome" => Location.Home,
+            "ExplorerGrid" or "ExplorerPreview" or "QuickPicture" => Location.Folder(files.PathOf("Pictures/2026 Lake trip")),
+            "ExplorerList" => Location.Folder(files.Root),
+            "ExplorerGroups" => Location.Folder(files.PathOf("Downloads")),
+            "ExplorerEmpty" => Location.Folder(files.PathOf("Desktop")),
+            _ => Location.Folder(files.PathOf("Documents/Taxes"))
+        };
+        if (name == "ExplorerList")
+            space.Memory.Keep(start.Path, new ViewSettings { View = ViewKind.List });
+        if (name == "ExplorerGrid")
+            space.Memory.Keep(start.Path, new ViewSettings { View = ViewKind.Grid, GridSize = 144 });
+        if (name == "ExplorerColumns")
+            space.Memory.Keep(start.Path, new ViewSettings { View = ViewKind.Columns });
+        if (name == "ExplorerGroups")
+            space.Memory.Keep(start.Path, new ViewSettings { Group = GroupKey.Kind });
+        var window = new ExplorerWindow(space, [start, Location.Folder(files.PathOf("Pictures")), Location.Folder(files.PathOf("Projects/weather-station"))]);
+        window.Show();
+        if (name == "ExplorerNarrow")
+            window.Width = window.MinWidth;
+        if (name == "ExplorerSplit")
+            window.OpenBeside(Location.Folder(files.PathOf("Downloads")));
+        if (name == "ExplorerSearch")
+            window.SearchBox.Text = "invoice";
+        if (name != "ExplorerEmpty")
+            AppThread.Until(() => window.Active.Items.Count > 0, "The folder stayed empty.");
+        AppThread.Settle();
+        if (name is "Explorer" or "ExplorerPreview" or "QuickPicture" or "QuickText" or "ExplorerColumns")
+            window.Active.Items.Select([window.Active.Items.Items[0]]);
+        if (!name.StartsWith("Quick", StringComparison.Ordinal))
+            return window;
+        window.ShowQuickPreview();
+        AppThread.Until(() => window.Quick!.View.HasContent, "Nothing was shown.");
+        return window.Quick!;
     }
 }

@@ -56,3 +56,10 @@ From `odd-suite/design`, and why. Rules that are missing there are marked, so th
 | Missing: contrast themes | Every surface has the same color there, so what is chosen could not be told apart. It gets an outline of 2 in the highlight color: file, tab, place, filter, switched-on button (`UI/Marks.cs`) |
 | Missing: things chosen in a list | 24 % of the accent, 12 % when the list does not have the keyboard |
 | On a Mac 46 above the first line of the sidebar | The same in Settings. In the main window the sidebar goes from top to bottom, beside the tabs |
+
+## For OddSnap
+
+Found here, and to be fixed there, because the toolkit is theirs:
+
+- On a Linux desktop that does not blend windows (X11 without a compositor) the round corners of menus and lists are black.
+  `HostApp` asks for a see-through window without looking at `Desktop.Current.BlendsWindows`, as `WindowHost` does.

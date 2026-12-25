@@ -1,23 +1,31 @@
-20261225-170626
-shell mkdir -p Mv /dev/shm/in Job; cp -r Photos Mv/pics; (cd Mv/pics; md5sum *) | md5sum
+20261225-170814
+shell mkdir Huge; cd Huge; for i in $(seq -f %05g 50000); do echo x$i > "item $i.txt"; done; ls | wc -l
 key Ctrl+L
-type /home/runner/Files/Mv
+type /home/runner/Files/Huge
 key Enter
-wait 700
+key End
+key Home
+wheel 700 500 -10
+wheel 700 500 -30
+type item 25000
 key Ctrl+A
-key Ctrl+X
+key Escape
+click 1257 199
+wait 500
+click 1257 199
+wait 500
+click 937 199
+wait 500
+click 400 199
+shell for i in $(seq 300); do echo n > "Huge/AAA $i.txt"; done; mv "Huge/item 00001.txt" "Huge/Huge first.txt"; rm "Huge/item 00003.txt"
+wait 800
+key Ctrl+Home
 key Ctrl+L
-type /dev/shm/in
+type /home/runner/Files/Photos
 key Enter
-wait 700
-key Ctrl+V
-shell pkill -9 -x OddExplorer; echo src $(ls Mv/pics | wc -l) dst $(ls /dev/shm/in/pics | wc -l) names $( (ls Mv/pics; ls /dev/shm/in/pics) | sort -u | wc -l); ls -A Mv /dev/shm/in
-start
-wait 2000
-click 967 734
-wait 5000
-shell echo src $(ls Mv/pics | wc -l) dst $(ls /dev/shm/in/pics | wc -l); ls -A Mv /dev/shm/in; (cd /dev/shm/in/pics; md5sum *) | md5sum
-key Ctrl+Z
-wait 4000
-shell echo src $(ls Mv/pics | wc -l) dst $(ls /dev/shm/in/pics | wc -l); ls -A Mv /dev/shm/in; (cd Mv/pics; md5sum *) | md5sum
-wait 1
+key Ctrl+Shift+2
+wait 100
+wait 1500
+wheel 700 500 -20
+wait 100
+wait 1200

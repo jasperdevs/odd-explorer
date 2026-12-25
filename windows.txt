@@ -1,35 +1,24 @@
-20261225-192938
-key Ctrl+L
-type %USERPROFILE%\Files\Words
-key Enter
-wait 800
-key End
-key Ctrl+D
-wait 1200
-key Ctrl+Z
-wait 900
-key Ctrl+Shift+C
-wait 900
-key Home
-key Down
-key Shift+Down
-key Shift+Down
-key F2
-wait 1200
-type Trip photo
-wait 900
-key Enter
-wait 1200
-key Ctrl+Z
-wait 900
-key F2
-type a/b
-wait 900
+20261225-193040
 key Escape
 wait 500
+key Escape
+key Ctrl+L
+type %USERPROFILE%\Files\Mixed
+key Enter
+wait 900
+click 1174 130
+wait 900
+key Escape
+drag 938 170 780 170
+wait 900
 key Win+Shift+F
-wait 1500
-type beach 1
-wait 1200
-key Down
-wait 800
+wait 900
+type beach
+wait 900
+click 547 176
+wait 900
+click 1450 176
+click 1010 176
+wait 900
+key Escape
+wait 600

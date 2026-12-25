@@ -1,34 +1,17 @@
-20261225-190748
-key Ctrl+L
-type ~/Files/Photos
-key Enter
-wait 1500
-right 1000 197
-click 1054 490
-wait 600
-right 1000 197
-click 1054 425
-wait 1000
-drag 1000 197 500 197
-wait 1000
-click 1174 160
-click 1231 417
-wait 1000
-key Escape
-key Escape
+20261225-190845
 key Ctrl+2
 wait 1000
 wheel 700 500 3 Ctrl
-wait 1000
-wheel 700 500 6 Ctrl
+wait 3000
+key PageDown
 wait 1500
-wheel 700 500 -12 Ctrl
-wait 1000
+key PageUp
+wait 1500
 key Ctrl+4
 wait 1000
-key Ctrl+3
+click 470 300
 wait 1000
-key Alt+Up
-wait 1000
-key Alt+Left
-wait 1000
+key Ctrl+1
+wait 800
+click 1174 160
+wait 800

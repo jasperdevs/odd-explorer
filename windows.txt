@@ -1,14 +1,15 @@
-20261225-162013
-shell mkdir Job,Job/Alpha,Job/Beta | Out-Null; 1..6 | % { "note number $_" | sc "Job/note$_.txt" }; $r=[Random]::new(1); $b=[byte[]]::new(3000000); $r.NextBytes($b); [IO.File]::WriteAllBytes("$pwd/Job/data.bin",$b); copy Photos/* Job/Alpha -ErrorAction SilentlyContinue; (ls Job/Alpha).Count; (ls -r Job -file | Get-FileHash).Count
-key Ctrl+L
-type C:\Users\runneradmin\Files\Job
-key Enter
+20261225-162109
+shell 1..6 | % { "note number $_" | Set-Content "Job/note$_.txt" }; (ls Job/Alpha).Count; ls Job | % Name
+wait 5000
+click 420 420
 key Ctrl+Shift+N
-wait 500
-type My new folder
+type Second one
 key Enter
+key Ctrl+A
 key F2
-type Renamed folder
-key Enter
-key Ctrl+Z
-key Ctrl+Y
+key Escape
+click 420 560
+click 480 580 Ctrl
+right 480 580
+key Escape
+key F2

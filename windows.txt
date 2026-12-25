@@ -1,24 +1,28 @@
-20261225-165959
-click 900 666
-click 900 666
+20261225-170324
+shell mkdir Mv,D:/in,Job | Out-Null; Copy-Item -r Photos Mv/pics; "$((ls Mv/pics).Count)"; (ls Mv/pics | % { $_.Name + (Get-FileHash $_ -a MD5).Hash }) | Set-Content $HOME/before.txt; (Get-FileHash $HOME/before.txt).Hash
+key Ctrl+L
+type C:\Users\runneradmin\Files\Mv
+key Enter
 wait 1500
-click 1241 131
-wait 900
-move 700 600
-click 1241 131
-wait 900
-move 700 600
-click 1241 131
-wait 900
-move 700 600
-click 1207 131
-wait 900
-move 700 600
-click 1207 131
-wait 900
-move 700 600
-click 1275 131
-wait 900
-key Escape
-click 294 99
-wait 900
+key Ctrl+A
+key Ctrl+X
+key Ctrl+L
+type D:\in
+key Enter
+wait 1500
+key Ctrl+V
+shell Stop-Process -Name OddExplorer -Force; "src $((ls Mv/pics -ea 0).Count) dst $((ls D:/in/pics -ea 0).Count)"; ls -force D:/in | % Name; "names " + @((ls Mv/pics -ea 0 | % Name) + (ls D:/in/pics -ea 0 | % Name) | sort -unique).Count
+start
+wait 2500
+click 967 714
+wait 700
+click 967 714
+wait 700
+click 967 714
+wait 5000
+wait 3000
+shell "src $((ls Mv/pics -ea 0).Count) dst $((ls D:/in/pics -ea 0).Count)"; ls -force Mv,D:/in | % Name; (ls D:/in/pics | % { $_.Name + (Get-FileHash $_ -a MD5).Hash }) | Set-Content $HOME/after.txt; (Get-FileHash $HOME/after.txt).Hash
+key Ctrl+Z
+wait 6000
+shell "src $((ls Mv/pics -ea 0).Count) dst $((ls D:/in/pics -ea 0).Count)"; ls -force Mv,D:/in | % Name; (ls Mv/pics | % { $_.Name + (Get-FileHash $_ -a MD5).Hash }) | Set-Content $HOME/after2.txt; (Get-FileHash $HOME/after2.txt).Hash
+wait 1

@@ -765,9 +765,27 @@ What they say:
 - These programs do not wait for the disk, and since December 25, 2026 neither does OddExplorer's copy: it does that behind the job. On Windows the
   10,000 files were on the disk after 13.9 s, the 1 GB after 6.6 s and the mixed files after 12.3 s. If somebody pulls the plug before that,
   OddExplorer looks at the copies at the next start; the others do not.
-- A move to another drive waits for the disk before it deletes anything, so it is much slower: 83.5 s on Windows for the 10,000 files, 11.0 s for the
-  1 GB. How long the others take for that was not measured.
 - Before that change the same copies took 84.0, 6.46 and 23.9 s on Windows (run 51766663478).
+
+### Moving to another drive
+
+From C: to D: on the same kind of machine, run 51792567071 on `next`, December 25, 2026. The middle of 3 rounds, with the lowest and the highest in
+brackets. The runners with Linux and macOS had no second drive, so `mv` was not measured.
+
+| Windows Server (10.0.26100) | OddExplorer | Explorer | robocopy /MOVE |
+|---|---|---|---|
+| 2,000 files of 4 KB | 1.48 (1.38 to 2.27) | 6.45 (6.28 to 7.35) | 1.66 (1.41 to 1.78) |
+| 10,000 files of 4 KB | 8.11 (7.81 to 8.68) | 32.79 (32.55 to 33.43) | 8.03 (6.85 to 9.11) |
+| 1 file of 1 GB | 6.14 (6.14 to 6.16) | 0.33 (0.32 to 0.34) | 0.34 (0.33 to 0.37) |
+| 3,000 mixed files | 8.03 (7.43 to 8.17) | 10.22 (10.12 to 10.47) | 1.84 (1.83 to 1.88) |
+
+- OddExplorer deletes an original only when its copy is on the disk and was read back. **With small files it still takes a quarter of the time of
+  Explorer**, about as long as robocopy.
+- **With one large file it is much slower**: of about 6 s, 3.8 s are the wait for the disk and 2.0 s are reading, mostly reading the copy back. The
+  0.33 s of Explorer are too short to write 1 GB to that disk, so it does not seem to wait. The same wait makes the mixed files slower than robocopy.
+- Up to run 51779996888 a move flushed every file by itself. Since then many files are flushed together. To a second folder on C: that only counts as
+  another drive, one round each, before and after: 2,000 files 15.4 and 5.4 s, 10,000 files 83.5 and 35.9 s, 1 GB 11.0 and 8.8 s, mixed files 23.3
+  and 17.2 s.
 
 ## Finding duplicates
 

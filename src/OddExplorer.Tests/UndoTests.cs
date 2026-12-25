@@ -33,6 +33,13 @@ public class UndoTests
         AppThread.Wait(100);
     }
 
+    private static void Says(ExplorerWindow window, string words)
+    {
+        for (int i = 0; i < 400 && window.Said != words; i++)
+            AppThread.Wait(25);
+        Assert.Equal(words, window.Said);
+    }
+
     private static void GoTo(ExplorerWindow window, Location place)
     {
         window.Active.Go(place);
@@ -57,11 +64,11 @@ public class UndoTests
     public void WhenAllWasSkippedNothingWasCopied() => With("Documents/Taxes", (window, files) =>
     {
         string[] copies = CopyTwo(window, files);
-        Assert.True(window.OffersUndo);
+        AppThread.Until(() => window.OffersUndo, "Undo is not offered.");
         window.AnswerForTests = question => question.Answer(Choice.Skip);
         window.Commands.Paste();
         Finished(files, 2);
-        Assert.Equal("Nothing was changed", window.Said);
+        Says(window, "Nothing was changed");
         Assert.False(window.OffersUndo);
         Assert.All(copies, copy => Assert.True(File.Exists(copy)));
     });
@@ -83,7 +90,7 @@ public class UndoTests
         Finished(files, 2);
         Assert.Equal(1, asked);
         Assert.Equal(JobState.Canceled, files.Space.Jobs.All[1].State);
-        Assert.Equal("Stopped", window.Said);
+        Says(window, "Stopped");
     });
 
     [Fact]
@@ -101,13 +108,13 @@ public class UndoTests
         window.Commands.Undo();
         Finished(files, 2);
         Assert.All(copies, copy => Assert.False(File.Exists(copy)));
-        Assert.Equal("Undone: copying 2 files to Letters", window.Said);
+        Says(window, "Undone: copying 2 files to Letters");
         // It was a slip after all.
-        Assert.True(window.OffersUndo);
+        AppThread.Until(() => window.OffersUndo, "Undo is not offered.");
         window.TakeBack();
         Finished(files, 3);
         Assert.All(copies, copy => Assert.True(File.Exists(copy)));
-        Assert.Equal("Done again: copying 2 files to Letters", window.Said);
+        Says(window, "Done again: copying 2 files to Letters");
     });
 
     [Fact]
@@ -152,7 +159,7 @@ public class UndoTests
         window.Address.StartTyping(typed);
         window.Address.Enter(typed);
         AppThread.Until(() => window.Said.Length > 0, "Nothing is said.");
-        Assert.Equal($"There is no {typed}", window.Said);
+        Says(window, $"There is no {typed}");
         Assert.True(window.Address.IsTyping);
         Assert.True(Finder.Same(files.PathOf("Documents/Taxes"), window.Active.Folder!));
         Assert.True(window.Active.Items.Count > 0);

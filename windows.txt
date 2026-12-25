@@ -1,5 +1,6 @@
-20261225-161822
-click 855 357
+20261225-161918
+key Win+Shift+F
+type copy
 key Escape
 click 900 666
-shell Get-ChildItem | Select Name,Length | ft -auto; pwd
+wait 1500

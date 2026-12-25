@@ -85,6 +85,11 @@ points, excluded folders and online-only cloud folders are listed as entries and
   does not ask again.
 - Names and paths cross the border as UTF-16, as the system gave them, so a name that is no proper text stays
   whole.
+- On Linux a name is any bytes. A byte that is no text is kept as half a sign, U+DC00 and the byte, the same way as in
+  `src/OddExplorer.Files` (`Libc`), and becomes that byte again when the disk is asked. So two names that differ
+  only there stay two files, and folders with such names are read. .NET cannot ask for such a path (it asks with
+  U+FFFD and hears "not there"): `DiskNow` lets Rust ask (`disk_look`), or the file would leave the index as soon as
+  its row is shown.
 - `ReadingFoldersTests` reads awkward files (long paths, names that end in a dot, names that are no text, links in
   a circle, folders without rights) and holds every entry against what .NET's own listing sees.
 - The scan says how many entries it has read ten times a second (`EngineStatus.ScannedEntries`). It does not say
@@ -118,6 +123,12 @@ runs while nothing happens.
   and costs about as much as a listing.
 - A watcher that dies (drive unplugged) is dropped and the root is scanned, which starts a new one. If that fails
   again within a minute the root is left to the look every few minutes instead of scanning in a circle.
+- On Linux the watches are set up beside the first scan of a root, not before it (`WatchBesideFirstScan`): both
+  walk the whole tree, and nothing could be found until the first walk was through. What changed before a folder was
+  watched is caught up with right after, and then every folder is listed once more in the background, as after
+  every start. Where folder times cannot be trusted, the watching still comes first.
+- A changed name that is no text arrives with U+FFFD in it. Then the names of its folder are read again
+  (`LookAgainIn`). A folder whose own name is no text cannot be watched by .NET: what changes in it is seen by the next scan.
 - When is an entry gone? A stick that is pulled out, a computer on the network that is off and a root that was
   moved away all answer "not there" or an error for every file on them. Taking that for "deleted" threw the files out
   of the index one by one, as fast as the list on the screen asked about its rows, and a later catching up did not

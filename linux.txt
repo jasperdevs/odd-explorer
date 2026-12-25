@@ -1,10 +1,7 @@
-20261225-202937
-shell ls
-shell ls Looks Mixed Pictures 2>/dev/null | head -c 600
-key Super+Up
-double 1280 40
-click 640 250
-key Ctrl+L
-type ~/Files
-key Enter
-wait 1500
+20261225-203041
+double 900 118
+wait 500
+key Alt+Left
+key Alt+Right
+key Alt+Up
+wait 500

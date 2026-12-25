@@ -1,21 +1,39 @@
-20261225-172036
-shell which xdotool wmctrl xwininfo xprop; w=$(xdotool search --onlyvisible --name . | tail -1); xdotool windowsize $w 300 700
-wait 800
-click 420 232
-key Alt+Enter
-wait 600
+20261225-172118
+key Ctrl+L
+type "/home/runner/Files/Kinds"
+key Enter
+wait 700
+key Ctrl+L
+type /home/runner/nope/nothing
+key Enter
 wait 900
-shell xdotool search --onlyvisible --name . | while read w; do xdotool getwindowname $w; xdotool getwindowgeometry $w; done | tr '\n' ' '
-wait 1
-shell for w in $(xdotool search --onlyvisible --name .); do xdotool windowsize $w 1164 725; done
-wait 800
-click 420 296
-wait 400
-key Alt+Enter
-wait 1500
-wait 1
-right 420 296
-wait 500
-click 500 700
-wait 1500
-wait 1
+key Escape
+key Ctrl+L
+type /root
+key Enter
+wait 900
+key Escape
+key Ctrl+L
+type /home/runner/Files/Kinds/i pack.zip
+key Enter
+wait 900
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+wait 600
+key Ctrl+Shift+T

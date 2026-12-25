@@ -1,14 +1,9 @@
-20261225-164318
-shell ps aux | grep -i odd | grep -v grep | cut -c1-160 | head
-key Ctrl+V
-wait 1000
-shell pkill -9 -if oddexplorer; sleep 1; ps aux | grep -i oddexpl | grep -v grep | wc -l; ls -lA Big/dst | head -5
-wait 1000
-start
-wait 2500
-shell ls -lA Big/dst | head -4
-wait 3000
-wait 5000
+20261225-170003
+click 900 713
+click 900 713
+wait 1500
+click 1241 160
+wait 900
+click 1241 160
+shell ps -eo pid,comm,args | grep -i odd | grep -v "grep\|bash" | cut -c1-200; mkdir -p Big/src Big/dst; head -c 6G /dev/urandom > Big/src/movie.bin; for i in $(seq 200); do echo small $i > Big/src/s$i.txt; done; sha1sum Big/src/movie.bin | cut -c1-12
 wait 1
-wait 1
-shell ls -lA Big/dst | head -4; ls -A Big/dst | wc -l; sha1sum Big/*/movie.bin

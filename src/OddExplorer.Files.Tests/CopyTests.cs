@@ -14,6 +14,7 @@ public class CopyTests
     public void Copies_a_tree_exactly(bool otherDrive)
     {
         using var bench = new Bench();
+        bench.Disk.RealFlush = true;
         var temp = bench.Temp;
         temp.File("from/a.txt", "hello", When);
         temp.File("from/empty", "");
@@ -132,6 +133,22 @@ public class CopyTests
         Assert.False(temp.Has("from"));
         Assert.True(Folder.Get(temp["drive/from/out"])!.Value.IsLink);
         Assert.Equal("do not touch", temp.Text("outside/precious.txt"));
+    }
+
+    [Fact]
+    public void A_folder_that_is_gone_is_told_as_gone()
+    {
+        using var bench = new Bench();
+        string a = bench.Temp.File("a", "a");
+        Assert.Equal(ProblemKind.Gone, Assert.Single(bench.Run(bench.Jobs.Copy([a], bench.Temp["nowhere"])).Problems).Kind);
+        Assert.Equal(ProblemKind.Gone, Assert.Single(bench.Run(bench.Jobs.Copy([bench.Temp["none"]], bench.Temp.Root)).Problems).Kind);
+        Assert.Equal(ProblemKind.Gone, Assert.Single(bench.Run(bench.Jobs.NewFile(bench.Temp["nowhere"], "x")).Problems).Kind);
+        // Undo makes the folder again, when the thing was in it.
+        bench.Temp.File("d/x", "x");
+        bench.Fine(bench.Jobs.Move([bench.Temp["d/x"]], bench.Temp.Folder("to")));
+        Directory.Delete(bench.Temp["d"]);
+        bench.Fine(bench.Jobs.Undo());
+        Assert.Equal("x", bench.Temp.Text("d/x"));
     }
 
     [Fact]

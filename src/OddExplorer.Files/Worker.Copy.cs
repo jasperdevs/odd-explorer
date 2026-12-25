@@ -40,6 +40,7 @@ internal sealed partial class Worker
 
     private sealed record Arrival(string Source, Info Before, string Target, Entry After, Item Again);
 
+    private readonly Crew _crew = new(SideBySide);
     private readonly List<FileCopy> _batch = [];
     private long _batchBytes;
     private readonly List<Action> _afterBatch = [];
@@ -99,7 +100,7 @@ internal sealed partial class Worker
         if (slow.Count > 0) CopyAll(slow);
         // Folders that an earlier job had to leave because something was still in them.
         foreach (string left in job.EmptyFolders)
-            try { if (_disk.Look(left) is { Entry.IsRealFolder: true } && _disk.DeleteEmptyFolder(left)) Record(new Done(Did.Emptied, left)); } catch (DiskException) { }
+            try { if (_disk.Look(left) is { Entry.IsRealFolder: true }) RemoveEmptied(left); } catch (DiskException) { }
         _rest = [];
     }
 
@@ -323,8 +324,7 @@ internal sealed partial class Worker
             catch (IOException e) { Fail(e, path, retry); }
         }
         if (slow.Count > before) _emptied.Add((source, again, false));   // something inside is on another drive: later
-        else if (_disk.DeleteEmptyFolder(source)) Record(new Done(Did.Emptied, source));
-        else Leftover.Add(source);
+        else if (!RemoveEmptied(source)) Leftover.Add(source);
         if (top) job.AddResult(target);
         job.Progress(1, 0);
     }
@@ -521,6 +521,12 @@ internal sealed partial class Worker
             if (tree == null) _trees.Add(own = tree = new Tree(source, target));
             tree.Digest.Add(tree.Relative(target), new Entry(name, -1, 0, 0, EntryFlags.Folder));
         }
+        else if (tree == null && _unfinished.Remove(target, out var begun))
+        {
+            journal.Folder(source, target, true, true);
+            Actions.Remove(begun);
+            _trees.Add(own = tree = new Tree(source, target) { Digest = begun.Digest });
+        }
         if (_move) _touched.Add(folder);
 
         // A new folder is empty, so names can only meet when the drive takes two of them for one.
@@ -586,8 +592,7 @@ internal sealed partial class Worker
             catch (IOException e) { file.Error = e; file.Part?.Dispose(); file.Part = null; }
         }
         if (files.Count == 1) { One(files[0]); return; }
-        try { Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = SideBySide }, One); }
-        catch (AggregateException e) when (e.InnerExceptions.Any(i => i is OperationCanceledException)) { throw new OperationCanceledException(); }
+        _crew.Each(files, One);
     }
 
     /// <summary>
@@ -611,8 +616,10 @@ internal sealed partial class Worker
 
             var good = files.Where(f => f.Part != null).ToList();
             SideBy([.. good.Where(f => f.Old == null)], f => f.Part!.Place(f.Target));   // a name that is taken by now: see below
+            // Closed at once: a question can stay open for long, and what has its name should be usable meanwhile.
+            SideBy([.. good.Where(f => f.Part?.Placed == true)], f => f.Part!.Dispose());
             foreach (var file in good.Where(f => f.Part != null && !f.Part.Placed))
-                try { PlaceCarefully(file); }
+                try { PlaceCarefully(file); if (file.Part!.Placed) file.Part.Dispose(); }
                 catch (IOException e) { file.Error = e; }
             SideBy(good, f => f.Part?.Dispose());   // from here on it is an ordinary file
             SideBy([.. good.Where(f => f.Part?.Placed == true)], f => f.After = _disk.Need(f.Target).Entry);
@@ -834,7 +841,7 @@ internal sealed partial class Worker
                 CheckLarge();
                 long at = file.Read + count;
                 byte[] into = next;
-                ahead = count < Block ? null : Task.Run(() => Fill(source, at, into.AsSpan(0, Block)));
+                ahead = count < Block ? null : _crew.Start(() => Fill(source, at, into.AsSpan(0, Block)));
                 if (check) hash.Add(now.AsSpan(0, count));
                 part.Write(file.Read, now.AsSpan(0, count));
                 file.Read += count;
@@ -937,22 +944,18 @@ internal sealed partial class Worker
         foreach (string folder in _touched) { job.Check(); _disk.FlushFolder(folder); }
         var gone = new List<Arrival>(_arrived);
         var problems = new System.Collections.Concurrent.ConcurrentQueue<(DiskException, Arrival)>();
-        try
+        _crew.Each(gone, one =>
         {
-            Parallel.ForEach(gone, new ParallelOptions { MaxDegreeOfParallelism = SideBySide }, one =>
-            {
-                job.Check();
-                try { RemoveOriginal(one); }
-                catch (DiskException e) { problems.Enqueue((e, one)); }
-            });
-        }
-        catch (AggregateException e) when (e.InnerExceptions.Any(i => i is OperationCanceledException)) { throw new OperationCanceledException(); }
+            job.Check();
+            try { RemoveOriginal(one); }
+            catch (DiskException e) { problems.Enqueue((e, one)); }
+        });
         foreach (var (error, one) in problems) Fail(error, one.Source, one.Again);
         // From the inside out. A folder with something left in it stays.
         foreach (var (path, again, inTree) in _emptied.OrderByDescending(e => e.Path.Length).ToList())
         {
             job.Check();
-            try { if (!_disk.DeleteEmptyFolder(path)) Leftover.Add(path); else if (!inTree) Record(new Done(Did.Emptied, path)); }
+            try { if (!RemoveEmptied(path, !inTree)) Leftover.Add(path); }
             catch (DiskException e) { Fail(e, path, again); }
         }
         _emptied.Clear();

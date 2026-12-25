@@ -57,11 +57,10 @@ internal sealed class FreedesktopTrash : ITrash
         return true;
     }
 
-    private static bool CanMakeIn(string folder)
+    private static unsafe bool CanMakeIn(string folder)
     {
-        // Only trying tells it for certain; Put does that and answers null.
-        try { return OperatingSystem.IsWindows() || (File.GetUnixFileMode(folder) & (UnixFileMode.OtherWrite | UnixFileMode.GroupWrite | UnixFileMode.UserWrite)) != 0; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        if (OperatingSystem.IsWindows()) return true;
+        fixed (byte* path = Libc.Bytes(folder)) return Libc.access(path, 2 | 1) == 0;   // write and enter
     }
 
     public bool Works(string path) => For(path, false) != null;
@@ -155,7 +154,12 @@ internal sealed class FreedesktopTrash : ITrash
         var deleted = DateTime.MinValue;
         try
         {
-            foreach (string line in File.ReadAllLines(Paths.Raw(note)))
+            // Through our own calls: .NET cannot open a file whose name is no text.
+            using var file = _disk.Open(note);
+            byte[] data = new byte[(int)Math.Min(file.Info.Size, 1 << 16)];
+            int length = 0;
+            for (int read; length < data.Length && (read = file.Read(length, data.AsSpan(length))) > 0;) length += read;
+            foreach (string line in Encoding.UTF8.GetString(data, 0, length).Split('\n'))
             {
                 if (from == null && line.StartsWith("Path=")) from = Decode(line[5..].Trim());
                 else if (line.StartsWith("DeletionDate=") && DateTime.TryParse(line[13..].Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal | DateTimeStyles.AdjustToUniversal, out var when)) deleted = when;

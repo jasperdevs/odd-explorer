@@ -30,9 +30,11 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
 
         var parts = new List<HalfCopy>();
         var replacing = new HashSet<string>();
-        var kept = new Dictionary<string, (string Original, string Final, int Since)>();
+        var kept = new Dictionary<string, (string Original, string Final, int Since, string Replaced)>();
         var undoneBy = new Dictionary<int, int>();
         var moves = new List<(bool Rename, string From, string To)>();
+        var wasKept = new HashSet<string>();
+        var emptied = new List<string>();
         var trashed = new List<string>();
         var folders = new List<(string From, string To)>();
         string folder = "", sourceFolder = "";
@@ -43,11 +45,17 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
                 case "D": (folder, sourceFolder) = (f[1], f[2]); break;
                 case "P": parts.Add(new HalfCopy(Paths.Join(folder, f[1]), Paths.Join(sourceFolder, f[2]), Paths.Join(folder, f[3]))); break;
                 case "R": replacing.Add(f[1]); break;
-                case "K": kept[f[1]] = (f[2], f[3], Step.Actions.Count); break;
+                case "Z": emptied.Add(f[1]); break;
+                case "K": wasKept.Add(f[1]); kept[f[1]] = (f[2], f[3], Step.Actions.Count, f[4]); break;
                 case "k": kept.Remove(f[1]); break;
                 case "I": moves.Add((f[1] == "r", f[2], f[3])); break;
                 case "T": trashed.Add(f[1]); break;
-                case "B": Step.Folders[f[2]] = f[3] == "1"; if (f[4] == "1") folders.Add((f[1], f[2])); break;
+                case "B":
+                    Step.Folders[f[2]] = f[3] == "1";
+                    if (f[4] != "1") break;
+                    folders.Add((f[1], f[2]));
+                    Step.Actions.RemoveAll(a => a.What == Files.Did.Made && a.Path == f[2] || a.What == Files.Did.Carried && a.Other == f[2]);   // begun before, and going on now
+                    break;
                 case "A": Step.Actions.Add(Journal.ToDone(f)); break;
                 case "X": if (Step.Actions.Count > 0) Step.Actions.RemoveAt(Step.Actions.Count - 1); break;
                 case "U": int index = int.Parse(f[1], CultureInfo.InvariantCulture); Undone.Add(index); undoneBy[Step.Actions.Count - 1] = index; break;
@@ -57,10 +65,10 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
 
         // A circle of names that was cut in the middle: the others have moved up already, and both names of the one that stands aside are taken.
         // They go back, the last one first, until its own name is free again.
-        foreach (var (at, (original, final, since)) in kept)
+        foreach (var (at, (original, final, since, _)) in kept)
         {
             if (original == final || Look(at) == null || Look(final) == null) continue;
-            if (moves.Count > 0 && moves[^1] is { Rename: true } last && Look(last.From) == null && Look(last.To) != null && !Step.Actions.Any(a => a.What == Files.Did.Renamed && a.Path == last.From && a.Other == last.To))
+            if (moves.Count > 0 && moves[^1] is { Rename: true } last && !wasKept.Contains(last.From) && Look(last.From) == null && Look(last.To) != null && !Step.Actions.Any(a => a.What == Files.Did.Renamed && a.Path == last.From && a.Other == last.To))
                 disk.Rename(last.To, last.From);
             for (int i = Step.Actions.Count - 1; i >= since && Look(original) != null; i--)
             {
@@ -77,11 +85,20 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
         var newFolders = new HashSet<string>(folders.Select(f => f.To));
         void Did(Done done) { if (!OnlyLeftovers) Step.Actions.Add(done); }
 
-        foreach (var (at, (original, final, _)) in kept)
+        if (!OnlyLeftovers) FindTrashed();
+
+        // Before the names that were kept free for a moment are filled again.
+        foreach (var (rename, from, to) in moves)
+            if (!wasKept.Contains(from) && !renamed.Contains((from, to)) && Look(from) == null && Look(to) != null)
+                Did(new Done(rename ? Files.Did.Renamed : Files.Did.Moved, from, to));
+
+        foreach (var (at, (original, final, _, replaced)) in kept)
         {
+            if (replaced != "" && FinishReplacing(at, final, replaced)) continue;
             if (Look(at) == null)
             {
-                if (original != final && Look(original) == null && Look(final) != null) Did(new Done(Files.Did.Renamed, original, final));
+                // Gone from here, and on its way to the last name: it has arrived.
+                if (moves.Any(m => m.From == at && m.To == final) && Look(final) != null) Did(new Done(Files.Did.Renamed, original, final));
                 continue;
             }
             // First where it was going, then where it came from, then beside that. When it was to be replaced both are the same.
@@ -113,21 +130,35 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
         foreach (var (from, to) in folders)
             if (!known.Contains(to) && Digest.Of(disk, to) is { } digest) Did(carries ? new Done(Files.Did.Carried, from, to, digest) : new Done(Files.Did.Made, to, null, digest));
 
-        foreach (var (rename, from, to) in moves)
-            if (!renamed.Contains((from, to)) && Look(from) == null && Look(to) != null)
-                Did(new Done(rename ? Files.Did.Renamed : Files.Did.Moved, from, to));
+        foreach (string gone in emptied)
+            if (Look(gone) == null && !Step.Actions.Any(a => a.What == Files.Did.Emptied && a.Path == gone)) Did(new Done(Files.Did.Emptied, gone));
 
-        var unknown = trashed.Where(p => !inTrash.Contains(p) && Look(p) == null).ToList();
-        if (unknown.Count > 0)
+        Step.Count = Math.Max(1, Step.Work.Count);
+        Step.FirstName = Step.Work.Count > 0 ? Paths.Name(Step.Work[0].Source) : "";
+        return true;
+
+        // Somebody agreed that this file goes when the new one is there, and it is there: whole, with its name, and only the last step is missing.
+        bool FinishReplacing(string at, string target, string replaced)
         {
+            if (Look(at) is not { } old || $"{old.Size} {old.Modified}" != replaced || Look(target) is not { Entry.IsRealFolder: false } there) return false;
+            bool copied = parts.Any(p => p.Target == target && replacing.Contains(p.At) && Look(p.At) == null && Look(p.Source) is { } s && s.Size == there.Size && Math.Abs(s.Modified - there.Modified) <= 2 * TimeSpan.TicksPerSecond);
+            bool moved = moves.Any(m => m.To == target && Look(m.From) == null);
+            if (!copied && !moved) return false;
+            try { disk.FlushFolder(Paths.Parent(target)!); disk.DeleteFile(at, old); } catch (DiskException) { return false; }
+            Did(new Done(Files.Did.Final, target));
+            return true;
+        }
+
+        void FindTrashed()
+        {
+            // Before the new files: what was put away made room for one of them, and Undo goes backwards.
+            var unknown = trashed.Where(p => !inTrash.Contains(p)).ToList();
+            if (unknown.Count == 0) return;
             IReadOnlyList<TrashedItem> all = [];
             try { all = trash.List(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             foreach (string gone in unknown)
                 if (all.Where(t => t.From == gone && t.DeletedUtc >= Step.StartedUtc.AddSeconds(-5)).MaxBy(t => t.DeletedUtc) is { } item) Did(new Done(Files.Did.Trashed, gone, item.Path));
         }
-        Step.Count = Math.Max(1, Step.Work.Count);
-        Step.FirstName = Step.Work.Count > 0 ? Paths.Name(Step.Work[0].Source) : "";
-        return true;
     }
 
     private Info? Look(string at) => disk.Look(at);

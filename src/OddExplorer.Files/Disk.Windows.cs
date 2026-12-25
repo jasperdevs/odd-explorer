@@ -193,7 +193,7 @@ internal sealed unsafe class WindowsDisk : Disk
         // The room for this person in this folder, which can be less than the drive has.
         if (!GetDiskFreeSpaceEx(Paths.Raw(folder), out long free, out long total, out _) && !GetDiskFreeSpaceEx(root, out free, out total, out _)) free = total = long.MaxValue;
         string kind = new(format);
-        ulong id = LookThrough(folder)?.Volume ?? serial;
+        ulong id = (LookThrough(folder) ?? LookThrough(root))?.Volume ?? serial;   // the folder itself may be missing
         bool capitals = false;
         using (var handle = CreateFile(Paths.Raw(folder), ReadAttributes, ShareAll, 0, OpenExisting, BackupSemantics, 0))
         {

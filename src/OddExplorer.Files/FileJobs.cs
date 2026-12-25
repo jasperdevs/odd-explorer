@@ -259,6 +259,7 @@ public sealed class FileJobs : IAsyncDisposable
             // A mistake in this library must not take the app with it, nor hide.
             job.Add(new Problem(job.CurrentPath ?? "", ProblemKind.Other, null, e.ToString()));
         }
+        worker?.Dispose();
         if (Options.IsCut?.Invoke() == true) { journal?.Dispose(); job.Finish(JobState.Canceled); return; }
         try
         {
@@ -412,7 +413,9 @@ public sealed class FileJobs : IAsyncDisposable
             if (original != null)
             {
                 lock (_gate) { _undo.Remove(original); _redo.Remove(original); }
-                original.Actions = [.. original.Actions.Where((a, i) => !recovery.Undone.Contains(i) && !recovery.IsTakenBack(a))];
+                // In a circle of names both are taken again, so only what was written down tells that this one is back.
+                var back = step.Actions.Where(a => a.What is Did.Renamed or Did.Moved).Select(a => (a.Other, a.Path)).ToHashSet();
+                original.Actions = [.. original.Actions.Where((a, i) => !recovery.Undone.Contains(i) && !recovery.IsTakenBack(a) && !back.Contains((a.Path, a.Other!)))];
                 if (original.Actions.Count > 0) Keep(original); else Forget(original.File);
             }
             Forget(path);

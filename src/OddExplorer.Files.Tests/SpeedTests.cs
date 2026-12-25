@@ -24,7 +24,7 @@ public class SpeedTests
     public void Large_file()
     {
         Only();
-        using var bench = new Bench();
+        using var bench = new Bench { Disk = { RealFlush = true } };
         var temp = bench.Temp;
         const long size = 600L << 20;
         temp.Folder("from");
@@ -46,7 +46,7 @@ public class SpeedTests
     public void Many_small_files()
     {
         Only();
-        using var bench = new Bench();
+        using var bench = new Bench { Disk = { RealFlush = true } };
         var temp = bench.Temp;
         byte[] data = new byte[4000];
         new Random(1).NextBytes(data);

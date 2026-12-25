@@ -30,6 +30,7 @@ internal static unsafe partial class Libc
     [LibraryImport(C, SetLastError = true)] public static partial int futimens(int file, long* times);
     [LibraryImport(C, SetLastError = true)] public static partial int utimensat(int folder, byte* path, long* times, int flags);
     [LibraryImport(C, SetLastError = true)] public static partial int closedir(nint folder);
+    [LibraryImport(C, SetLastError = true)] public static partial int access(byte* path, int mode);
     [LibraryImport(C)] public static partial uint getuid();
     [LibraryImport(C, SetLastError = true, EntryPoint = "open")] private static partial int OpenPlain(byte* path, int flags, uint mode);
     // On Apple's own processors the third argument of open is looked for on the stack, behind the eight of the registers.

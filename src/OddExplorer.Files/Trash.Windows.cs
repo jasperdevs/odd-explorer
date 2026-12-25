@@ -73,6 +73,7 @@ internal sealed unsafe partial class RecycleBin : ITrash
     {
         if (!Works(path)) return null;
         var before = Disk.Need(path);
+        var began = DateTime.UtcNow.AddSeconds(-2);
         var sink = new Sink(path);
         int failed = OnShellThread(() =>
         {
@@ -83,10 +84,10 @@ internal sealed unsafe partial class RecycleBin : ITrash
                 // No windows, no sounds, no questions; to the bin; and not also the "page_files" folder that belongs to a "page.htm".
                 operation.SetOperationFlags(0x4 | 0x10 | 0x200 | 0x400 | 0x40 | 0x2000 | 0x80000 | 0x100000);
                 var kind = typeof(IShellItem).GUID;
-                int result = SHCreateItemFromParsingName(path, 0, kind, out nint found);
+                int result = SHCreateItemFromParsingName(path, 0, kind, out nint pointer);
                 if (result < 0) return result;
-                item = Marshal.GetObjectForIUnknown(found);
-                Marshal.Release(found);
+                item = Marshal.GetObjectForIUnknown(pointer);
+                Marshal.Release(pointer);
                 operation.DeleteItem((IShellItem)item, sink);
                 return operation.PerformOperations();
             }
@@ -95,6 +96,8 @@ internal sealed unsafe partial class RecycleBin : ITrash
         });
         if (sink.NewPath != null && Disk.Look(path) is not { } still) return new TrashedItem(sink.NewPath, path, DateTime.UtcNow, before.Entry);
         if (sink.Refused) return null;
+        // It is gone, and the shell did not say where to: the bin itself knows.
+        if (Disk.Look(path) == null && List().Where(t => t.From == path && t.DeletedUtc >= began).MaxBy(t => t.DeletedUtc) is { } found) return found;
         // Ask the file itself what is wrong with it; the shell has its own numbers for that.
         using (var file = Win.CreateFile(Paths.Raw(path), Win.DeleteRight, Win.ShareAll, 0, Win.OpenExisting, Win.BackupSemantics | Win.OpenReparsePoint, 0))
             if (file.IsInvalid) throw WindowsDisk.Error(path, true);

@@ -9,9 +9,9 @@ public sealed class Temp : IDisposable
 {
     public string Root { get; }
 
-    public Temp()
+    public Temp(string? inFolder = null)
     {
-        Root = Path.Combine(Path.GetTempPath(), "oddexplorer-files-tests", Guid.NewGuid().ToString("N")[..10]);
+        Root = Path.Combine(inFolder ?? Path.Combine(Path.GetTempPath(), "oddexplorer-files-tests"), Guid.NewGuid().ToString("N")[..10]);
         Directory.CreateDirectory(Root);
         Root = Real(Root);
     }
@@ -178,7 +178,8 @@ internal sealed class FaultDisk : Disk
     /// <summary>Changes what is written: a bad cable.</summary>
     public Action<string, long, byte[]>? Spoil;
     public Action<string, long>? OnRead;
-    public ConcurrentQueue<string> Steps = new();
+    /// <summary>Waiting for the disk is most of the time of a small job, and says nothing about whether the steps are right.</summary>
+    public bool RealFlush;
 
     public FakeDrive? On(string path) => Drives.FirstOrDefault(d => d.Holds(path));
 
@@ -233,10 +234,12 @@ internal sealed class FaultDisk : Disk
     public override string? CopyFolderLook(string from, string to) { Step("folder look", to); return _real.CopyFolderLook(from, to); }
     public override Part? Clone(Source source, string path, CancellationToken ct)
     {
-        if (Drives.Count > 0 || Fault != null || Spoil != null || CutAt > 0) return null;
+        // A Mac copies inside a drive in one call. A test that wants to look on, or that makes drives, needs a copy piece by piece.
+        if (Drives.Count > 0 || Spoil != null || OnRead != null) return null;
+        Step("clone", path);
         return _real.Clone(((FaultSource)source).Inner, path, ct) is { } part ? new FaultPart(this, part) { IsWhole = part.IsWhole } : null;
     }
-    public override void FlushFolder(string path) { Step("flush folder", path); _real.FlushFolder(path); }
+    public override void FlushFolder(string path) { Step("flush folder", path); if (RealFlush) _real.FlushFolder(path); }
 
     public override Source Open(string path)
     {
@@ -288,7 +291,7 @@ internal sealed class FaultDisk : Disk
             string? lost = inner.CopyLook(((FaultSource)source).Inner);
             return disk.On(Path) is { NoStreams: true } && disk._real.Extras(source.Path) is { Length: > 0 } extras ? extras : lost;
         }
-        public override void Flush(bool settle, bool others = false) { disk.Step(settle ? "settle" : "flush", Path); inner.Flush(settle, others); }
+        public override void Flush(bool settle, bool others = false) { disk.Step(settle ? "settle" : "flush", Path); if (disk.RealFlush) inner.Flush(settle, others); }
         public override Source ReadBack() { disk.Step("read back", Path); return new FaultSource(disk, inner.ReadBack()); }
         public override bool Place(string target)
         {

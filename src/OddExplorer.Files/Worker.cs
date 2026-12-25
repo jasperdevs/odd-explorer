@@ -4,8 +4,10 @@ namespace OddExplorer.Files;
 internal sealed class StoppedException : Exception;
 
 /// <summary>Does one job, on a thread of its own. What it did is in Actions, in the order in which it happened.</summary>
-internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal)
+internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : IDisposable
 {
+    public void Dispose() => _crew.Dispose();
+
     private readonly Disk _disk = jobs.Options.Disk;
     private readonly ITrash _trash = jobs.Options.Trash;
     private int _number;
@@ -32,7 +34,13 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal)
     }
 
     /// <summary>What an interrupted run had done already.</summary>
-    public void Adopt(Done done) => Record(done);
+    public void Adopt(Done done)
+    {
+        Record(done);
+        if (done.What is Did.Made or Did.Carried && done.Other is var other && job.Accepted.TryGetValue(other ?? done.Path, out bool isNew) && isNew) _unfinished[other ?? done.Path] = done;
+    }
+    /// <summary>New folders that an interrupted run had begun. What goes on arriving in them belongs to the same action.</summary>
+    private readonly Dictionary<string, Done> _unfinished = [];
 
     private void Record(Done done)
     {
@@ -76,6 +84,23 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal)
         string? by = null;
         if (kind == ProblemKind.Locked) by = _disk.WhoLocks(e.Path.Contains(Parts.PartEnd) ? path : e.Path);
         return new Problem(path, kind, by, e.Detail ?? (kind == ProblemKind.Other && e.Code != 0 ? new System.ComponentModel.Win32Exception(e.Code).Message : null));
+    }
+
+    /// <summary>Removes a folder from which everything was moved. false: something is still in it.</summary>
+    private bool RemoveEmptied(string folder, bool record = true)
+    {
+        if (record) journal.AboutToEmpty(folder);
+        if (!_disk.DeleteEmptyFolder(folder)) return false;
+        if (record) Record(new Done(Did.Emptied, folder));
+        return true;
+    }
+
+    /// <summary>Undo puts something back into a folder that is gone by now: then the folder comes back too.</summary>
+    private void NeedFolder(string? folder)
+    {
+        if (folder == null || Paths.IsRoot(folder) || _disk.LookThrough(folder) != null) return;
+        NeedFolder(Paths.Parent(folder));
+        if (_disk.MakeFolder(folder)) Record(new Done(Did.Refilled, folder));
     }
 
     private Info? TryLook(string path) { try { return _disk.Look(path); } catch (DiskException) { return null; } }
@@ -122,7 +147,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal)
         }
         if (old.Entry.IsRealFolder) throw new DiskException(ProblemKind.CannotTrash, 0, target);
         string kept = Paths.Join(Paths.Parent(target)!, Parts.Name(Paths.Name(target), journal.Token, ++_number, Parts.KeptEnd));
-        journal.Keep(kept, target, target);
+        journal.Keep(kept, target, target, old);
         if (_disk.Rename(target, kept) != Renaming.Done) throw new DiskException(ProblemKind.WriteError, 0, target);
         return new Away(null, kept, target, old);
     }
@@ -441,7 +466,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal)
         if (one.From == one.To) return;
         string folder = Paths.Parent(one.To)!, name = Paths.Name(one.To);
         if (one.Index < 0 && NameTrouble(folder, name) is { } trouble) throw trouble;   // an undo may bring an odd name back
-        if (one.From == one.Original) journal.AboutToMove(one.From, one.To, true);
+        journal.AboutToMove(one.From, one.To, true);
         var result = _disk.Rename(one.From, one.To);
         if (result == Renaming.Exists && one.From == one.Original && Paths.Fold(one.From) == Paths.Fold(one.To)
             && _disk.Look(one.From) is { } mine && _disk.Look(one.To) is { } there && mine.IsSameFile(there) && !HasBoth(one.From, one.To))
@@ -514,7 +539,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal)
                     case Did.Trashed: Restore(done); break;
                     case Did.Moved: MoveBack(done); break;
                     case Did.Emptied: if (_disk.MakeFolder(done.Path)) Record(new Done(Did.Refilled, done.Path)); break;
-                    case Did.Refilled: if (_disk.Look(done.Path) != null && _disk.DeleteEmptyFolder(done.Path)) Record(new Done(Did.Emptied, done.Path)); break;
+                    case Did.Refilled: if (_disk.Look(done.Path) != null) RemoveEmptied(done.Path); break;
                     case Did.Renamed:
                     case Did.Carried:
                         // All of one kind in a row together: circles of names, and one copy job instead of a hundred.
@@ -561,6 +586,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal)
         var entry = _disk.Need(done.Other!).Entry with { Name = Paths.Name(done.Path) };
         string? to = FreePlace(done.Other!, entry, done.Path);
         if (to == null) return;
+        NeedFolder(Paths.Parent(to));
         _trash.Restore(new TrashedItem(done.Other!, done.Path, default, entry), to);
         RecordMade(to);
         job.AddResult(to);
@@ -573,6 +599,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal)
         // The same file under the old name already: only its capitals changed.
         if (_disk.Look(to) is { } there && !there.IsSameFile(info)) to = FreePlace(done.Other!, info.Entry, done.Path);
         if (to == null) return;
+        NeedFolder(Paths.Parent(to));
         journal.AboutToMove(done.Other!, to, false);
         if (_disk.Rename(done.Other!, to) != Renaming.Done) throw new DiskException(ProblemKind.Exists, 0, to);
         Record(new Done(Did.Moved, done.Other!, to));
@@ -605,6 +632,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal)
         var items = new List<Item>();
         for (int n = last; n >= first; n--) items.Add(new Item(step.Actions[n].Other!, Paths.Parent(step.Actions[n].Path)!, Paths.Name(step.Actions[n].Path)));
         int problems = job.Problems.Count;
+        foreach (var item in items) NeedFolder(item.ToFolder);
         CopyOrMove(items, true);
         for (int n = first; n <= last; n++)
             if (job.Problems.Count == problems || TryLook(step.Actions[n].Other!) == null) { Undone.Add(n); journal.Undid(n); }

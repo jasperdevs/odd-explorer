@@ -131,7 +131,7 @@ internal sealed class Journal : IDisposable
             try
             {
                 if (_lines.Length > 0) _file.Write(Encoding.UTF8.GetBytes(_lines.ToString()));
-                if (toDisk) _file.Flush(true);
+                if (toDisk && _isCut == null) _file.Flush(true);   // the tests end the app, not the power, and have no time to wait for the disk
                 _lines.Clear();
                 return true;
             }
@@ -158,14 +158,17 @@ internal sealed class Journal : IDisposable
     /// <summary>The part is complete and on the disk, and what has its name now is about to be put away.</summary>
     public void Replacing(string part, string target) { Line("R", part, target); Flush(); }
     /// <summary>A file of the person gets a name for a moment.</summary>
-    public void Keep(string kept, string original, string final)
+    /// <param name="replaced">It makes room for another file, and somebody agreed that it goes when that one is there. As it was then.</param>
+    public void Keep(string kept, string original, string final, Info? replaced = null)
     {
-        Line("K", kept, original, final);
+        Line("K", kept, original, final, replaced == null ? "" : replaced.Value.Size + " " + replaced.Value.Modified);
         if (!Flush()) throw new DiskException(ProblemKind.WriteError, 0, Path);   // nobody would find it again
         _kept.Add(kept);
     }
     public void Kept(string kept) { _kept.Remove(kept); Line("k", kept); Write(); }
     public void AboutToMove(string from, string to, bool rename) { Line("I", rename ? "r" : "m", from, to); Write(); }
+    /// <summary>What was in this folder has moved, and the empty folder goes now.</summary>
+    public void AboutToEmpty(string folder) { Line("Z", folder); Write(); }
     public void AboutToTrash(string path) { Line("T", path); Write(); }
     /// <summary>A new folder at the target, or one that may be merged into.</summary>
     public void Folder(string from, string to, bool isNew, bool top) { Line("B", from, to, isNew ? "1" : "0", top ? "1" : "0"); Write(); }

@@ -1,17 +1,2 @@
-20261225-193646
-click 223 463
-wait 1500
-click 420 260
-wait 700
-right 420 260
-wait 1200
-key Escape
-key Ctrl+L
-type %USERPROFILE%\Files\Words
-key Enter
-wait 500
-key Home
-key Alt+Enter
-wait 2000
-key Escape
-wait 700
+20261225-193717
+end

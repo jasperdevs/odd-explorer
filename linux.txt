@@ -1,10 +1,2 @@
-20261225-193650
-key Ctrl+L
-type ~/Files/Many
-key Enter
-wait 900
-key Ctrl+W
-wait 900
-click 1140 118
-wait 900
-key Escape
+20261225-193717
+end

@@ -1,14 +1,5 @@
-20261225-163605
-shell mkdir C/A/Sub/Deep,C/B/Sub/Deep | Out-Null; foreach($f in 'one.txt','two.txt','three.txt','Sub/s1.txt','Sub/s2.txt','Sub/Deep/d.txt'){ "from A $f" | Set-Content C/A/$f }; foreach($f in 'one.txt','two.txt','Sub/s1.txt','Sub/only-B.txt','Sub/Deep/d.txt'){ "from B, longer $f" | Set-Content C/B/$f }; (ls -r C -file).Count
-key Ctrl+L
-type C:\Users\runneradmin\Files\C\A
+20261225-163657
 key Enter
-wait 800
-key Ctrl+A
-key Ctrl+C
-key Ctrl+L
-type C:\Users\runneradmin\Files\C\B
+wait 900
 key Enter
-wait 800
-key Ctrl+V
-wait 1000
+wait 900

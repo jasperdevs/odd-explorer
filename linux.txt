@@ -1,7 +1,3 @@
-20261225-202804
-key Super+Shift+F
-wait 1500
-type mixed
-key Escape
-click 900 713
-wait 2000
+20261225-202903
+shell pwd; ls -la; ls | head -50; id; which ffmpeg convert zip python3
+shell mkdir -p ../Try/Many && cd ../Try && for i in $(seq 1 6000); do echo $i > Many/file$i.txt; done; pwd; ls ..

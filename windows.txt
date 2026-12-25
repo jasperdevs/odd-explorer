@@ -1,10 +1,13 @@
-20261225-121655
-key Ctrl+V
-wait 300
+20261225-121720
 key Esc
-click 415 772
-wait 700
-shell (Get-ChildItem Try).Name -join ', '
+key Ctrl+L
+type C:\Users\runneradmin\Files\Mixed
+key Enter
 click 1139 130
-key Esc
-click 1174 130
+click 1180 235
+wait 1200
+wheel 700 500 5 Ctrl
+wait 1200
+wheel 700 500 -30
+wait 300
+wait 1500

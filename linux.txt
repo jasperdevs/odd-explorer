@@ -1,2 +1,11 @@
-20261225-131202
-end
+20261225-131632
+wait 800
+click 900 714
+wait 900
+shell echo first
+key Win+Shift+F
+wait 1200
+key Esc
+wait 400
+click 900 714
+wait 1500

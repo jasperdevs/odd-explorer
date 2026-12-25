@@ -1,17 +1,19 @@
-20261225-164036
-wait 500
-shell (Get-FileHash Big/src/movie.bin -a SHA1).Hash; (gi Big/src/movie.bin).Length; (ls -force Big/dst).Count
-shell (Get-FileHash Big/dst/movie.bin -a SHA1).Hash; (gi Big/dst/movie.bin).Length; $d=0; 1..200 | % { if((gc Big/dst/s$_.txt) -ne "small $_"){$d++} }; "bad $d"
-key Ctrl+Z
-wait 1500
-wait 1
-key Ctrl+Y
+20261225-164314
+shell Get-Process *odd* | % { "$($_.Name) $($_.Id)" }; '$o=@(); foreach($p in "src","dst"){ $o += "$p " + (Get-FileHash $HOME/Files/Big/$p/movie.bin -a SHA1).Hash }; $o | Set-Content $HOME/hash.txt' | Set-Content $HOME/h.ps1; Start-Process pwsh '-f',"$HOME/h.ps1" -WindowStyle Hidden
+wait 1000
+key Escape
+wait 10000
+wait 60000
+shell cat $HOME/hash.txt; Remove-Item -r Big/dst/*; ls -force Big/dst
+key F5
+wait 1000
+key Ctrl+V
 wait 700
-click 1251 663
-click 1251 663
-click 1251 663
-click 1251 663
-wait 1500
+shell Get-Process *odd* | Stop-Process -Force; ls -force Big/dst | select -first 4 | % { $_.Name + ' ' + $_.Length }
+wait 2000
+start
+wait 3000
+wait 3000
+shell ls -force Big/dst | select -first 4 | % { $_.Name + ' ' + $_.Length }
+wait 3000
 wait 1
-wait 1
-shell ls -force Big/dst | select -first 6 | % { $_.Name + ' ' + $_.Length }

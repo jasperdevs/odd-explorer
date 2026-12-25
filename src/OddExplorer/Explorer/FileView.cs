@@ -16,8 +16,8 @@ using Image = System.Windows.Controls.Image;
 namespace OddExplorer.Explorer;
 
 /// <summary>
-/// What is in a file: the picture, the pages, the words, or the video itself. Everything is read beside the window, and what
-/// can't be read shows its icon. For the pane on the side and for the quick preview.
+/// What is in a file: the picture, the pages, the words, or the video itself. Everything is read beside the window, and of what
+/// can't be shown it says what it is. For the pane on the side and for the quick preview.
 /// </summary>
 internal sealed class FileView : Grid
 {
@@ -30,6 +30,10 @@ internal sealed class FileView : Grid
     private readonly TextBlock _note = new() { FontSize = Sizes.Text, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24) };
     private readonly StackPanel _pages = new() { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 8) };
     private readonly TextBlock _page = new() { FontSize = Sizes.SmallText, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
+    /// <summary>Only in the window: the pane has the name and the button below it already.</summary>
+    private readonly StackPanel _about = new() { Visibility = Visibility.Hidden, Margin = new Thickness(0, 12, 0, 0) };
+    private readonly TextBlock _aboutName = Line(Sizes.Subtitle, "TextFillColorPrimaryBrush"), _aboutFacts = Line(Sizes.SmallText, "TextFillColorSecondaryBrush"), _aboutNote = Line(Sizes.Text, "TextFillColorSecondaryBrush");
+    private Item? _item;
     private readonly bool _isLarge;
     private CancellationTokenSource _loading = new();
     private MediaView? _media;
@@ -48,6 +52,12 @@ internal sealed class FileView : Grid
     public FileView(bool isLarge)
     {
         _isLarge = isLarge;
+        if (!isLarge)
+        {
+            // The pane can be as low as 160: the sentence below the icon needs its two lines.
+            (_icon.Width, _icon.Height, _note.Margin) = (56, 56, new Thickness(16, 12, 16, 12));
+        }
+
         ClipToBounds = true;
         _text.FontSize = isLarge ? Sizes.Text : Sizes.SmallText;
         LocalizationService.SetSkipContentLocalization(_text, true);
@@ -60,7 +70,19 @@ internal sealed class FileView : Grid
         var back = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Child = WindowParts.Row(0, SearchWindow.IconButton("\uE76B", "Page before", () => _ = Turn(-1)), _page, SearchWindow.IconButton("\uE76C", "Next page", () => _ = Turn(1))) };
         back.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorQuarternaryBrush");
         _pages.Children.Add(back);
-        foreach (UIElement part in (UIElement[])[_icon, _picture, _scroller, _note, _pages])
+        _aboutName.FontWeight = FontWeights.SemiBold;
+        (_aboutName.TextTrimming, _aboutName.MaxHeight) = (TextTrimming.CharacterEllipsis, 60);
+        LocalizationService.SetIsLeftToRight(_aboutName, true);
+        _aboutNote.Margin = new Thickness(0, 16, 0, 0);
+        OpenButton = WindowParts.Answer("Open", () => OpenRequested?.Invoke());
+        (OpenButton.HorizontalAlignment, OpenButton.Margin) = (HorizontalAlignment.Center, new Thickness(0, 16, 0, 0));
+        foreach (UIElement part in (UIElement[])[_aboutName, _aboutFacts, _aboutNote, OpenButton])
+            _about.Children.Add(part);
+        // The icon has its place from the start, so that it does not move when the words come.
+        var card = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 440, Margin = new Thickness(24), Children = { _icon } };
+        if (isLarge)
+            card.Children.Add(_about);
+        foreach (UIElement part in (UIElement[])[card, _picture, _scroller, _note, _pages])
             Children.Add(part);
         _patience.Tick += (_, _) => Clear();
         Clear();
@@ -68,12 +90,25 @@ internal sealed class FileView : Grid
 
     /// <summary>How large what is shown is by itself: a picture, a page, a video. Nothing for all that fits everywhere.</summary>
     public event Action<Size?>? Sized;
+    /// <summary>The button below what can't be shown.</summary>
+    public event Action? OpenRequested;
+    internal Wpf.Ui.Controls.Button OpenButton { get; }
+    /// <summary>How much is free between the icon and the sentence at the bottom. Less than nothing: they lie over each other.</summary>
+    internal double RoomAboveNote => _note.TranslatePoint(default, this).Y - _icon.TranslatePoint(new(0, _icon.ActualHeight), this).Y;
+    internal string About => _about.Visibility == Visibility.Visible ? _aboutName.Text + "\n" + _aboutFacts.Text : "";
     internal bool Moves => _moving is not null;
-    internal string Note => _note.Visibility == Visibility.Visible ? _note.Text : "";
+    internal string Note => _about.Visibility == Visibility.Visible ? _aboutNote.Text : _note.Visibility == Visibility.Visible ? _note.Text : "";
     internal bool HasContent => !_isOld && (_picture.Source is not null || _scroller.Visibility == Visibility.Visible || _media is not null);
     internal bool IsOld => _isOld;
     internal string Text => _text.Text;
     internal int PageCount => _pdf?.Count ?? 0;
+
+    private static TextBlock Line(double size, string brush)
+    {
+        var line = new TextBlock { FontSize = size, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        line.SetResourceReference(TextBlock.ForegroundProperty, brush);
+        return line;
+    }
 
     private void Clear()
     {
@@ -84,6 +119,7 @@ internal sealed class FileView : Grid
         _moving = null;
         _picture.Source = null;
         _picture.Visibility = _scroller.Visibility = _note.Visibility = _pages.Visibility = Visibility.Collapsed;
+        _about.Visibility = Visibility.Hidden;
         _icon.Visibility = Visibility.Visible;
         if (_media is { } media)
         {
@@ -104,6 +140,7 @@ internal sealed class FileView : Grid
         if (key == _shown && key is not null)
             return;
         _shown = key;
+        _item = item;
         _loading.Cancel();
         var loading = _loading = new CancellationTokenSource();
         _kind = item?.Kind ?? FileKind.Other;
@@ -226,10 +263,20 @@ internal sealed class FileView : Grid
                 return;
             }
 
-            if (extension.Equals("zip", StringComparison.OrdinalIgnoreCase) && await Task.Run(() => NamesIn(path), ct) is { Length: > 0 } names)
+            if (extension.Equals("zip", StringComparison.OrdinalIgnoreCase) && await Task.Run(() => NamesIn(path), ct) is { } names)
             {
-                if (!ct.IsCancellationRequested)
+                if (ct.IsCancellationRequested)
+                    return;
+                if (names.Length > 0)
+                {
                     ShowText(names, false);
+                }
+                else
+                {
+                    Sized?.Invoke(null);
+                    Say("There is nothing in this ZIP file.");
+                }
+
                 return;
             }
 
@@ -261,6 +308,8 @@ internal sealed class FileView : Grid
         catch (Exception ex)
         {
             AppDiagnostics.LogWarning("preview.read", ex.GetType().Name);
+            if (!ct.IsCancellationRequested)
+                Say(ex is UnauthorizedAccessException ? "You are not allowed to read this file." : "This file can't be read right now.");
         }
     }
 
@@ -376,9 +425,15 @@ internal sealed class FileView : Grid
 
     private void ShowNoPicture()
     {
-        Arrive();
         Sized?.Invoke(null);
+        Say(_item is { } item ? WhyNothing(item.Kind, item.Extension, _isLarge) : "");
     }
+
+    /// <summary>One sentence for a file of which only the icon can be shown.</summary>
+    /// <param name="hasRoom">For what can be the reason as well.</param>
+    internal static string WhyNothing(FileKind kind, string extension, bool hasRoom) => kind == FileKind.Picture || extension.TrimStart('.').ToUpperInvariant() is "PDF" or "ZIP"
+        ? hasRoom ? "This file can't be shown. It may be damaged, or another app is using it." : "This file can't be shown."
+        : "There is no preview for this kind of file.";
 
     private int WidthOfPage => (int)Math.Clamp((ActualWidth > 0 ? ActualWidth : 400) * VisualTreeHelper.GetDpi(this).DpiScaleX * UiScale.Current, 200, 2400);
 
@@ -419,8 +474,20 @@ internal sealed class FileView : Grid
     private void Say(string text)
     {
         Arrive();
-        _note.Text = Words.T(text);
-        _note.Visibility = Visibility.Visible;
+        if (!_isLarge || _picture.Visibility == Visibility.Visible)
+        {
+            _note.Text = Words.T(text);
+            _note.Visibility = Visibility.Visible;
+            return;
+        }
+
+        if (_item is not { } item)
+            return;
+        _aboutName.Text = item.ShownName;
+        _aboutFacts.Text = string.Join("\n", new[] { Words.KindOf(item) + (item.Size < 0 || item.IsFolder ? "" : ", " + Words.Size(item.Size)), item.Entry.ModifiedTicksUtc > 0 ? Words.T("Changed {0}", Words.FullDate(item.Modified)) : "" }.Where(part => part.Length > 0));
+        _aboutNote.Text = Words.T(text);
+        _aboutNote.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _about.Visibility = Visibility.Visible;
     }
 
     public void PlayOrPause() => _media?.PlayOrPause();

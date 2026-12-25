@@ -49,11 +49,17 @@ public sealed record FolderSize(string Name, string Path, long Size, int Files, 
 
 public sealed class DuplicateOptions
 {
+    /// <summary>Also the folders of the system and of the apps, where the same file twice is how it has to be. Without this only when they are asked for by themselves.</summary>
+    public bool Everything { get; init; }
     /// <summary>Files smaller than this are not compared. Empty files never are.</summary>
     public long MinSize { get; init; } = 1;
 }
 
-public readonly record struct DuplicateProgress(DuplicateStage Stage, int Done, int Total, long BytesHashed);
+public readonly record struct DuplicateProgress(DuplicateStage Stage, int Done, int Total, long BytesHashed)
+{
+    /// <summary>How long it will go on, at the pace so far. Null in the first moments, when nobody can know.</summary>
+    public TimeSpan? Left { get; init; }
+}
 
 public sealed record DuplicateGroup(long Size, IReadOnlyList<string> Paths)
 {

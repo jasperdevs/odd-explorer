@@ -12,7 +12,7 @@ namespace OddExplorer.Tests;
 internal static class Rooms
 {
     public static readonly string[] All = ["Search", "SearchEmpty", "SearchNothing", "SearchPicture", "SearchFilter", "SearchLarge", "SearchNarrow", "Settings", "SettingsExplorer", "SettingsFolders", "SettingsInside", "SettingsAbout", "SettingsLinks", "Setup", "SetupTry", "SetupTried", "Space", "SpaceFolders", "SpaceDuplicates", "Rename", "Question",
-        "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerGroups", "ExplorerTree", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "ExplorerFilter", "ExplorerBoxes", "ExplorerJobs", "ExplorerFull", "ExplorerPictures", "ExplorerZip", "QuickPicture", "QuickText", "RenameMany", "Exists"];
+        "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerPreviewNothing", "ExplorerGroups", "ExplorerTree", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "ExplorerFilter", "ExplorerBoxes", "ExplorerJobs", "ExplorerFull", "ExplorerPictures", "ExplorerZip", "ExplorerTrash", "QuickPicture", "QuickText", "QuickNothing", "RenameMany", "RenameManyMore", "Exists"];
 
     private static string MadeZip(MadeUpFiles files)
     {
@@ -65,11 +65,14 @@ internal static class Rooms
                 return space;
             case var _ when name.StartsWith("Explorer", StringComparison.Ordinal) || name.StartsWith("Quick", StringComparison.Ordinal):
                 return OpenExplorer(name, files);
-            case "RenameMany":
+            case "RenameMany" or "RenameManyMore":
                 string folder = files.PathOf("Pictures/2026 Lake trip");
                 var many = new RenameManyWindow([.. Directory.GetFiles(folder).Select(path => new Item(folder, Folder.Get(path)!.Value))], _ => { });
                 many.Show();
-                many.Set("from the", "at the", number: true);
+                if (name == "RenameMany")
+                    many.NameBox.Text = "Holiday";
+                else
+                    many.Set("from the", "at the", number: true);
                 AppThread.Until(() => many.Updated.IsCompleted, "The names were not made.");
                 return many;
             case "Exists":
@@ -100,7 +103,7 @@ internal static class Rooms
     private static Window OpenExplorer(string name, MadeUpFiles files)
     {
         var space = files.Space;
-        space.Explorer.ShowPreview = name == "ExplorerPreview";
+        space.Explorer.ShowPreview = name is "ExplorerPreview" or "ExplorerPreviewNothing";
         if (name is "ExplorerFull" or "ExplorerPictures" || IsForSite)
         {
             files.AddMore();
@@ -122,6 +125,7 @@ internal static class Rooms
             "ExplorerTree" => Location.Folder(files.PathOf("Projects/weather-station/pictures")),
             "ExplorerList" => Location.Folder(files.Root),
             "ExplorerZip" => Location.Zip(MadeZip(files)),
+            "ExplorerTrash" => Location.Trash,
             "ExplorerFull" => Location.Folder(files.PathOf("Documents")),
             "ExplorerPictures" => Location.Folder(files.PathOf("Pictures")),
             "ExplorerGroups" or "ExplorerBoxes" => Location.Folder(files.PathOf("Downloads")),
@@ -140,6 +144,8 @@ internal static class Rooms
             space.Memory.Keep(start.Path, new ViewSettings { Columns = [SortKey.Modified, SortKey.Pixels, SortKey.Kind, SortKey.Size], Sort = SortKey.Pixels, Descending = true });
         }
 
+        if (name == "ExplorerTrash")
+            space.Jobs.Delete([files.PathOf("Documents/Taxes/Invoices overview.csv"), files.PathOf("Pictures/Invoice photo.png"), files.PathOf("Documents/Garden")]).Completion.Wait();
         if (name == "ExplorerGrid")
             space.Memory.Keep(start.Path, new ViewSettings { View = ViewKind.Grid, GridSize = 144 });
         if (name == "ExplorerColumns")
@@ -177,8 +183,17 @@ internal static class Rooms
 
         if (name == "ExplorerTree")
             AppThread.Until(() => window.Sidebar.MarkedPath == start.Path && window.Active.Items.Items.All(item => item.Facts is not null), "The open folder is not shown in the tree.");
-        if (name is "Explorer" or "ExplorerPreview" or "QuickPicture" or "QuickText" or "ExplorerColumns")
+        if (name is "Explorer" or "ExplorerTrash" or "ExplorerPreview" or "QuickPicture" or "QuickText" or "ExplorerColumns")
             window.Active.Items.Select([window.Active.Items.Items[0]]);
+        if (name is "QuickNothing" or "ExplorerPreviewNothing")
+        {
+            File.WriteAllBytes(Path.Combine(start.Path, "Garden plan.skp"), new byte[2_400_000]);
+            AppThread.Until(() => window.Active.Items.Items.Any(item => item.Extension == "skp"), "The new file is not listed.");
+            window.Active.Items.Select([window.Active.Items.Items.First(item => item.Extension == "skp")]);
+            if (name == "ExplorerPreviewNothing")
+                AppThread.Wait(1000); // the system is asked for a picture first
+        }
+
         if (IsForSite && name is ("ExplorerGrid" or "ExplorerColumns"))
             window.Active.Items.Select([window.Active.Items.Items.First(item => name == "ExplorerGrid" ? item.Name.StartsWith("Fog", StringComparison.Ordinal) : item.Name == "Taxes")]);
         if (name == "ExplorerJobs")
@@ -195,7 +210,7 @@ internal static class Rooms
         if (!name.StartsWith("Quick", StringComparison.Ordinal))
             return window;
         window.ShowQuickPreview();
-        AppThread.Until(() => window.Quick!.View.HasContent, "Nothing was shown.");
+        AppThread.Until(() => window.Quick!.View.HasContent || window.Quick.View.About.Length > 0, "Nothing was shown.");
         return window.Quick!;
     }
 }

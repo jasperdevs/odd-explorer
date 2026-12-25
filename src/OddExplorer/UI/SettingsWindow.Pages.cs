@@ -44,6 +44,7 @@ public partial class SettingsWindow
             Card(page, "\uF2B7", "Language", "", Choice(
                 LocalizationService.Languages.Where(language => LocalizationService.HasInterfaceTranslations(language.Code)).Select(language => (language.Code, language.NativeName)).Prepend((LocalizationService.AutoLanguageCode, "As the system")),
                 Settings.InterfaceLanguage, code => { Settings.InterfaceLanguage = code; LocalizationService.ApplyCurrentCulture(code); }));
+        Card(page, "\uE7B3", "Light or dark", "Always the same as the rest of your computer.");
         Card(page, "\uE740", "Size", "Makes the windows of OddExplorer bigger or smaller.",
             Choice(new[] { 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4 }.Select(scale => (scale, $"{scale * 100:0}%")), Settings.UiScale, scale => { Settings.UiScale = scale; UiScale.Set(scale); }));
         Card(page, "\uE7AD", "Animations", "Windows and lists move and fade.", Switch(!Settings.DisableAnimations, on => { Settings.DisableAnimations = !on; Motion.Disabled = !on; }));
@@ -57,9 +58,9 @@ public partial class SettingsWindow
             HotkeyChanged?.Invoke();
         };
         _keysCard = Card(page, "\uE765", "Shortcut", KeysAbout, keys);
-        Card(page, "\uE8A7", "Enter", "What happens with the chosen file. Ctrl+Enter does the other one.".Replace("Ctrl+Enter", HotkeyFormatter.Shown("Ctrl+Enter")),
+        Card(page, "\uE8A7", "Enter", "What Enter does with the selected file. Ctrl+Enter does the other of the two.".Replace("Ctrl+Enter", HotkeyFormatter.Shown("Ctrl+Enter")),
             Choice([(ResultAction.Open, "Opens it"), (ResultAction.ShowInFolder, "Shows it in its folder")], Settings.EnterAction, value => Settings.EnterAction = value));
-        Card(page, "\uE8A1", "Preview", "Shows what is in the chosen file.", Switch(Settings.ShowPreview, on => Settings.ShowPreview = on));
+        Card(page, "\uE8A1", "Preview", "Shows what is in the selected file.", Switch(Settings.ShowPreview, on => Settings.ShowPreview = on));
         Card(page, "\uE81C", "Keep the last search", "It is there again next time, and typing replaces it.", Switch(Settings.KeepQuery, on => Settings.KeepQuery = on));
         Card(page, "\uE718", "Stay open", "Keeps the search on the screen when you click somewhere else.", Switch(Settings.StayOpen, on => Settings.StayOpen = on));
         Card(page, "\uE734", "Learn what you open", $"Files you open from here often or lately come first. Only {Words.Here} knows.", Switch(Settings.LearnFromOpened, on => Settings.LearnFromOpened = on));
@@ -141,10 +142,10 @@ public partial class SettingsWindow
 
         Section(page, "Opening");
         Card(page, "\uE737", "Open the tabs of last time", "Otherwise it starts with your drives and folders.", Switch(explorer.KeepTabs, on => explorer.KeepTabs = on));
-        Card(page, "\uE8B0", "Open with one click", "Otherwise one click chooses and two open.", Seen(explorer.OpenWithOneClick, on => explorer.OpenWithOneClick = on));
+        Card(page, "\uE8B0", "Open with one click", "Otherwise one click selects and two open.", Seen(explorer.OpenWithOneClick, on => explorer.OpenWithOneClick = on));
         Card(page, "\uE74A", "Go up with a double click", "Two clicks beside the files go to the folder above.", Seen(explorer.UpWithDoubleClick, on => explorer.UpWithDoubleClick = on));
         if (Shell.DefaultForFolders.IsPossible)
-            Card(page, "\uE8A7", "Open folders of other apps", OperatingSystem.IsWindows() ? "Folders that you or other apps open come here, and not to File Explorer. Win+E too. Turned off, everything is as it was." : "Folders that you or other apps open come here. Turned off, everything is as it was.", DefaultSwitch());
+            Card(page, "\uE8A7", "Open folders of other apps", Installation.IsDevelopmentCopy ? "This works once OddExplorer is installed." : OperatingSystem.IsWindows() ? "Folders that you or other apps open come here, and not to File Explorer. Win+E too. Turned off, everything is as it was." : "Folders that you or other apps open come here. Turned off, everything is as it was.", DefaultSwitch());
 
         Section(page, "Safety");
         Card(page, "\uE73E", "Check copies", "Reads copies on another drive back and compares them. When something moves there, this is always done.", Switch(explorer.CheckCopies, on => explorer.CheckCopies = on));
@@ -209,7 +210,7 @@ public partial class SettingsWindow
 
         Section(page, "Leave out");
         page.Children.Add(_leftOut);
-        Card(page, "\uE738", "Leave out a folder", "Nothing in it is found.", Press("Browse", () => AddFolder(Settings.LeftOut)));
+        Card(page, "\uE738", "Leave out a folder", "The search does not show what is in it.", Press("Browse", () => AddFolder(Settings.LeftOut)));
         ShowFolders();
     }
 

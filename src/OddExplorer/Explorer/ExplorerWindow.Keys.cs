@@ -21,6 +21,9 @@ internal sealed partial class ExplorerWindow
         if (action is null)
             return;
         e.Handled = true;
+        // A key that is held down a little long must not delete, paste or undo one after the other.
+        if (e.IsRepeat && key is not (Key.Tab or Key.OemPlus or Key.OemMinus or Key.Add or Key.Subtract))
+            return;
         foreach (var pane in _tab.Panes)
             pane.Items.NotNow();
         action();

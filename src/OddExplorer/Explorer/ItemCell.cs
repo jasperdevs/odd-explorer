@@ -155,9 +155,12 @@ internal abstract partial class ItemCell : Grid
             ShowName(item, extensions, name);
     }
 
+    internal string ShownName { get; private set; } = "";
+
     private void ShowName(Item item, bool extensions, string? next = null)
     {
         string name = next ?? item.ShownName;
+        ShownName = next ?? item.Name;
         if (!extensions && item.Label is null && item.Extension is { Length: > 0 } extension && name.Length > extension.Length + 1 && name.EndsWith("." + extension, StringComparison.OrdinalIgnoreCase))
             name = name[..^(extension.Length + 1)];
         if (next is not null || item.Matches is not { Count: > 0 } matches)

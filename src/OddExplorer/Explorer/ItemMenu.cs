@@ -142,6 +142,8 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         {
             menu.Items.Add(window.IsFavorite(first.Path) ? Entry("Remove from favorites", () => window.SetFavorite(first.Path, false)) : Entry("Add to favorites", () => window.SetFavorite(first.Path, true), glyph: "\uE734"));
             menu.Items.Add(Entry("Open in the terminal", commands.Terminal, glyph: "\uE756"));
+            if (first.IsFolder)
+                menu.Items.Add(Entry("What takes the room", () => window.ShowSpace(first.Path)));
         }
 
         var cloud = commands.Cloud;
@@ -204,6 +206,7 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         menu.Items.Add(Entry("Copy path", commands.CopyPath));
         menu.Items.Add(window.IsFavorite(folder) ? Entry("Remove from favorites", () => window.SetFavorite(folder, false)) : Entry("Add to favorites", () => window.SetFavorite(folder, true), glyph: "\uE734"));
         menu.Items.Add(Entry("Open in the terminal", commands.Terminal, glyph: "\uE756"));
+        menu.Items.Add(Entry("What takes the room", () => window.ShowSpace(folder)));
         menu.Items.Add(PropertiesEntry());
         AddSystem(menu, [], folder);
         TidyLines(menu);

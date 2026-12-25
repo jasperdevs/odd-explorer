@@ -769,6 +769,23 @@ What they say:
   1 GB. How long the others take for that was not measured.
 - Before that change the same copies took 84.0, 6.46 and 23.9 s on Windows (run 51766663478).
 
+## Finding duplicates
+
+44,024 made-up files on the owner's computer (see [How it was measured](#how-it-was-measured), as busy as then, below-normal
+priority), Release build, December 25, 2026. The middle of 3 rounds, with the lowest and the highest in brackets. "From the
+drive" means that the files were not in the memory of the system.
+
+| | From the drive | From memory | Read | Groups |
+|---|---|---|---|---|
+| Before, every folder | 15.34 s (15.15 to 20.3) | 8.08 s (7.1 to 8.51) | 1,018 MB | 4,008 |
+| Now, every folder | 3.64 s (3.5 to 3.98) | 2.54 s | 835 MB | 4,008 |
+| Now, without the system and the apps, as in the window | 0.69 s (0.62 to 0.88) | 0.39 s | 424 MB | 608 |
+
+The last line looks at fewer files, so it is not a quicker way to do the same. How long a real computer with 750,000 files
+takes was not measured, and neither was a hard disk.
+
+To repeat it: `OddExplorer.Bench speed duplicates 40000 <a new folder in the temp folder> 3`.
+
 ## Beside other programs
 
 Nothing was downloaded or installed on the owner's computer, so there is no number of another program yet.

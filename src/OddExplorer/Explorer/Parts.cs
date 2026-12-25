@@ -78,7 +78,7 @@ internal sealed class DetailsPane : Border
         _frame.Visibility = chosen.Count == 1 ? Visibility.Visible : Visibility.Hidden;
         if (chosen.Count != 1)
         {
-            _name.Text = chosen.Count == 0 ? "" : Words.T("{0} chosen", Words.Number(chosen.Count));
+            _name.Text = chosen.Count == 0 ? "" : Words.T("{0} selected", Words.Number(chosen.Count));
             if (chosen.Count > 1 && chosen.Where(item => item.Size > 0).Sum(item => item.Size) is > 0 and var together)
                 Add("Together", Words.Size(together));
             return;

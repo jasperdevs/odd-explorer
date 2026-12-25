@@ -26,6 +26,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     private readonly Grid _content = new(), _middle = new(), _sides = new();
     private readonly AddressBar _address = new();
     private readonly TextBox _search = new() { FontSize = Sizes.Text, BorderThickness = new Thickness(0), Background = System.Windows.Media.Brushes.Transparent, Padding = new Thickness(4, 0, 4, 0), MinHeight = 0, Height = 30, VerticalContentAlignment = VerticalAlignment.Center, FocusVisualStyle = null };
+    private readonly TextBlock _hintSize = new() { FontSize = Sizes.Text };
     private readonly TextBlock _searchHint = new() { FontSize = Sizes.Text, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Button _back, _forward, _up, _clearSearch, _viewButton, _sortButton, _split, _details, _undoLast, _copyCommand;
     private string? _command;
@@ -75,11 +76,11 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         ShowsPast(_forward, forward: true);
         _clearSearch = SearchWindow.IconButton(Icons.Close, "Clear", () => { LeaveSearch(); Active.FocusItems(); });
         _viewButton = SearchWindow.IconButton("\uE8FD", "View", ShowViewMenu);
-        _sortButton = SearchWindow.IconButton(Icons.Sort, "Sort", () => Below(_sortButton!, SortMenu(Active), GroupMenu(Active)));
-        _split = SearchWindow.IconButton("\uE746", "Two sides", ToggleSplit, "F9");
+        _sortButton = SearchWindow.IconButton(Icons.Sort, "Sort", () => Below(_sortButton!, [.. SortEntries(Active), new Separator(), GroupMenu(Active)]));
+        _split = SearchWindow.IconButton("\uE746", "Side by side", ToggleSplit, "F9");
         _details = SearchWindow.IconButton("\uE90D", "Preview", ToggleDetails, OperatingSystem.IsMacOS() ? "Ctrl+Shift+P" : "Alt+P");
         _undoLast = new Button { Content = Words.T("Undo"), Appearance = ControlAppearance.Transparent, BorderThickness = new Thickness(0), Height = 22, MinWidth = 0, Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(4, 0, 0, 0), FontSize = Sizes.SmallText, FontWeight = FontWeights.SemiBold, Visibility = Visibility.Collapsed };
-        _undoLast.Click += (_, _) => _commands.Undo();
+        _undoLast.Click += (_, _) => TakeBack();
         _copyCommand = new Button { Content = Words.T("Copy as command"), Appearance = ControlAppearance.Transparent, BorderThickness = new Thickness(0), Height = 22, MinWidth = 0, Padding = new Thickness(8, 0, 8, 0), FontSize = Sizes.SmallText, Visibility = Visibility.Collapsed };
         _copyCommand.Click += (_, _) =>
         {
@@ -213,6 +214,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     internal IReadOnlyList<Tab> Tabs => _tabs;
     internal AddressBar Address => _address;
     internal TextBox SearchBox => _search;
+    internal string SearchHint => _searchHint.Text;
     internal Commands Commands => _commands;
     internal JobsPanel Jobs => _jobs;
     internal Sidebar Sidebar => _sidebar;
@@ -222,7 +224,10 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     public event Action? SettingsRequested;
     /// <summary>With one folder or two beside each other, and where on the screen when it was pulled there.</summary>
     public event Action<Location, Location?, System.Windows.Point?, Tab?>? NewWindowRequested;
-    public event Action<SpacePage>? SpaceRequested;
+    public event Action<SpacePage, string?>? SpaceRequested;
+
+    /// <summary>What takes the room in this folder.</summary>
+    public void ShowSpace(string folder) => SpaceRequested?.Invoke(SpacePage.Files, folder);
 
     private void Scale(double scale)
     {
@@ -386,10 +391,16 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         _address.ElsewhereRequested += place => AddTab(place, inBack: true);
         _address.FileRequested += path => Active.Go(Location.Folder(Path.GetDirectoryName(path)!), [Path.GetFileName(path)]);
         _address.SearchRequested += words => { _search.Text = words; _search.Focus(); };
+        _address.Missing += (typed, folder) =>
+        {
+            Say(Words.T("There is no {0}", folder));
+            _address.StartTyping(typed);
+        };
         _address.TerminalRequested += folder => Task.Run(() => Shell.SystemWindows.OpenTerminal(folder));
         _address.Dropped += (folder, files, wish) => LetGo(Active, folder, files, wish);
         _address.Left += () => Active.FocusItems();
         _search.TextChanged += (_, _) => SearchTyped();
+        _search.SizeChanged += (_, _) => FitSearchHint();
         _search.PreviewKeyDown += (_, e) =>
         {
             if (e.Key == System.Windows.Input.Key.Escape)
@@ -433,6 +444,8 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         pane.RenameRequested += _commands.Rename;
         pane.AddToZipRequested += (zip, files) => _commands.AddToZip(pane, zip, files);
         pane.OpenWithRequested += (program, files) => _commands.OpenWith(pane, program, files);
+        pane.PutBackRequested += () => RestoreTrashed(pane, pane.Chosen);
+        pane.EmptyRequested += () => EmptyTrash(pane);
         pane.ExtractRequested += () => { pane.FocusItems(); _commands.ExtractAll(); };
         pane.Dropped += (folder, files, wish) => LetGo(pane, folder, files, wish);
         pane.Renamed += (items, item, name) => _commands.RenameTo(pane, items, item, name);
@@ -609,10 +622,25 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         Space.Settings.Save();
     }
 
+    /// <summary>After a crash or when the power goes, the tabs are there again too.</summary>
+    private void RememberTabs()
+    {
+        var settings = Space.Explorer;
+        if (!IsLoaded || _tabs is [{ Saved: { Left: "home:", Right: null } }])
+            return;
+        List<SavedTab> tabs = [.. _tabs.Select(tab => tab.Saved)];
+        int current = _tabs.IndexOf(_tab);
+        if (settings.CurrentTab == current && settings.Tabs.SequenceEqual(tabs))
+            return;
+        (settings.Tabs, settings.CurrentTab, s_hasRemembered) = (tabs, current, true);
+        Space.Settings.Save();
+    }
+
     // Showing what is going on
 
     private void PlaceChanged()
     {
+        RememberTabs();
         var place = Active.Place;
         Title = place.Title + " - OddExplorer";
         _address.Show(place.Kind == PageKind.Search && place.Filters?.Folder is { } within ? Location.Folder(within) : place);
@@ -699,7 +727,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         if (chosen.Count > 0)
         {
             long size = chosen.Where(item => item.Size > 0).Sum(item => item.Size);
-            parts.Add(Words.T("{0} chosen", Words.Number(chosen.Count)) + (size > 0 ? ", " + Words.Size(size) : ""));
+            parts.Add(Words.T("{0} selected", Words.Number(chosen.Count)) + (size > 0 ? ", " + Words.Size(size) : ""));
         }
         else if (pane.Folder is not null && pane.Model.Hidden > 0)
         {
@@ -726,17 +754,32 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         _said.Text = sentence;
         _command = command is not null && Installation.CanHaveCommand && CopyAsCommand.Fits(command) ? command : null;
         _copyCommand.Visibility = _command is null ? Visibility.Collapsed : Visibility.Visible;
-        _undoLast.Visibility = canUndo && Space.Jobs.NextUndo is not null ? Visibility.Visible : Visibility.Collapsed;
+        (_canTake, _canGive) = (canUndo ? Space.Jobs.NextUndo : null, null);
+        _undoLast.Content = Words.T("Undo");
+        _undoLast.Visibility = _canTake is null ? Visibility.Collapsed : Visibility.Visible;
         _unsay.Stop();
         _unsay.Start();
     }
 
+    /// <summary>What the button beside the sentence is about. It never takes back anything else.</summary>
+    private UndoStep? _canTake, _canGive;
+
+    internal void TakeBack()
+    {
+        if (_canTake is not null && _canTake == Space.Jobs.NextUndo)
+            _commands.Undo(isSure: true);
+        else if (_canGive is not null && _canGive == Space.Jobs.NextRedo)
+            _commands.Redo(isSure: true);
+        _undoLast.Visibility = Visibility.Collapsed;
+    }
+
     /// <summary>For tests: nobody is there to click.</summary>
     internal bool? SaysYes { get; set; }
+    internal static bool? EverybodySaysYes { get; set; }
 
     public bool Ask(string title, string message, string answer, bool danger)
     {
-        if (SaysYes is { } said)
+        if ((SaysYes ?? EverybodySaysYes) is { } said)
             return said;
         bool sure = ThemedConfirmDialog.Confirm(this, title, message, answer, "Cancel", danger);
         Activate();
@@ -776,11 +819,21 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             else if (job.Kind is JobKind.Undo or JobKind.Redo && job.TakenBack is null && job.State != JobState.Canceled)
                 Say(Words.T("Nothing was changed")); // everything was skipped, and it can be tried again
             else if (job.State is JobState.Done or JobState.DoneWithProblems && done is not null)
-                Say(job.Results.Count > 0 ? done() : "", canUndo: job.Results.Count > 0);
+                Say(job.Results.Count > 0 ? done() : JobsPanel.Done(job), canUndo: job.CanUndo);
+            else if (job.Kind == JobKind.Undo && job.TakenBack is not null)
+            {
+                Say(JobsPanel.Done(job));
+                if (Space.Jobs.NextRedo is { } redo)
+                {
+                    _canGive = redo;
+                    _undoLast.Content = Words.T("Redo");
+                    _undoLast.Visibility = Visibility.Visible;
+                }
+            }
             else if (job.State is JobState.Done or JobState.DoneWithProblems)
-                Say(JobsPanel.Done(job), canUndo: job.Kind is not (JobKind.Undo or JobKind.DeleteForever or JobKind.New), CopyAsCommand.Of(job.Kind, job.Sources, job.ToFolder));
+                Say(JobsPanel.Done(job), canUndo: job.CanUndo && job.Kind is not JobKind.New || job is { Kind: JobKind.Redo, TakenBack: not null }, job.HasChanged ? CopyAsCommand.Of(job.Kind, job.Sources, job.ToFolder) : null);
             else if (job.State == JobState.Canceled)
-                Say(Words.T("Stopped"), canUndo: job.ItemsDone > 0);
+                Say(Words.T("Stopped"), canUndo: job.CanUndo);
         }), TaskScheduler.Default);
     }
 
@@ -798,7 +851,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
                 if (AnswerForTests is { } answer)
                     answer(question);
                 else
-                    new QuestionDialog(question, job.ToFolder) { Owner = this }.ShowDialog();
+                    new QuestionDialog(question, job.ToFolder, job.Kind) { Owner = this }.ShowDialog();
             }
             finally
             {
@@ -819,7 +872,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         bool isEmpty = _search.Text.Length == 0;
         _searchHint.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
         _clearSearch.Visibility = isEmpty && Active.Place.Kind != PageKind.Search ? Visibility.Collapsed : Visibility.Visible;
-        _searchHint.Text = Active.Place.Kind == PageKind.Folder ? Words.T("Search in {0}", Active.Place.Title) : Words.T("Search everywhere");
+        FitSearchHint();
     }
 
     private void SearchTyped()
@@ -853,6 +906,18 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             Active.Back();
         else
             _search.Text = "";
+    }
+
+    /// <summary>In a narrow box only "Search" stands there, and not a name that is cut off.</summary>
+    private void FitSearchHint()
+    {
+        if (_tab is null)
+            return;
+        string whole = Active.Place.Kind == PageKind.Folder ? Words.T("Search in {0}", Active.Place.Title) : Words.T("Search everywhere");
+        _hintSize.Text = whole;
+        _hintSize.FontFamily = _searchHint.FontFamily;
+        _hintSize.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        _searchHint.Text = _search.ActualWidth > 0 && _hintSize.DesiredSize.Width + 8 > _search.ActualWidth ? Words.T("Search") : whole;
     }
 
     // Menus
@@ -912,7 +977,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         items.Add(Choice("File extensions", settings.ShowExtensions, () => { settings.ShowExtensions = !settings.ShowExtensions; Space.Changed(); }));
         items.Add(Choice("Folders first", settings.FoldersFirst, () => { settings.FoldersFirst = !settings.FoldersFirst; Space.Changed(); }));
         items.Add(Choice("Small rows", settings.SmallRows, () => { settings.SmallRows = !settings.SmallRows; Space.Changed(); }));
-        items.Add(Choice("Places on the left", settings.ShowSidebar, () => { settings.ShowSidebar = !settings.ShowSidebar; Space.Changed(); }));
+        items.Add(Choice("Sidebar", settings.ShowSidebar, () => { settings.ShowSidebar = !settings.ShowSidebar; Space.Changed(); }));
         if (pane.Place.Kind == PageKind.Folder)
         {
             items.Add(new Separator());
@@ -934,20 +999,28 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
 
     public MenuItem SortMenu(Pane pane)
     {
-        var view = pane.View;
         var menu = ItemMenu.Entry("Sort by", glyph: Icons.Sort);
-        foreach (var key in (SortKey[])[SortKey.Name, SortKey.Modified, SortKey.Kind, SortKey.Size, SortKey.Created, .. view.Columns.Where(ItemFacts.Has)])
-            menu.Items.Add(Choice(ColumnHeader.Title(key), view.Sort == key, () => pane.Use(view.SortBy(key))));
-        menu.Items.Add(new Separator());
-        menu.Items.Add(Choice("Turned around", view.Descending, () => pane.Use(view with { Descending = !view.Descending })));
+        foreach (object entry in SortEntries(pane))
+            menu.Items.Add(entry);
         return menu;
+    }
+
+    private static List<object> SortEntries(Pane pane)
+    {
+        var view = pane.View;
+        var entries = new List<object>();
+        foreach (var key in (SortKey[])[SortKey.Name, SortKey.Modified, SortKey.Kind, SortKey.Size, SortKey.Created, .. view.Columns.Where(ItemFacts.Has)])
+            entries.Add(Choice(ColumnHeader.Title(key), view.Sort == key, () => pane.Use(view.SortBy(key))));
+        entries.Add(new Separator());
+        entries.Add(Choice("Reverse order", view.Descending, () => pane.Use(view with { Descending = !view.Descending })));
+        return entries;
     }
 
     public MenuItem GroupMenu(Pane pane)
     {
         var view = pane.View;
         var menu = ItemMenu.Entry("Group by", glyph: "\uF168");
-        foreach (var (key, name) in ((GroupKey, string)[])[(GroupKey.None, "Nothing"), (GroupKey.Name, "Name"), (GroupKey.Modified, "Changed"), (GroupKey.Kind, "Kind"), (GroupKey.Size, "Size")])
+        foreach (var (key, name) in ((GroupKey, string)[])[(GroupKey.None, "No groups"), (GroupKey.Name, "Name"), (GroupKey.Modified, "Changed"), (GroupKey.Kind, "Kind"), (GroupKey.Size, "Size")])
             menu.Items.Add(Choice(name, view.Group == key, () => pane.Use(view with { Group = key })));
         if (pane.Items.HasGroups && pane.Place.Kind != PageKind.Home)
         {
@@ -969,18 +1042,18 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             ItemMenu.NewMenu(_commands),
             new Separator(),
             ItemMenu.Entry("Undo", _commands.Undo, "Ctrl+Z", undo is not null),
-            ItemMenu.Entry("Do it again", _commands.Redo, OperatingSystem.IsWindows() ? "Ctrl+Y" : "Ctrl+Shift+Z", redo is not null),
+            ItemMenu.Entry("Redo", _commands.Redo, OperatingSystem.IsWindows() ? "Ctrl+Y" : "Ctrl+Shift+Z", redo is not null),
             new Separator(),
             ItemMenu.Entry("Select all", () => Active.Items.SelectAll(), "Ctrl+A"),
-            ItemMenu.Entry("Turn the selection around", () => Active.Items.Invert(), "Ctrl+Shift+A"),
+            ItemMenu.Entry("Invert selection", () => Active.Items.Invert(), "Ctrl+Shift+A"),
             new Separator(),
             SortMenu(Active),
             GroupMenu(Active),
-            ItemMenu.Entry(HasTwoSides ? "One side" : "Two sides", ToggleSplit, "F9"),
+            Choice("Side by side", HasTwoSides, ToggleSplit, "F9"),
             Choice("Preview", Space.Explorer.ShowPreview, ToggleDetails, OperatingSystem.IsMacOS() ? "Ctrl+Shift+P" : "Alt+P"),
             new Separator(),
-            ItemMenu.Entry("Large files", () => SpaceRequested?.Invoke(SpacePage.Files)),
-            ItemMenu.Entry("Duplicates", () => SpaceRequested?.Invoke(SpacePage.Duplicates)),
+            ItemMenu.Entry("Large files", () => SpaceRequested?.Invoke(SpacePage.Files, Active.Folder)),
+            ItemMenu.Entry("Duplicates", () => SpaceRequested?.Invoke(SpacePage.Duplicates, Active.Folder)),
             OperatingSystem.IsWindows() ? ItemMenu.Entry("Connect a network drive", () => Shell.SystemWindows.MapNetworkDrive(Handle)) : ItemMenu.Entry("Open in the terminal", _commands.Terminal),
             new Separator(),
             ItemMenu.Entry("New window", NewWindow, "Ctrl+N"),

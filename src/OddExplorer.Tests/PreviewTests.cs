@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using OddExplorer.Explorer;
+using OddExplorer.Files;
 using OddExplorer.Services;
 using OddExplorer.UI;
 using Xunit;
@@ -64,23 +65,127 @@ public class PreviewTests
         AppThread.Until(() => window.Quick is null, "It did not close.");
     });
 
-    [Fact]
-    public void IsAsLargeAsThePicture() => With((window, _, _) =>
+    private static void Picture(string folder, string name, int width, int height)
     {
+        using var picture = new System.Drawing.Bitmap(width, height);
+        picture.Save(Path.Combine(folder, name), System.Drawing.Imaging.ImageFormat.Png);
+    }
+
+    /// <summary>The machines of GitHub have a small screen and large text.</summary>
+    private static void IsOnTheScreen(QuickPreview quick)
+    {
+        var room = OddSnap.UI.WindowPlacement.WorkAreaOf(quick);
+        Assert.InRange(quick.Left, room.Left - 1, room.Right - quick.Width + 1);
+        Assert.InRange(quick.Top, room.Top - 1, room.Bottom - quick.Height + 1);
+    }
+
+    [Fact]
+    public void StaysCalmWhileGoingOn() => With((window, files, folder) =>
+    {
+        Picture(folder, "wide large.png", 2400, 900);
+        Picture(folder, "high large.png", 900, 2400);
+        AppThread.Until(() => window.Active.Items.Count == 8, "The pictures are not listed.");
         Choose(window, "words.txt");
         window.ShowQuickPreview();
         var quick = window.Quick!;
         AppThread.Until(() => quick.View.HasContent, "Nothing is shown.");
         AppThread.Settle();
-        // The machines of GitHub have a small screen and large text.
+        IsOnTheScreen(quick);
+        var first = Now();
+        System.Windows.Rect Now() => new(quick.Left, quick.Top, quick.Width, quick.Height);
+        void Next(string name)
+        {
+            Choose(window, name);
+            AppThread.Until(() => !quick.View.IsOld && (quick.View.HasContent || quick.View.Note.Length > 0), name + " is missing.");
+            AppThread.Settle();
+        }
+
+        // None of these needs more room.
+        foreach (string name in (string[])["wide.png", "moving.gif", "nothing.txt", "A folder", "packed.zip", "words.txt"])
+        {
+            Next(name);
+            Assert.Equal(first, Now());
+        }
+
+        // Two that do. After them it is large enough for all, and goes nowhere.
+        Next("wide large.png");
+        IsOnTheScreen(quick);
         var room = OddSnap.UI.WindowPlacement.WorkAreaOf(quick);
-        Assert.Equal(Math.Min(room.Width, 860 * OddSnap.UI.UiScale.Current), quick.Width, 1.0);
-        Choose(window, "wide.png");
-        AppThread.Until(() => quick.View.HasContent, "The picture is missing.");
+        Assert.InRange(quick.Width, first.Width, Math.Max(first.Width, room.Width * 0.85) + 1);
+        Next("high large.png");
+        IsOnTheScreen(quick);
+        var last = Now();
+        foreach (string name in (string[])["words.txt", "wide large.png", "wide.png", "high large.png"])
+        {
+            Next(name);
+            Assert.Equal(last, Now());
+        }
+
+        // Around the same middle, except where the edge of the screen is in the way.
+        bool fits = last.Top > room.Top + 2 && last.Bottom < room.Bottom - 2 && last.Left > room.Left + 2 && last.Right < room.Right - 2;
+        if (fits)
+        {
+            Assert.Equal(first.Left + first.Width / 2, last.Left + last.Width / 2, 2.0);
+            Assert.Equal(first.Top + first.Height / 2, last.Top + last.Height / 2, 2.0);
+        }
+    });
+
+    [Fact]
+    public void NeverLiesOverTheEdgeOfTheScreen() => With((window, _, _) =>
+    {
+        (window.Left, window.Top) = (window.Left, -300);
         AppThread.Settle();
-        double pixel = 1 / System.Windows.Media.VisualTreeHelper.GetDpi(quick).DpiScaleX, scale = OddSnap.UI.UiScale.Current;
-        Assert.Equal(Math.Max(480 * scale, 600 * pixel + 26 * scale), quick.Width, 1.0);
-        Assert.Equal(Math.Max(320 * scale, 400 * pixel + 66 * scale), quick.Height, 1.0);
+        Choose(window, "words.txt");
+        window.ShowQuickPreview();
+        var quick = window.Quick!;
+        AppThread.Until(() => quick.View.HasContent, "Nothing is shown.");
+        AppThread.Settle();
+        IsOnTheScreen(quick);
+        Choose(window, "wide.png");
+        AppThread.Until(() => !quick.View.IsOld && quick.View.HasContent, "The picture is missing.");
+        AppThread.Settle();
+        IsOnTheScreen(quick);
+    });
+
+    /// <summary>The pane on the side is narrow, and in a low window it is as low as here.</summary>
+    [Fact]
+    public void ThePaneSaysItBelowTheIcon() => With((_, _, folder) =>
+    {
+        foreach (string name in (string[])["plan.skp", "broken.png"])
+        {
+            File.WriteAllBytes(Path.Combine(folder, name), new byte[3000]);
+            var view = new FileView(isLarge: false);
+            var window = new System.Windows.Window { Width = 400, Height = 400, ShowInTaskbar = false, ShowActivated = false, Content = new System.Windows.Controls.Border { Width = 210, Height = 160, Child = view } };
+            window.Show();
+            view.Show(new Item(folder, Folder.Get(Path.Combine(folder, name))!.Value));
+            AppThread.Until(() => view.Note.Length > 0, "The pane does not say why nothing is there.");
+            AppThread.Settle();
+            Assert.True(view.RoomAboveNote >= 0, $"{view.Note} lies over the icon: {view.RoomAboveNote}");
+            view.Close();
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void SaysWhatItCanNotShow() => With((window, _, folder) =>
+    {
+        File.WriteAllBytes(Path.Combine(folder, "plan.skp"), new byte[3000]);
+        File.WriteAllBytes(Path.Combine(folder, "broken.png"), new byte[3000]);
+        AppThread.Until(() => window.Active.Items.Count == 8, "The files are not listed.");
+        Choose(window, "plan.skp");
+        window.ShowQuickPreview();
+        var view = window.Quick!.View;
+        AppThread.Until(() => view.Note == "There is no preview for this kind of file.", "It does not say why nothing is there.");
+        Assert.StartsWith("plan.skp\nSKP", view.About);
+        Assert.Contains(Words.Size(3000), view.About);
+        Assert.Contains("Changed ", view.About);
+        Assert.True(view.OpenButton.IsVisible);
+        Choose(window, "broken.png");
+        AppThread.Until(() => view.Note.StartsWith("This file can't be shown.", StringComparison.Ordinal), "It does not say that the picture is broken.");
+        Choose(window, "words.txt");
+        AppThread.Until(() => view.HasContent, "The words are missing.");
+        Assert.Equal(("", ""), (view.Note, view.About));
+        Assert.False(view.OpenButton.IsVisible);
     });
 
     /// <summary>Only where the system has a player: Windows without its media parts and Linux without GStreamer do not.</summary>

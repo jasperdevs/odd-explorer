@@ -352,7 +352,7 @@ internal sealed partial class ItemsView
     // Dropping here
 
     private Item? _dropAt;
-    private readonly DispatcherTimer _springs = new() { Interval = TimeSpan.FromMilliseconds(900) };
+    private readonly DispatcherTimer _springs = new() { Interval = TimeSpan.FromMilliseconds(1200) };
 
     /// <summary>Files were let go over a folder of this list, or over the list itself (null).</summary>
     public event Action<Item?, IReadOnlyList<string>, DropWish>? Dropped;

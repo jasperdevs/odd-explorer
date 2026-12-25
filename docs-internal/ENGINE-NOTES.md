@@ -184,8 +184,14 @@ and on Rust's waiting threads. The watcher's batches run on a timer thread. The 
   `AppStoragePaths.IndexDirectory`. Portable: `<folder>/OddExplorer Data/index` when the program runs from
   `<folder>/<something>`.
 - **`Find` returns a `SearchRow`** (no separate row type); for a folder its `Size` is the sum of everything below.
-- **`BiggestFolders` counts every level**: a folder and the folder it is in can both be in the list.
-- **Duplicates** hash with XXH128: first and last 64 KB, then the middle only for files that still look the same.
+- **`BiggestFolders` counts every level**, but a folder that has 90 % of its bytes in one folder inside it is not in the
+  list, only the inner one. More are asked for than are wanted, because the index gives them by size and a folder at the
+  end of its answer could have such a one that did not fit in any more.
+- **What belongs to the system** (`SystemPlaces.cs`) is known by its path, without the disk. The window never offers it for
+  deleting. A folder of the system is only shown when somebody asks for it by itself.
+- **Duplicates** hash with XXH128: first and last 64 KB, on several threads, then the middle in pieces that grow, for as
+  long as a file still has a twin. Large files come first: once their ends are known, so is what is left to read, and
+  how long it takes yet can be told. Folders of the system and of the apps are left out.
   Empty files, links and cloud placeholders are left out; two names of one file (hard link) count once.
 
 ## Numbers

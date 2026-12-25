@@ -1,19 +1,24 @@
-20261225-171020
-click 1251 231
-click 1251 231
-click 1251 665
-click 1251 665
-click 1251 665
+20261225-171053
+click 1250 631
+wait 800
+move 900 500
+click 1250 631
+wait 800
+move 900 500
+click 1250 631
+wait 800
+move 900 500
+click 1250 631
+wait 800
+move 900 500
+key Ctrl+Shift+F
+wait 500
+type *.jpg
+wait 500
+key Escape
+wait 500
 key Ctrl+L
-type C:\Users\runneradmin\Files\Photos
+type C:\Users\runneradmin\Files\Mixed
 key Enter
-key Ctrl+2
-wait 500
-key Ctrl+1
-wait 500
-key Ctrl+T
 wait 700
-key Ctrl+1
-wait 500
-key Ctrl+2
-wait 500
+key Alt+P

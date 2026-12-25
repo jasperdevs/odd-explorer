@@ -1,12 +1,8 @@
-20261225-122408
-click 1027 181
-click 1040 251
-wait 1500
-type C:\Users\runneradmin\Files\Try
-key Enter
-wait 1500
-key Enter
-click 719 473
-wait 2500
-click 500 260
-wait 500
+20261225-122442
+key Esc
+wait 300
+key Ctrl+,
+wait 700
+click 1276 130
+click 1190 655
+wait 1200

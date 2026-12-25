@@ -1,9 +1,2 @@
-20261225-173418
-click 900 666
-wait 900
-click 900 666
-wait 2500
-key Ctrl+L
-type C:\Users\runneradmin\Files\Mixed
-key Enter
-wait 1500
+20261225-173818
+key Escape

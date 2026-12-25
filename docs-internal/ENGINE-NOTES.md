@@ -100,6 +100,10 @@ points, excluded folders and online-only cloud folders are listed as entries and
   parent's listing can be stale on NTFS). Only on file systems known to keep that time finely (NTFS, ReFS, APFS,
   ext2/3/4, btrfs, xfs, zfs, f2fs, bcachefs, tmpfs, overlay); elsewhere (FAT, exFAT, HFS+ with its whole seconds,
   network, unknown) everything is listed again.
+- The clock that stamps folders goes in steps (up to a sixtieth of a second), so a change right after a folder was
+  read can leave the same time on it. A folder whose time is less than two seconds old when it is read is marked
+  (`JUST_CHANGED`), and the next catch-up reads it whatever its time says. On a Linux machine four out of five changes
+  made at once after a scan were missed without that.
 - That finds new, removed and renamed entries. It does not find a file that only grew: for that, after a catch-up,
   every folder is listed once more on one thread at low priority (`EngineOptions.BackgroundRefresh`), and it steps
   aside whenever a real scan waits.
@@ -111,6 +115,15 @@ those is looked at on disk in C#, with the index free, and the index is made to 
 folders keep everything below. A buffer overflow or a watcher error asks for a catch-up scan of that root. No timer
 runs while nothing happens.
 
+- While folders are read, a change can be looked at and put into the index between the moment in which its folder is
+  read and the one in which the names go in; those older names then undo it. So what is reported during a scan
+  counts at once and is looked at once more when the scan is through (`ReadingBegins`, `ReadingEnded`).
+- What was made in a folder right before the folder got another name is reported with the old path, where nothing is
+  any more. So a folder that was renamed or moved is caught up with (`CatchUpWith`): one question about the time of every
+  folder in it. And a scan that comes to a folder's old path only takes it for gone when the index still has it there.
+- Linux watches every folder on its own. A scan can read a new folder before .NET gets to watching it, and nobody
+  reports what is made in it between the two. So an event that says a folder was made is no news when the index has
+  the folder already, but it is caught up with too: .NET reports it after it has set the watch.
 - Where capitals do not count, a rename that only changes capitals leaves the old path "there", and asking for a
   file by path gives back the spelling one asked with. Windows reports such a rename with both names. macOS often
   reports two separate events, which arrive as "made" for a file the index already has (the first run on Actions

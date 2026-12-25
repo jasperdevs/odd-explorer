@@ -25,6 +25,9 @@ pub const OFFLINE: u16 = 128;
 pub const NO_ENTER: u16 = 256;
 /// What is in the folder was read at least once.
 pub const LISTED: u16 = 512;
+/// The folder had changed only a moment before it was read. The clock that stamps folders goes in steps, so what
+/// changed right after may have left the same time on it: the next catching up reads it again whatever its time says.
+pub const JUST_CHANGED: u16 = 1024;
 /// What a listing of a folder decides. The rest is the index's own.
 pub const FROM_DISK: u16 = FOLDER | HIDDEN | SYSTEM | LINK | CLOUD;
 

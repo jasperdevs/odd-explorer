@@ -1,13 +1,14 @@
-20261225-163335
-click 1135 204
-wait 300
-wait 1500
-wait 1
-shell find Job -type f ! -name 'Photo*' | xargs -d '\n' md5sum | cut -c1-6,33-; ls 'Job/Alpha (2)' | wc -l
-click 1100 700
-key Ctrl+Z
-wait 1500
-click 1240 204
-wait 700
+20261225-163632
+shell mkdir -p C/A/Sub/Deep C/B/Sub/Deep; for f in one.txt two.txt three.txt Sub/s1.txt Sub/s2.txt Sub/Deep/d.txt; do echo "from A $f" > C/A/$f; done; for f in one.txt two.txt Sub/s1.txt Sub/only-B.txt Sub/Deep/d.txt; do echo "from B, longer $f" > C/B/$f; done; find C -type f | wc -l
+key Ctrl+L
+type /home/runner/Files/C/A
 key Enter
-wait 1500
+wait 800
+key Ctrl+A
+key Ctrl+C
+key Ctrl+L
+type /home/runner/Files/C/B
+key Enter
+wait 800
+key Ctrl+V
+wait 1000

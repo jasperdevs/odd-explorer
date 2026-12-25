@@ -219,6 +219,19 @@ In the order of how many people meet it, and how often. The order is my judgemen
 33. **"Only when newer" for files with the same name.** `QuestionDialog.cs:76`. S
 34. **Switches for opening with one click, for check boxes, and for double click on empty space.** `ItemsView.Pointer.cs:65`, `UI/SettingsWindow.Pages.cs`. M
 
+## Where others are still better
+
+Honest, and measured where a number stands. The numbers are in [SPEED.md](SPEED.md).
+
+- **Moving one large file to another drive.** 1 GB took 6.1 s, Explorer 0.3 s. We delete the original only when the copy is on the disk and was read back.
+- **Many tiny files on Linux and Mac.** Copying 10,000 files of 4 KB: 0.42 s, `cp` 0.30 s. On a Mac 5.5 s, Finder's way (clones) 3.5 s.
+- **RAR and 7z.** Directory Opus and Dolphin look into them. Ours gives them to another app.
+- **Phones.** Reading only. Explorer can also delete on them and copy to them.
+- **Things to set.** Directory Opus can change every key, button and menu. Ours cannot, and that is meant.
+- **Tags in Finder,** servers with a password in Dolphin (SFTP, FTP), and add-ons in both: see the next part.
+- **It is not signed.** Windows and macOS warn before the first start.
+- **Years of use.** The others had them. Ours was only used by testers and tests.
+
 ## Left out
 
 - **Burning discs.** Windows has its own way for it (not checked in Windows 11), and one of ours would do nothing better.

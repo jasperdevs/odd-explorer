@@ -1,10 +1,8 @@
-20261225-125359
-shell echo H4sICGdnLmsCA2xvb3AucHkAdZNRb9owEMff8ylOmpDt4aYOg06DsrftaXvbnhia3OQCHokd2aah337nwGihnaU4zvl+vvPdP6btnI8QnsIiTXmn4zY3NqCPXEl2G9uOiaz2roXOuwcEcwTeZ6dFNC1mFdZw+M1LMYew5exQuehcA2xcimxrYliu1lkvN8tWG8vFAqJaJi5PExcDvnHc6hbFPAMaWjoZpOvtstxiuSOfZDU16JVaf1Z5MQHngTvQtgL3z3aC00hRc911aCs+HCy929P6RdibqGQhJIUS4sxRiAYtT7i4n86hsxsejnW4JeOougmlR7Q5bbDR2ZXulDwp4Qtf+r52PEfyGPfewg+/x8wuVdZvTYNwmd+9sZGntmi/eVwV69MF7XhZDIt3MHTmK5EByNfBd3PAaqjKvgO9oXpLiFu0aYIW7R5cDYEaZ+wGdITK1DV6tBFaR9sxDOfWVNxem0hnAle5mkgqLz0fZi9KTA1nO3wC3cTxT1LJ4ph8aBA7nmhx4dq6fcDWPSIUxccJFHcKysaUOyiuUJXPnkmSBUvpjgIbDWcuznG/hFJ3+AouZmRJWNm4gBUTbyb8Dev4Cp2eyAdd7tj/sr9TCqZKvYI/neBohlpcXVkRNXuDmojMkUj5UTWNc10eD5FJ1jOR995E5GxQboBRNaia3r8sG3Ern0U1ZmTK/zj6u1rd8RC9TBureTFZC9LcX0+jK7HmAwAA | base64 -d | gunzip > /tmp/loop.py
-key Ctrl+L
-type /home/runner/Files/Mixed
-key Enter
-wait 1000
-shell cd /tmp; (setsid python3 loop.py 100 > /tmp/loop.err 2>&1 &) ; echo started
-wait 59000
-wait 50000
-shell cat /tmp/loop.txt /tmp/loop.err; ls /tmp/hit*
+20261225-125623
+shell cd /tmp; for i in 1 2 3; do ls -la hit$i-screen.png hit$i-own.png; done; python3 -c "import PIL" 2>&1; which xwd import convert xprop xwininfo xtrace feh gtk3-demo zenity
+shell cd /tmp; python3 -c "
+import probe as p
+w,g=p.main(); print(w,g)
+print(p.sh('xprop -id %d | grep -v -i icon | cut -c1-200 | head -40'%w)[:460])"
+shell xprop -id $(xdotool search --onlyvisible --pid $(pidof OddExplorer) | tail -1) _NET_WM_OPAQUE_REGION _GTK_FRAME_EXTENTS _NET_WM_BYPASS_COMPOSITOR _NET_WM_WINDOW_OPACITY _NET_WM_WINDOW_TYPE; xwininfo -id $(xdotool search --onlyvisible --pid $(pidof OddExplorer) | tail -1) -tree | tail -12
+shell xwininfo -root -tree | grep -v "1x1\|10x10" | cut -c1-110 | head -30

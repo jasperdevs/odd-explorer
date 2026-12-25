@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using Xunit;
 
 namespace OddExplorer.Tests;
@@ -8,6 +10,39 @@ namespace OddExplorer.Tests;
 /// <summary>Our own versions of files of the toolkit.</summary>
 public class ToolkitTests
 {
+    /// <summary>Remembers how large it was in each picture.</summary>
+    private sealed class Seen : FrameworkElement
+    {
+        public List<(Size Size, Point At)> Pictures { get; } = [];
+        public Window? In { get; init; }
+        protected override void OnRender(DrawingContext context) => Pictures.Add((RenderSize, TransformToAncestor(In!).Transform(new Point())));
+    }
+
+    [Fact]
+    public void NothingIsDrawnBeforeItHasItsPlace() => AppThread.Run(() =>
+    {
+        AppThread.UseLook("linux", dark: true);
+        var panel = new StackPanel { Children = { new Border { Height = 40 } } };
+        var window = new Window { Width = 300, Height = 200, Content = panel };
+        window.Show();
+        try
+        {
+            AppThread.Settle();
+            var seen = new Seen { Height = 30, In = window };
+            // The picture is asked for first, as when something else moves at that moment.
+            window.Surface!.Redraw();
+            panel.Children.Add(seen);
+            AppThread.Settle();
+            Assert.NotEmpty(seen.Pictures);
+            Assert.All(seen.Pictures, picture => Assert.Equal((new Size(300, 30), new Point(0, 40)), picture));
+        }
+        finally
+        {
+            window.Close();
+            AppThread.Settle();
+        }
+    });
+
     /// <summary>Escape during a drag on X reaches into Avalonia by name. Look at DragEscape.cs when this fails after an update of it.</summary>
     [Fact]
     public void AvaloniaStillHasWhatEscapeNeedsDuringADrag()

@@ -42,6 +42,7 @@ styles in `App.xaml` go the same way.
 | `src/OddExplorer.Desktop/Own/MacApp.cs` | none | We are in the Dock, with a menu. OddSnap is only in the menu bar |
 | `src/OddExplorer.Toolkit/Fonts/Icons.ttf` | `Fonts/Icons.ttf` | More icons. Made by `build-icons.py` next to it; an icon that is not in there shows nothing on Linux |
 | `src/OddExplorer.Toolkit/Wpf/DragDrop.cs`, `DragEscape.cs` | `Wpf/DragDrop.cs` | Escape stops a drag on X. `DoDragDrop` listens with the new `DragEscape`, which reaches into Avalonia 12.2.2 by name; a test fails when an update changes those names |
+| `src/OddExplorer.Toolkit/Wpf/Surface.cs`, `Hosting.cs` | the same | The layout is done before each picture, and windows are not black where nothing is drawn yet |
 | `src/OddExplorer.Desktop/Own/SystemParts.cs` | `Services/SystemParts.cs` | Only the parts that the shared code asks for |
 | `src/OddExplorer.Desktop/Services/HotkeyService.cs` | `Services/HotkeyService.cs` | One shortcut |
 | `src/OddExplorer/UI/SettingsWindow.xaml`, `.xaml.cs` | the same | Frame, sidebar and cards are theirs. The pages are ours and are built in code |
@@ -59,3 +60,6 @@ From `odd-suite/design`, and why. Rules that are missing there are marked, so th
 | On a Mac 46 above the first line of the sidebar | The same in Settings. In the main window the sidebar goes from top to bottom, beside the tabs |
 - On Linux Escape does not stop a drag: letting go of the mouse afterwards still moves the files. Avalonia's X11 drag swallows
   the key. Take `DragEscape.cs`, and the one line in `DragDrop.DoDragDrop`.
+- What is new or moved is drawn once before it has its place, in the corner and on top of each other. `Surface.Post` puts the
+  layout beside the pictures of Avalonia, and which comes first is chance. Now `SurfaceView.ArrangeOverride` does it, which
+  Avalonia always calls before a picture.

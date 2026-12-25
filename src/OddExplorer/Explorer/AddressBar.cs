@@ -91,8 +91,10 @@ internal sealed class AddressBar : Border
 
     public void Show(Location place)
     {
+        // The drives were read again, and someone may be typing meanwhile.
+        if (place != _place)
+            StopTyping();
         _place = place;
-        StopTyping();
         Build();
     }
 

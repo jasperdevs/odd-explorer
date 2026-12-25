@@ -104,7 +104,7 @@ internal sealed class FileView : Grid
         if (item.IsFolder && !item.IsOnlineOnly)
         {
             Sized?.Invoke(null);
-            await CountInside(item.Path, ct);
+            await CountInside(item.ContentPath, ct);
             return;
         }
 
@@ -122,7 +122,7 @@ internal sealed class FileView : Grid
             return;
         }
 
-        string path = item.Path, extension = item.Extension;
+        string path = item.ContentPath, extension = item.Extension;
         try
         {
             // While the arrows are held, none of the files on the way are read. The first one comes at once.
@@ -132,6 +132,8 @@ internal sealed class FileView : Grid
                 await Task.Delay(60, ct);
             if (Pictures.Contains(extension) && await Task.Run(() => PreviewPane.LoadPicture(path, _isLarge ? 3840 : 640), ct) is { } picture)
             {
+                // Reading does not stop halfway, so another file can be shown by now.
+                ct.ThrowIfCancellationRequested();
                 Set(picture);
                 if (_isLarge && extension.Equals("gif", StringComparison.OrdinalIgnoreCase) && await Task.Run(() => MovingPicture.Read(path, ct), ct) is { } pictures && !ct.IsCancellationRequested)
                     _moving = new MovingPicture(pictures, _picture);
@@ -154,6 +156,7 @@ internal sealed class FileView : Grid
                 }
             }
 
+            ct.ThrowIfCancellationRequested();
             if (_isLarge && item.Kind is FileKind.Video or FileKind.Audio && MediaView.CanPlay)
             {
                 _media = new MediaView(path, item.Kind == FileKind.Audio);

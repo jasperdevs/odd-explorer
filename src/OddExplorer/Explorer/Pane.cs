@@ -50,7 +50,7 @@ internal sealed class Pane : Grid, IDisposable
         Background = System.Windows.Media.Brushes.Transparent;
         Children.Add(_items);
         Children.Add(_message);
-        Prepare(_items);
+        Prepare(_items, () => Folder);
         _items.SelectionChanged += () => SelectionChanged?.Invoke();
         _model.Changed += FolderChanged;
         _model.StateChanged += () => { ShowMessage(); StateChanged?.Invoke(); };
@@ -90,7 +90,8 @@ internal sealed class Pane : Grid, IDisposable
     public event Action<Item, string>? Renamed;
     public event Action<string>? Failed;
 
-    private void Prepare(ItemsView items)
+    /// <param name="folder">Where files go that are let go beside the others. Each column has its own.</param>
+    private void Prepare(ItemsView items, Func<string?> folder)
     {
         items.OpenRequested += Open;
         items.MenuRequested += beside => MenuRequested?.Invoke(beside);
@@ -98,13 +99,13 @@ internal sealed class Pane : Grid, IDisposable
         items.ViewChanged += Use;
         items.Renamed += (item, name) => Renamed?.Invoke(item, name);
         items.Seen = AskForSize;
-        items.WhatWouldHappen = (target, files, wish) => (target?.Path ?? Folder) is { } folder && Place.Kind != PageKind.Trash ? Commands.WishFor(folder, files, wish) : null;
+        items.WhatWouldHappen = (target, files, wish) => (target?.Path ?? folder()) is { } to && Place.Kind != PageKind.Trash ? Commands.WishFor(to, files, wish) : null;
         items.Dropped += (target, files, wish) =>
         {
-            if ((target?.Path ?? Folder) is { } folder)
-                Dropped?.Invoke(folder, files, wish);
+            if ((target?.Path ?? folder()) is { } to && Place.Kind != PageKind.Trash)
+                Dropped?.Invoke(to, files, wish);
         };
-        items.SpringOpened += folder => Go(Location.Folder(folder.Path));
+        items.SpringOpened += target => Go(Location.Folder(target.Path));
     }
 
     // Going somewhere

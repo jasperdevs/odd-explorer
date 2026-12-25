@@ -100,9 +100,12 @@ public class PreviewTests
         view.PlayOrPause();
         AppThread.Until(() => view.MediaPosition > TimeSpan.FromMilliseconds(200), "The video does not go on.");
         view.PlayOrPause();
+        // It can be renamed while it is shown.
+        window.Commands.RenameTo(window.Active.Items.Items.First(item => item.Name == "colors.mp4"), "many colors.mp4");
+        AppThread.Until(() => File.Exists(Path.Combine(folder, "many colors.mp4")), "The shown video was not renamed.");
         window.ShowQuickPreview();
         AppThread.Until(() => window.Quick is null, "It did not close.");
-        AppThread.Until(() => { try { File.Delete(Path.Combine(folder, "colors.mp4")); return true; } catch (IOException) { return false; } }, "The closed video is still held.");
+        AppThread.Until(() => { try { File.Delete(Path.Combine(folder, "many colors.mp4")); return true; } catch (IOException) { return false; } }, "The closed video is still held.");
     });
 
     [Fact]

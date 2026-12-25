@@ -11,7 +11,7 @@ internal sealed class Workspace : IDisposable
     {
         (Settings, Finder) = (settings, finder);
         Memory = new ViewMemory { Standard = Explorer.Standard };
-        jobs ??= new FileJobsOptions { JournalFolder = Path.Combine(AppStoragePaths.DataDirectory, "journal") };
+        jobs ??= new FileJobsOptions { JournalFolder = AppStoragePaths.JournalDirectory };
         Trash = jobs.Trash;
         Jobs = new FileJobs(jobs);
     }

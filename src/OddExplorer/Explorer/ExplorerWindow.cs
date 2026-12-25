@@ -810,7 +810,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     /// <summary>To where they were. When something else is there by now, they get another name beside it.</summary>
     public void RestoreTrashed(Pane pane, IReadOnlyList<Item> items)
     {
-        var chosen = items.Select(item => item.Trashed).OfType<TrashedItem>().ToList();
+        var chosen = items.Select(item => item.Trashed).OfType<TrashedItem>().Where(item => item.From is not null).ToList();
         if (chosen.Count == 0)
             return;
         var job = Space.Jobs.Restore(chosen);

@@ -25,6 +25,8 @@ internal static class AppStoragePaths
     public static string IndexDirectory => Override is { } folder ? Path.Combine(folder, "index") : Layout.Value.Index;
 
     public static string SettingsPath => Path.Combine(DataDirectory, "settings.json");
+    private const string JournalName = "journal";
+    public static string JournalDirectory => Path.Combine(DataDirectory, JournalName);
     public static string LogDirectory => Path.Combine(DataDirectory, "logs");
 
     /// <summary>
@@ -36,8 +38,37 @@ internal static class AppStoragePaths
         if (Override is not null || IsPortable)
             return;
         foreach (string folder in new[] { Path.GetDirectoryName(IndexDirectory)!, DataDirectory }.Distinct())
-            if (Path.GetFileName(folder) == DataFolderName && Directory.Exists(folder))
-                Directory.Delete(folder, recursive: true);
+            if (Path.GetFileName(folder) == DataFolderName)
+                Remove(folder);
+    }
+
+    /// <summary>
+    /// One file that is in use does not keep the others. What was cut off in the middle stays written down: it is the only place
+    /// that tells where a half finished job left somebody's files.
+    /// </summary>
+    internal static void Remove(string folder)
+    {
+        if (!Directory.Exists(folder))
+            return;
+        foreach (string part in Directory.GetFileSystemEntries(folder))
+        {
+            try
+            {
+                if (part == Path.Combine(folder, JournalName) && Directory.EnumerateFiles(part).Any(file => Path.GetExtension(file) is ".job" or ".cut"))
+                    continue;
+                if (File.Exists(part))
+                    File.Delete(part);
+                else
+                    Directory.Delete(part, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The rest still goes.
+            }
+        }
+
+        if (!Directory.EnumerateFileSystemEntries(folder).Any())
+            Directory.Delete(folder);
     }
 
     private static (bool, string, string) Resolve()

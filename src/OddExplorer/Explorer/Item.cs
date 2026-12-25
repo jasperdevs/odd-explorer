@@ -48,6 +48,9 @@ internal sealed class Item(string folder, Entry entry)
     /// <summary>Lies in the Recycle Bin or the Trash.</summary>
     public TrashedItem? Trashed { get; init; }
 
+    /// <summary>Where its content is now. Something else can be at the old place of what is in the trash.</summary>
+    public string ContentPath => Trashed?.Path ?? Path;
+
     /// <summary>A found file, for what shows files of a folder.</summary>
     public static Item Of(SearchRow row) => new(row.Folder, EntryOf(row)) { Matches = row.NameMatches };
 

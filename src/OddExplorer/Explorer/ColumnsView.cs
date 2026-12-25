@@ -12,13 +12,13 @@ internal sealed class ColumnsView : ScrollViewer
     private readonly StackPanel _columns = new() { Orientation = System.Windows.Controls.Orientation.Horizontal };
     private readonly List<Column> _all = [];
     private readonly Workspace _space;
-    private readonly Action<ItemsView> _prepare;
+    private readonly Action<ItemsView, Func<string?>> _prepare;
     private Column? _active;
 
     public sealed record Column(FolderModel Model, ItemsView Items, Border Frame);
 
     /// <param name="prepare">Connects a new column to the menus, dragging and keys that every list has.</param>
-    public ColumnsView(Workspace space, Action<ItemsView> prepare)
+    public ColumnsView(Workspace space, Action<ItemsView, Func<string?>> prepare)
     {
         (_space, _prepare) = (space, prepare);
         VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
@@ -80,7 +80,7 @@ internal sealed class ColumnsView : ScrollViewer
         };
         items.GotKeyboardFocus += (_, _) => Activate(column);
         items.SelectionChanged += () => Selected(column);
-        _prepare(items);
+        _prepare(items, () => model.Path);
         _all.Add(column);
         _columns.Children.Add(frame);
         model.Open(folder, view);

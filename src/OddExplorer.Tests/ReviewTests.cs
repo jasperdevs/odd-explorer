@@ -172,4 +172,62 @@ public class ReviewTests
         AppThread.Settle();
         Assert.Equal(2, files.Space.Explorer.Tabs.Count);
     });
+
+    [Fact]
+    public void FilesGoToTheColumnUnderTheMouse() => With("Documents", (window, files) =>
+    {
+        window.Active.Use(window.Active.View with { View = ViewKind.Columns });
+        AppThread.Until(() => window.Active.Items.Items.Any(item => item.Name == "Taxes"), "The column stayed empty.");
+        window.Active.Items.Select([window.Active.Items.Items.First(item => item.Name == "Taxes")]);
+        AppThread.Until(() => window.Active.Lists.Count() == 3 && window.Active.Lists.Last().Count > 0, "The second column stayed empty.");
+        var (first, second) = (window.Active.Lists.ElementAt(1), window.Active.Lists.Last());
+        string[] one = [second.Items.First(item => !item.IsFolder).Path];
+        Assert.Equal(DropWish.Move, first.WhatWouldHappen!(null, one, null));
+        Assert.Null(second.WhatWouldHappen!(null, one, null));
+    });
+
+    [Fact]
+    public void TypingAPlaceGoesOnWhenADriveComes() => With("Documents", (window, _) =>
+    {
+        window.Address.StartTyping();
+        window.Address.Box.Text = "C:/half a pa";
+        window.Address.Show(Location.Folder(window.Active.Folder!));
+        Assert.True(window.Address.IsTyping);
+        Assert.Equal("C:/half a pa", window.Address.Box.Text);
+        window.Address.Show(Location.Home);
+        Assert.False(window.Address.IsTyping);
+    });
+
+    [Fact]
+    public void WhatIsInTheTrashIsNotTheFileAtItsOldPlace()
+    {
+        var entry = new Files.Entry("a.txt", 1, 0, 0, Files.EntryFlags.None);
+        Assert.Equal("/trash/1", new Item("/old", entry) { Trashed = new Files.TrashedItem("/trash/1", "/old/a.txt", DateTime.UtcNow, entry) }.ContentPath);
+        var plain = new Item("/old", entry);
+        Assert.Equal(plain.Path, plain.ContentPath);
+    }
+
+    [Fact]
+    public void UninstallingTakesAllButWhatWasCutOff()
+    {
+        string folder = Directory.CreateTempSubdirectory("oddexplorer-test").FullName;
+        string journal = Path.Combine(folder, "journal");
+        void Fill()
+        {
+            Directory.CreateDirectory(Path.Combine(folder, "logs"));
+            File.WriteAllText(Path.Combine(folder, "logs", "a.log"), "");
+            File.WriteAllText(Path.Combine(folder, "settings.json"), "");
+            Directory.CreateDirectory(journal);
+            File.WriteAllText(Path.Combine(journal, "1.step"), "");
+        }
+
+        Fill();
+        AppStoragePaths.Remove(folder);
+        Assert.False(Directory.Exists(folder));
+        Fill();
+        File.WriteAllText(Path.Combine(journal, "2.job"), "");
+        AppStoragePaths.Remove(folder);
+        Assert.Equal([journal], Directory.GetFileSystemEntries(folder));
+        Directory.Delete(folder, recursive: true);
+    }
 }

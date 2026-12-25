@@ -46,12 +46,15 @@ internal sealed class JobsPanel : Border
     }
 
     private readonly StackPanel _interrupted = new();
+    private int _interruptedShown;
 
     /// <summary>The computer went off in the middle of something. Nothing is lost, and someone decides what happens now.</summary>
     private void ShowInterrupted()
     {
         _interrupted.Children.Clear();
-        foreach (var job in _jobs.Interrupted)
+        var interrupted = _jobs.Interrupted;
+        _interruptedShown = interrupted.Count;
+        foreach (var job in interrupted)
         {
             string to = job.ToFolder is { Length: > 0 } folder ? Location.Folder(folder).Title : "";
             var title = new TextBlock { Text = Words.T(job.Kind switch
@@ -90,7 +93,14 @@ internal sealed class JobsPanel : Border
         _timer.Stop();
     }
 
-    private void JobsChanged() => Dispatcher.BeginInvoke(Update);
+    private void JobsChanged() => Dispatcher.BeginInvoke(() =>
+    {
+        // It can have been answered in another window.
+        if (_interrupted.Parent is not null && _interruptedShown != _jobs.Interrupted.Count)
+            ShowInterrupted();
+        else
+            Update();
+    });
     private static bool IsRunning(Job job) => !job.IsFinished;
 
     internal void Update()

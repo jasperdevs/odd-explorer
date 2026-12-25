@@ -153,7 +153,8 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
 
     private void Trash(ContextMenu menu, Pane pane, IReadOnlyList<Item> chosen)
     {
-        if (chosen.Count > 0)
+        // A Mac only tells where things were that OddExplorer deleted itself.
+        if (chosen.Any(item => item.Trashed?.From is not null))
             menu.Items.Add(Entry("Put back", () => window.RestoreTrashed(pane, chosen), glyph: "\uE7A7"));
         if (pane.Items.Count > 0)
             menu.Items.Add(Entry(OperatingSystem.IsWindows() ? "Empty the Recycle Bin" : "Empty the Trash", () => window.EmptyTrash(pane), glyph: Icons.Delete));

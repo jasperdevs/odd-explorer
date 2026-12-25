@@ -195,9 +195,11 @@ internal sealed partial class ItemsView
 
     private void Drag(bool asks)
     {
-        var paths = ChosenInOrder.Select(item => item.Path).ToArray();
-        if (paths.Length == 0)
+        var chosen = ChosenInOrder;
+        // Another file can be where a deleted one was, and that one would be taken.
+        if (chosen.Count == 0 || chosen.Any(item => item.Trashed is not null))
             return;
+        var paths = chosen.Select(item => item.Path).ToArray();
         var data = new DataObject();
         var list = new System.Collections.Specialized.StringCollection();
         list.AddRange(paths);

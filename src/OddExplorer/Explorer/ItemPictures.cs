@@ -91,7 +91,7 @@ internal sealed class ItemPictures
             {
                 if (!wish.IsWanted())
                     continue;
-                string path = wish.Item.Path;
+                string path = wish.Item.ContentPath;
                 var iconKey = (FilePictures.IconKey(path, wish.Item.IsFolder), wish.Size);
                 if (!Icons.TryGetValue(iconKey, out var icon))
                 {

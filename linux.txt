@@ -1,41 +1,30 @@
-20261225-171903
-key Alt+F4
-wait 600
-key F3
-click 700 360
-key Alt+Enter
-wait 800
-key Escape
-key Ctrl+4
-wait 600
-click 1290 420
-key Alt+Up
+20261225-171955
+drag 1299 300 500 300
 wait 500
-click 460 232
-wait 600
-click 460 264
-key Right
-wait 600
+drag 600 409 600 810
+wait 500
+key Ctrl+Tab
+key Ctrl+L
+type /home/runner/Files/Kinds
+key Enter
 key Ctrl+1
-wait 400
-right 700 192
-wait 400
-key Escape
-drag 925 192 700 192
-wait 400
-click 1173 160
-wait 400
-key Escape
-key Alt+F4
-wait 800
-start
-wait 1500
-drag 1299 810 500 400
 wait 500
-move 600 300
-wait 400
-double 420 110
-wait 700
+right 420 424
+click 480 1
 wait 300
-double 420 20
-wait 600
+wait 300
+move 600 300
+wait 300
+click 420 456
+key Alt+Enter
+wait 1500
+wait 1
+key Escape
+right 420 456
+wait 400
+key Up
+key Up
+wait 300
+key Enter
+wait 1500
+wait 300

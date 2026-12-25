@@ -1,27 +1,21 @@
-20261225-191316
-key Ctrl+F
-key Ctrl+A
-type big
-click 688 202
-click 700 336
-wait 1500
-key Escape
-key Escape
-shell head -c 9G /dev/zero > Big/huge.bin; ls -la Big
-key Ctrl+L
-type ~/Files/Big
-key Enter
-wait 1200
-click 470 263
+20261225-191438
 wait 500
-key Ctrl+C
+key Ctrl+V
+wait 1200
+key Escape
+wait 700
 key Ctrl+L
-type ~/Files/Target
+type ~/Files/Empty
 key Enter
-wait 1000
+wait 700
 key Ctrl+V
 wait 300
-wait 700
+click 1220 687
+wait 1000
+wait 3000
+click 1220 687
+wait 1200
+click 1252 687
 wait 1000
 wait 2000
-wait 3000
+shell ls -la Empty Target; df -h ~ | tail -1

@@ -494,8 +494,11 @@ internal sealed class WindowHost : AvaloniaWindow
     private void FrameChanged()
     {
         _frame?.Update();
-        if (_frame is not null && Handle is not 0 and var handle)
+        if (_frame is null)
+            return;
+        if (Handle is not 0 and var handle)
             Desktop.Current.SetShadow(handle, Around);
+        XWindows.SetSmallest(this);
     }
 
     public void ApplyLook()
@@ -534,6 +537,8 @@ internal sealed class WindowHost : AvaloniaWindow
         MinHeight = _window.MinHeight;
         MaxWidth = _window.MaxWidth;
         MaxHeight = _window.MaxHeight;
+        if (_frame is not null)
+            XWindows.SetSmallest(this);
         if (_window.SizeToContent != System.Windows.SizeToContent.Manual)
         {
             _window.InvalidateMeasure();

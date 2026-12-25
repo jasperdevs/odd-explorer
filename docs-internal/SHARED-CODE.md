@@ -69,3 +69,5 @@ From `odd-suite/design`, and why. Rules that are missing there are marked, so th
 - On X a window sometimes never hears that it is active: dim buttons, and keys do nothing until the first click. It has the
   number of the window that was active last, and Avalonia only tells about another number. `XWindows.IsNew`, called for each
   new `WindowHost`.
+- On Linux the desktop is told the smallest size of a window without the edge or shadow around it, so making a window as small
+  as possible has the desktop and Avalonia undo each other. `XWindows.SetSmallest`, called when the frame or the size changes.

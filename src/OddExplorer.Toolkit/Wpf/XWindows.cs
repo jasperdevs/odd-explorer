@@ -39,4 +39,21 @@ internal static class XWindows
         if (Active is { } active && active.GetValue(tracker) is nint last && last == window)
             active.SetValue(tracker, (nint)0);
     }
+
+    internal static PropertyInfo? Window => typeof(Avalonia.Controls.TopLevel).GetProperty("PlatformImpl", Any);
+    internal static PropertyInfo? Outside => typeof(Avalonia.Controls.TopLevel).GetProperty("TopLevelHost", Any);
+    internal static PropertyInfo? Edge => Outside?.PropertyType.GetProperty("DecorationInset", Any);
+    internal static MethodInfo? Limits => Type.GetType("Avalonia.Platform.IWindowImpl, Avalonia.Controls")?.GetMethod("SetMinMaxSize", Any);
+
+    /// <summary>
+    /// The smallest size of a window with the edge or shadow that is drawn around it. Avalonia tells the system the one without,
+    /// and makes every window larger again that the system made that small. While somebody drags its edge the two go on like that.
+    /// </summary>
+    public static void SetSmallest(Avalonia.Controls.Window window)
+    {
+        if (!OperatingSystem.IsLinux() || Window?.GetValue(window) is not { } inside || Limits is not { } limits || Edge?.GetValue(Outside!.GetValue(window)) is not Avalonia.Thickness around)
+            return;
+        Avalonia.Size With(double width, double height) => new(width + around.Left + around.Right, height + around.Top + around.Bottom);
+        limits.Invoke(inside, [With(window.MinWidth, window.MinHeight), With(window.MaxWidth, window.MaxHeight)]);
+    }
 }

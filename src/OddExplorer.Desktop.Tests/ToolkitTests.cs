@@ -57,7 +57,7 @@ public class ToolkitTests
         Assert.Equal(false, hear.Invoke(listener, BindingFlags.DoNotWrapExceptions, null, [moved], null));
     }
 
-    /// <summary>The same for a window that gets the number of the one that was active last.</summary>
+    /// <summary>The same for a window that gets the number of the one that was active last, and for the smallest size.</summary>
     [Fact]
     public void AvaloniaForgetsTheActiveWindowThatHadTheSameNumber()
     {
@@ -69,5 +69,8 @@ public class ToolkitTests
         Assert.Equal((nint)7, XWindows.Active.GetValue(tracker));
         XWindows.Forget(tracker, 7);
         Assert.Equal((nint)0, XWindows.Active.GetValue(tracker));
+        Assert.NotNull(XWindows.Window);
+        Assert.Equal(typeof(Avalonia.Thickness), XWindows.Edge?.PropertyType);
+        Assert.Equal([typeof(Avalonia.Size), typeof(Avalonia.Size)], XWindows.Limits?.GetParameters().Select(one => one.ParameterType));
     }
 }

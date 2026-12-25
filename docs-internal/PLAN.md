@@ -12,7 +12,7 @@ like OddSnap, never loses a file, only true claims. It never replaces the explor
 | Explorer window | Works: tabs, two sides, four views, search, preview, jobs, undo, renaming many, settings |
 | Copying, moving, deleting, undo | Works, also when it is stopped at any step. How: [FILES-NOTES.md](FILES-NOTES.md) |
 | Quick preview | Works on Windows and Linux. Playing on a Mac is tested in Actions |
-| Search engine and `oddex` | Works, measured in [ENGINE-NOTES.md](ENGINE-NOTES.md) |
+| Search engine | Works, measured in [ENGINE-NOTES.md](ENGINE-NOTES.md) |
 | Menus, icons, "Open with", default for folders | Work on Windows, [SHELL-NOTES.md](SHELL-NOTES.md) says what has not run |
 | Checks in Actions | `check.yml` runs on every push |
 | Packages | Windows and Linux are made, installed, used, updated and removed by `packages.yml`. The Mac ones are waiting for a machine |

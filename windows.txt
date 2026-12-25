@@ -1,11 +1,7 @@
-20261225-145844
-shell cd Job; (get-filehash Pack/hello.txt, Pack/Job/hello.txt).Hash; cp '../Photos/Photo 0001.jpg' a1.jpg; cp a1.jpg sub/a2.jpg; fsutil file createnew b1.bin 3000000; cp b1.bin sub/b2.bin; 1..1500 | set-content c1.txt; cp c1.txt sub/c2.txt
-key Escape
-key Escape
+20261225-145942
+click 385 259
+click 385 304
 wait 500
-click 1276 130
-wait 400
-click 1188 553
-wait 1000
-click 719 482
-wait 4000
+click 1027 694
+wait 1200
+shell (gci Job -rec).Name -join ','

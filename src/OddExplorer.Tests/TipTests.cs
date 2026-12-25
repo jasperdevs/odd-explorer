@@ -36,8 +36,22 @@ public class TipTests
     private static ItemCell Show(ExplorerWindow window)
     {
         var cell = window.Active.Items.Cells.First(one => one.Item is { IsFolder: false });
-        FileTip.Over(cell, () => "About it");
-        AppThread.Until(() => FileTip.Shown is not null, "The bubble did not come.");
+        // On a slow computer the list can still be filled anew, which sends the bubble away until the mouse moves. So it moves.
+        int x = 100;
+        long moved = 0;
+        AppThread.Until(() =>
+        {
+            if (FileTip.Shown is not null)
+                return true;
+            if (Environment.TickCount64 - moved < 2000)
+                return false;
+            moved = Environment.TickCount64;
+            int now = x += 30;
+            FileTip.Place = _ => new(now, 100);
+            cell = window.Active.Items.Cells.First(one => one.Item is { IsFolder: false });
+            FileTip.Over(cell, () => "About it");
+            return false;
+        }, "The bubble did not come.");
         Assert.Equal("About it", FileTip.Shown);
         return cell;
     }

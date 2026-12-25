@@ -1,2 +1,2 @@
-20261225-171147
-shell ls Mixed | sed 's/.*\.//' | sort | uniq -c | head -40; ls Looks Busy Deep Undo | head -40; ls Mixed | grep -v Folder | awk 'NR%20==1'; which ffmpeg zip libreoffice
+20261225-171211
+shell ls Mixed | grep -v Folder | sed 's/[0-9]*\././' | sort | uniq -c | tr -s ' ' | tr '\n' ';'; ls Looks Busy Deep Undo Large | head -30 | tr '\n' ';'; which ffmpeg zip

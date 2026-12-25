@@ -1,19 +1,16 @@
-20261225-164314
-shell Get-Process *odd* | % { "$($_.Name) $($_.Id)" }; '$o=@(); foreach($p in "src","dst"){ $o += "$p " + (Get-FileHash $HOME/Files/Big/$p/movie.bin -a SHA1).Hash }; $o | Set-Content $HOME/hash.txt' | Set-Content $HOME/h.ps1; Start-Process pwsh '-f',"$HOME/h.ps1" -WindowStyle Hidden
-wait 1000
-key Escape
-wait 10000
-wait 60000
-shell cat $HOME/hash.txt; Remove-Item -r Big/dst/*; ls -force Big/dst
-key F5
-wait 1000
-key Ctrl+V
+20261225-164852
+click 967 714
+wait 1500
+click 1241 131
 wait 700
-shell Get-Process *odd* | Stop-Process -Force; ls -force Big/dst | select -first 4 | % { $_.Name + ' ' + $_.Length }
-wait 2000
-start
-wait 3000
-wait 3000
-shell ls -force Big/dst | select -first 4 | % { $_.Name + ' ' + $_.Length }
-wait 3000
+click 1241 131
+wait 700
+click 1241 131
+wait 700
+click 1241 131
+wait 700
+click 967 714
+wait 1500
+shell ls -force Big/dst | select -first 4 | % { $_.Name + ' ' + $_.Length }; cat $HOME/hash.txt
+wait 4000
 wait 1

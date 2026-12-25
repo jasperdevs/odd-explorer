@@ -1,7 +1,11 @@
-20261225-120549
-key Esc
-key Alt+Left
-double 420 393
-wheel 700 500 -8
-wheel 700 500 -40
-wheel 700 500 80
+20261225-120647
+type garden o
+key Shift+Down
+key Shift+Down
+key Shift+Down
+key Shift+Down
+key Ctrl+C
+key Alt+Up
+double 420 457
+key Ctrl+V
+key Ctrl+V

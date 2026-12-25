@@ -1,23 +1,17 @@
-20261225-145417
+20261225-145518
 key Ctrl+L
-type /home/runner/Files/Photos
+type /home/runner/Files/Job
 key Enter
-wait 1200
-key Ctrl+2
-wait 1200
-wheel 700 500 -10
-wait 700
-key Ctrl+3
-wait 900
-key Ctrl+Up
+wait 500
+key Ctrl+1
+key F9
+wait 800
 key Alt+Up
 wait 500
-key Ctrl+4
-wait 700
-key Home
-key Down
-key Down
-key Right
-wait 700
-key Down
-wait 700
+drag 430 360 1000 700
+wait 1000
+shell ls Job Target
+key Ctrl+Z
+wait 800
+key F9
+wait 600

@@ -122,21 +122,22 @@ public partial class App
             Do(request, query);
         StartTimes.Done("window");
         Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () => { StartTimes.Done("drawn"); StartTimes.Write(); Task.Run(Unpacked.RemoveOld); });
-        if (_hotkeyIsTaken && !quiet && _settings.Settings.HasSetUp)
+        if (_hotkeyIs == HotkeyState.Taken && !quiet && _settings.Settings.HasSetUp)
             OpenSettings(); // it says so there, and another one can be chosen
         _ = ShowNewsAsync(byHand: false);
     }
 
-    private bool _hotkeyIsTaken;
+    private HotkeyState _hotkeyIs;
 
     private void UseHotkey()
     {
         var settings = _settings.Settings;
         _hotkey!.Unregister();
-        _hotkeyIsTaken = settings.HotkeyKey != 0 && !Installation.IsDevelopmentCopy && !_hotkey.Register(settings.HotkeyModifiers, settings.HotkeyKey);
-        _settingsWindow?.ShowHotkeyProblem(_hotkeyIsTaken);
-        _setup?.ShowHotkeyProblem(_hotkeyIsTaken);
-        _tray?.Update(settings);
+        _hotkeyIs = settings.HotkeyKey == 0 ? HotkeyState.None : Installation.IsDevelopmentCopy ? HotkeyState.LeftAlone
+            : _hotkey.Register(settings.HotkeyModifiers, settings.HotkeyKey) ? HotkeyState.Works : HotkeyState.Taken;
+        _settingsWindow?.ShowHotkey(_hotkeyIs);
+        _setup?.ShowHotkey(_hotkeyIs);
+        _tray?.Update(settings, _hotkeyIs == HotkeyState.Works);
     }
 
     private void OpenSetup()
@@ -167,7 +168,7 @@ public partial class App
             FollowSettings();
             OpenFolder(null);
         };
-        setup.ShowHotkeyProblem(_hotkeyIsTaken);
+        setup.ShowHotkey(_hotkeyIs);
         setup.Show();
         setup.Activate();
     }
@@ -202,7 +203,7 @@ public partial class App
             _settingsWindow.LeaveRequested += Leave;
             _settingsWindow.Replaced += UseOtherSettings;
             _settingsWindow.UninstallRequested += Uninstall;
-            _settingsWindow.ShowHotkeyProblem(_hotkeyIsTaken);
+            _settingsWindow.ShowHotkey(_hotkeyIs);
             _settingsWindow.Show();
         }
 
@@ -280,7 +281,7 @@ public partial class App
     private void FollowSettings()
     {
         _finder.Apply();
-        _tray?.Update(_settings.Settings);
+        _tray?.Update(_settings.Settings, _hotkeyIs == HotkeyState.Works);
         try
         {
             Installation.SetStartsWithSystem(_settings.Settings.StartWithSystem);

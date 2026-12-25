@@ -12,7 +12,6 @@ namespace Film;
 internal sealed class Try(string program, string files, string system, string begun, IScreen screen, Hands hands)
 {
     private static readonly TimeSpan Longest = TimeSpan.FromHours(5), LongestIdle = TimeSpan.FromMinutes(30);
-    private readonly string _data = Path.Combine(Path.GetTempPath(), "try-data");
     private readonly Recorder _film = new(screen);
 
     public void Run()
@@ -188,7 +187,7 @@ internal sealed class Try(string program, string files, string system, string be
     private static string KeyName(string word) => word.Trim().ToLowerInvariant() switch
     {
         "ctrl" or "control" => "ctrl", "enter" => "Return", "esc" => "Escape", "del" => "Delete", "space" => "space", "menu" => "Menu",
-        "pageup" or "page_up" => "Page_Up", "pagedown" or "page_down" => "Page_Down", "backspace" => "BackSpace", "," => "comma", "win" => "Super_L",
+        "pageup" or "page_up" => "Page_Up", "pagedown" or "page_down" => "Page_Down", "backspace" => "BackSpace", "," => "comma", "win" or "super" => "Super_L",
         "plus" => "plus", "minus" => "minus", "comma" => "comma",
         [>= 'a' and <= 'z', _, ..] name and not ("shift" or "alt") => char.ToUpperInvariant(name[0]) + name[1..],
         var name => name
@@ -197,7 +196,8 @@ internal sealed class Try(string program, string files, string system, string be
     private void Start(string arguments)
     {
         var start = new ProcessStartInfo(program) { UseShellExecute = false, WorkingDirectory = files };
-        foreach (string argument in (string[])["--data", _data, .. arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries)])
+        // With its real folder for settings. In another one (--data) it is a copy that is tried out, which leaves the shortcut for searching everywhere alone.
+        foreach (string argument in arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             start.ArgumentList.Add(argument);
         Process.Start(start);
     }

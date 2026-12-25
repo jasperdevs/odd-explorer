@@ -16,7 +16,8 @@ public partial class SetupWizard : Window
     private readonly Border[] _dots;
     private readonly Grid[] _pages;
     private int _page;
-    private bool _isTaken, _hasTried, _isDone, _isClosed;
+    private HotkeyState _keysAre;
+    private bool _hasTried, _isDone, _isClosed;
 
     internal event Action? HotkeyChanged;
 
@@ -83,10 +84,10 @@ public partial class SetupWizard : Window
         ShowTry();
     }
 
-    /// <summary>Another app has the shortcut.</summary>
-    internal void ShowHotkeyProblem(bool isTaken)
+    /// <summary>Whether the shortcut does something. Only then somebody is asked to press it.</summary>
+    internal void ShowHotkey(HotkeyState state)
     {
-        _isTaken = isTaken;
+        _keysAre = state;
         ShowTry();
     }
 
@@ -99,7 +100,8 @@ public partial class SetupWizard : Window
         long files = Math.Max(status.ScannedEntries, status.Files + status.Folders);
         string known = files == 0 ? Words.T("Your files are being read now.") : Words.T("It knows {0} files and folders already.", Words.Number(files));
         string keys = settings.HotkeyKey == 0 ? "" : HotkeyFormatter.Format(settings.HotkeyModifiers, settings.HotkeyKey);
-        (TryText.Text, TryMore.Text) = _isTaken ? (Words.T("Another app has these keys"), Words.T("Click the box above and press others."))
+        (TryText.Text, TryMore.Text) = _keysAre == HotkeyState.Taken ? (Words.T("Another app or the system has these keys"), Words.T("Click the box above and press others."))
+            : _keysAre == HotkeyState.LeftAlone ? (Words.T("Your files can be found"), known)
             : keys.Length == 0 ? (Words.T("No shortcut"), Words.T("Click the box above and press the keys you want."))
             : _hasTried ? (Words.T("That was it"), known)
             : (Words.T("Press {0}", keys), known);

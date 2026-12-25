@@ -49,7 +49,7 @@ public partial class SettingsWindow
         Card(page, "\uE7AD", "Animations", "Windows and lists move and fade.", Switch(!Settings.DisableAnimations, on => { Settings.DisableAnimations = !on; Motion.Disabled = !on; }));
 
         Section(page, "The search window");
-        var keys = new HotkeyBox(Settings);
+        var keys = Keys = new HotkeyBox(Settings);
         keys.Chosen += (modifiers, key) =>
         {
             (Settings.HotkeyModifiers, Settings.HotkeyKey) = (modifiers, key);
@@ -181,13 +181,19 @@ public partial class SettingsWindow
     }
 
     private Border _keysCard = null!;
+    internal HotkeyBox Keys { get; private set; } = null!;
     private static string KeysAbout => "Opens and closes the search from everywhere.";
 
     /// <summary>Another program can have the shortcut already.</summary>
-    internal void ShowHotkeyProblem(bool isTaken)
+    internal void ShowHotkey(HotkeyState state)
     {
-        About(_keysCard).Text = Words.T(isTaken ? "Another app has this shortcut. Choose a different one." : KeysAbout);
-        About(_keysCard).SetResourceReference(TextBlock.ForegroundProperty, isTaken ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush");
+        About(_keysCard).Text = Words.T(state switch
+        {
+            HotkeyState.Taken => "Another app or the system has this shortcut. Choose a different one.",
+            HotkeyState.LeftAlone => "This copy is only being tried out and leaves the shortcut to the installed one.",
+            _ => KeysAbout
+        });
+        About(_keysCard).SetResourceReference(TextBlock.ForegroundProperty, state == HotkeyState.Taken ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush");
     }
 
     private void ForgetOpened()

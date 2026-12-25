@@ -1,4 +1,5 @@
 using System.Windows;
+using OddExplorer.Services;
 using OddExplorer.UI;
 using Xunit;
 
@@ -100,9 +101,12 @@ public class WindowTests
         window.NextBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         Assert.Equal((1, "Start"), (read, window.NextBtn.Content));
         Assert.StartsWith("Press ", window.TryText.Text);
-        window.ShowHotkeyProblem(true);
-        Assert.Equal("Another app has these keys", window.TryText.Text);
-        window.ShowHotkeyProblem(false);
+        window.ShowHotkey(HotkeyState.Taken);
+        Assert.Equal("Another app or the system has these keys", window.TryText.Text);
+        // It is not promised by a copy that leaves it alone either.
+        window.ShowHotkey(HotkeyState.LeftAlone);
+        Assert.DoesNotContain("Press", window.TryText.Text);
+        window.ShowHotkey(HotkeyState.Works);
         window.Tried();
         Assert.Equal("That was it", window.TryText.Text);
         window.NextBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));

@@ -48,7 +48,7 @@ internal sealed class HotkeyBox : TextBox
         var key = HotkeyFormatter.NormalizeKey(e);
         if (key is Key.Escape)
         {
-            Keyboard.ClearFocus();
+            Leave();
             return;
         }
 
@@ -65,6 +65,18 @@ internal sealed class HotkeyBox : TextBox
         _records = false;
         Chosen?.Invoke(modifiers, code);
         ShowCurrent();
-        Keyboard.ClearFocus();
+        Leave();
+    }
+
+    /// <summary>The keyboard goes back to the window. If nothing had it, no key would do anything, not even Escape to close it.</summary>
+    private void Leave()
+    {
+        if (Window.GetWindow(this) is not { } window)
+            return;
+        window.FocusVisualStyle = null; // no frame around the whole window
+#if WINDOWS
+        FocusManager.SetFocusedElement(window, null); // or it would only give the keyboard back to this box
+#endif
+        window.Focus();
     }
 }

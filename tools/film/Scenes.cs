@@ -271,7 +271,8 @@ internal sealed class Scenes(string program, string files, string result, Record
         Key(step, "Return");
     }
 
-    private static string ViewKey(int number) => OnWindows ? $"ctrl+shift+{number}" : $"ctrl+{number}";
+    /// <summary>As ExplorerWindow.ViewKeys has them. 1 details, 2 list, 3 grid, 4 columns.</summary>
+    private static string ViewKey(int which) => OnWindows ? $"ctrl+shift+{which switch { 1 => 6, 2 => 5, 3 => 3, _ => 8 }}" : $"ctrl+{which switch { 2 => 3, 3 => 2, _ => which }}";
     private const double FirstRow = 144, Row = 32, InFiles = 330;
 
     // The scenes

@@ -1,39 +1,23 @@
-20261225-172118
+20261225-172224
+shell pkill -9 -x OddExplorer; sleep 1; gsettings set org.gnome.desktop.interface color-scheme prefer-light; gsettings get org.gnome.desktop.interface color-scheme
+start
+wait 1500
 key Ctrl+L
-type "/home/runner/Files/Kinds"
+type /home/runner/Files/Kinds
 key Enter
-wait 700
-key Ctrl+L
-type /home/runner/nope/nothing
-key Enter
-wait 900
-key Escape
-key Ctrl+L
-type /root
-key Enter
-wait 900
-key Escape
-key Ctrl+L
-type /home/runner/Files/Kinds/i pack.zip
-key Enter
-wait 900
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
-key Ctrl+T
+key Ctrl+1
+wait 300
+right 420 392
+wait 400
+right 420 199
 wait 600
-key Ctrl+Shift+T
+key Escape
+wait 300
+key Escape
+wait 300
+key Ctrl+,
+wait 1200
+click 410 344
+wait 700
+click 410 384
+wait 700

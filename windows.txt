@@ -1,25 +1,34 @@
-20261225-192543
-click 1000 720
-key Ctrl+L
-type %USERPROFILE%\Files\Words
-key Enter
-wait 1000
-drag 925 456 480 600
+20261225-192639
+drag 925 456 480 600 Ctrl
+wait 1500
+drag 925 488 480 600 Shift
 wait 1200
-key Ctrl+Z
-wait 1000
-press 925 456 Ctrl
-move 900 480 Ctrl
-move 500 600 Ctrl
-wait 600
-release 500 600 Ctrl
-wait 1200
-press 925 488
-move 915 480
-move 925 360
-wait 700
-release 925 360
-wait 1200
-drag 925 552 223 302
+drag 925 488 223 302
 wait 1200
 shell ls Target,Words,~/Documents -Name
+key Ctrl+Z
+wait 1000
+key F9
+wait 700
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+key Ctrl+T
+wait 1000
+key Ctrl+2
+wait 700
+key Ctrl+Tab
+wait 700
+key Ctrl+W
+key Ctrl+Shift+T
+wait 900

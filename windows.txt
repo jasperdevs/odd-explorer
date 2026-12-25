@@ -1,13 +1,21 @@
-20261225-193311
-click 989 449
-wait 700
-key Down
+20261225-193347
+click 1008 452
+wait 500
+key Up
 key Enter
-wait 1500
+wait 700
 key Escape
-wait 1000
-click 1174 130
-wait 900
-key Escape
-key Ctrl+comma
-wait 900
+key Ctrl+L
+type %USERPROFILE%\Files\Big
+key Enter
+wait 700
+shell fsutil file createnew Big\new.bin 5000000000
+type new
+wait 300
+key Ctrl+C
+key Ctrl+L
+type %USERPROFILE%\Files\Target
+key Enter
+wait 700
+key Ctrl+V
+wait 1200

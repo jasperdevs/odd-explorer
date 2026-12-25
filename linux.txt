@@ -1,31 +1,11 @@
-20261225-192031
-key Alt+P
-shell python3 -c "import wave,math,struct; w=wave.open('Looks/8 Song.wav','w'); w.setparams((1,2,22050,0,'NONE','')); w.writeframes(b''.join(struct.pack('<h',int(9000*math.sin(i/12))) for i in range(22050*8)))"; for i in 1 2 3; do echo other > Target/note$i.txt; done; for i in 1 2 3; do echo "note $i" > Words/note$i.txt; done
-wait 1500
-key End
-key Space
-wait 1500
+20261225-192131
+click 960 569
+wait 900
+click 854 569
+wait 900
 key Escape
-key Ctrl+L
-type ~/Files
-key Enter
-wait 700
-key End
-key Space
-wait 1500
-key Home
-wait 1500
-key Escape
-key Ctrl+L
-type ~/Files/Words
-key Enter
-wait 700
-click 470 231
-key Ctrl+A
-key Ctrl+C
-key Ctrl+L
-type ~/Files/Target
-key Enter
-wait 700
-key Ctrl+V
-wait 1500
+wait 900
+shell head Target/*; ls Target
+key Ctrl+Z
+wait 1200
+shell head -c 20 Target/note2.txt; ls Target

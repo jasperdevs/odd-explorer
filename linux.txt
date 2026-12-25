@@ -1,18 +1,3 @@
-20261225-152130
-key Escape
-wait 300
-key Escape
-wait 500
-key Ctrl+Comma
-wait 900
-click 432 214
-type click
-wait 1500
-key Ctrl+A
-key Backspace
-wait 300
-type hidden
-wait 1500
-key Down
-key Enter
-wait 900
+20261225-152220
+wheel 900 400 -20
+wait 600

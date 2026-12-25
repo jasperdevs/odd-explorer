@@ -1,8 +1,11 @@
-20261225-202937
-shell (ls -name) -join ' '
-shell (ls Looks,Mixed -name) -join ' '
-double 1140 35
+20261225-203041
+double 700 88
+wait 500
 key Ctrl+L
 type %USERPROFILE%\Files
 key Enter
-wait 1500
+wait 500
+key Alt+Left
+key Alt+Right
+key Alt+Up
+wait 500

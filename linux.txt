@@ -1,17 +1,9 @@
-20261225-170943
-shell mkdir Live
+20261225-171127
 key Ctrl+L
-type /home/runner/Files/Live
+type /home/runner/Files/Mixed
 key Enter
-shell echo a > Live/a.txt; mkdir Live/dir; echo b > Live/b.txt
-wait 500
-shell mv Live/a.txt Live/z.txt; rm Live/b.txt; echo "a much longer text" > Live/z.txt
-wait 500
-shell rm -r Live
 wait 700
-shell mkdir Live; echo back > Live/back.txt
-wait 1500
-key F5
-wait 500
-key Alt+Up
-wait 1
+key Ctrl+Shift+F
+type jpg
+key Escape
+key Alt+P

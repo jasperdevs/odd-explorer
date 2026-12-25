@@ -601,12 +601,17 @@ internal sealed class FileCommands(Home home)
         await using var jobs = home.Jobs();
         await jobs.Ready.WaitAsync(run.Stop).ConfigureAwait(false);
         var all = jobs.Interrupted;
+        var torn = jobs.All.Where(job => job.IsReport).ToList();
         if (run.Words.Count == 0)
         {
+            foreach (var problem in torn.SelectMany(job => job.Problems))
+                run.Note($"{problem.Path}: {Say.Why(problem).Message}");
             for (int i = 0; i < all.Count; i++)
                 run.Result(new UnfinishedRow(i + 1, Say.What(all[i].Kind), all[i].Sources, all[i].ToFolder, Say.Moment(all[i].StartedUtc), !all[i].HasFinal), RowJson.Rows.UnfinishedRow,
                     one => $"{one.Number}  {one.Step}: {Path.GetFileName(one.Files.FirstOrDefault() ?? "")}" + (one.Files.Count > 1 ? $" and {Say.Number(one.Files.Count - 1)} more" : "") + (one.ToFolder is null ? "" : $"  ->  {one.ToFolder}"));
-            if (all.Count == 0)
+            if (torn.Count > 0)
+                run.Note("\"unfinished leave\" stops saying this.");
+            else if (all.Count == 0)
                 run.Note("Nothing was cut off.");
             return;
         }
@@ -615,6 +620,13 @@ internal sealed class FileCommands(Home home)
         if (what is not ("go-on" or "undo" or "leave"))
             throw new Mistake($"unfinished can go-on, undo, or leave, not \"{run.Words[0]}\".");
         int number = run.Words.Count < 2 ? 1 : int.TryParse(run.Words[1], out int typed) ? typed : throw new Mistake($"\"{run.Words[1]}\" is no number of the list.");
+        if (what == "leave" && all.Count == 0 && torn.Count > 0)
+        {
+            torn.ForEach(job => job.Forget());
+            run.Note("The copies stay as they are.");
+            return;
+        }
+
         if (all.Count == 0)
             throw new NothingFound("Nothing was cut off.");
         if (number < 1 || number > all.Count)

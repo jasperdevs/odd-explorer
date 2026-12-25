@@ -281,7 +281,11 @@ internal sealed class FaultDisk : Disk
     public override Renaming Rename(string from, string to)
     {
         Step("rename", from); Step("rename to", to);
-        return On(from) != On(to) ? Renaming.OtherDrive : _real.Rename(from, to);
+        if (On(from) != On(to)) return Renaming.OtherDrive;
+        var done = _real.Rename(from, to);
+        // Another name brings nothing to the disk.
+        if (done == Renaming.Done) foreach (string path in _loose.Keys) if ((path == from || Paths.IsInside(path, from)) && _loose.TryRemove(path, out bool handed)) _loose[to + path[from.Length..]] = handed;
+        return done;
     }
     public override bool MakeFolder(string path) { Step("make folder", path); return _real.MakeFolder(path); }
     public override void DeleteFile(string path, Info? expected)

@@ -46,7 +46,7 @@ internal sealed class JobsPanel : Border
         Child = new Grid { Children = { back, new ScrollViewer { Content = _lines, Margin = new Thickness(16, 8, 16, 12), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false } } };
         AutomationProperties.SetName(this, Words.T("What is being done"));
         // What went wrong before this window was opened, somebody has seen in the one before.
-        _dismissed.UnionWith(jobs.All.Where(job => job.IsFinished).Select(job => job.Id));
+        _dismissed.UnionWith(jobs.All.Where(job => job.IsFinished && !job.IsReport).Select(job => job.Id));
         jobs.Changed += JobsChanged;
         if (arrivals is not null)
             arrivals.Changed += JobsChanged;
@@ -138,7 +138,7 @@ internal sealed class JobsPanel : Border
             any |= stays;
             bool hasProblems = job.State == JobState.DoneWithProblems && job.Problems.Any(problem => !problem.IsNote);
             // One thing is read quickly, and the line below the files has said it too.
-            if (hasProblems && job.Items <= 1)
+            if (hasProblems && job.Items <= 1 && !job.IsReport)
             {
                 if (!_failedAt.TryGetValue(job.Id, out long failed))
                     _failedAt[job.Id] = failed = now;
@@ -162,7 +162,7 @@ internal sealed class JobsPanel : Border
         {
             if (!_shown.TryGetValue(job.Id, out var line))
             {
-                _shown[job.Id] = line = new Line(job, () => { _dismissed.Add(job.Id); if (job.IsFinished) _arrivals?.Release(job); Update(); });
+                _shown[job.Id] = line = new Line(job, () => Dismiss(job));
                 _lines.Children.Add(line);
                 _shownAt[job.Id] = now;
             }
@@ -176,6 +176,17 @@ internal sealed class JobsPanel : Border
             _timer.Start();
         else if (!any)
             _timer.Stop();
+    }
+
+    private void Dismiss(Job job)
+    {
+        _dismissed.Add(job.Id);
+        if (job.IsFinished)
+            _arrivals?.Release(job);
+        // What was found at the start would be said again at the next one.
+        if (job.IsReport)
+            job.Forget();
+        Update();
     }
 
     /// <summary>What another program still gives. When it is there, its copy to the right place is a job like the others.</summary>
@@ -300,6 +311,7 @@ internal sealed class JobsPanel : Border
         ProblemKind.ReadError => Words.T("It could not be read. The drive may be damaged."),
         ProblemKind.WriteError => Words.T("It could not be written. The drive may be damaged or write-protected."),
         ProblemKind.CheckFailed => Words.T("The copy was not the same as the original, so it was removed. The original is still there."),
+        ProblemKind.MayBeTorn => Words.T("This copy may not be complete. The power went away before it was on the disk, and the original was not found."),
         ProblemKind.DriveGone => Words.T("The drive or the network went away. The originals are still there."),
         ProblemKind.NameNotAllowed => Words.T("That drive does not take this name"),
         ProblemKind.TooLargeForDrive => Words.T("That drive takes no files over 4 GB"),
@@ -431,7 +443,7 @@ internal sealed class JobsPanel : Border
                 return;
             }
 
-            _title.Text = isRunning ? Doing(_job) : Words.Count(wrong, "This did not work", "{0} did not work");
+            _title.Text = isRunning ? Doing(_job) : _job.IsReport ? Words.T("The power went away while files were copied") : Words.Count(wrong, "This did not work", "{0} did not work");
             _bar.Visibility = _facts.Visibility = isRunning ? Visibility.Visible : Visibility.Collapsed;
             _pause.Visibility = _job.State is JobState.Running or JobState.Paused ? Visibility.Visible : Visibility.Collapsed;
             string pause = Words.T(_job.State == JobState.Paused ? "Go on" : "Pause");
@@ -439,7 +451,7 @@ internal sealed class JobsPanel : Border
             _pause.ToolTip = pause;
             AutomationProperties.SetName(_pause, pause);
             AutomationProperties.SetName(_cancel, Words.T(isRunning ? "Cancel" : "Close"));
-            _bar.IsIndeterminate = _job.State is JobState.Counting or JobState.Waiting;
+            _bar.IsIndeterminate = _job.State is JobState.Counting or JobState.Waiting or JobState.Securing;
             _bar.Value = _job.Bytes > 0 ? (double)_job.BytesDone / _job.Bytes : _job.Items > 0 ? (double)_job.ItemsDone / _job.Items : 0;
             _facts.Text = _job.State switch
             {
@@ -447,6 +459,7 @@ internal sealed class JobsPanel : Border
                 JobState.Counting => Words.T("Counting"),
                 JobState.Paused => Words.T("Paused"),
                 JobState.NeedsAnswer => Words.T("Waiting for your answer"),
+                JobState.Securing => Words.T("Making sure the copy is safe"),
                 JobState.Checking => Words.T("Checking that the copy is right"),
                 // Two lines from the beginning, so that nothing is cut off and nothing jumps when the time is known.
                 _ => (_job.Bytes > 0 ? Words.T("{0} of {1}", Words.Size(_job.BytesDone), Words.Size(_job.Bytes)) : Words.T("{0} of {1}", Words.Number(_job.ItemsDone), Words.Number(_job.Items))) + "\n" + string.Join("   ", new[]
@@ -484,7 +497,7 @@ internal sealed class JobsPanel : Border
                 _problems.Children.Add(rest);
             }
 
-            if (_job.Problems.All(problem => problem.IsNote || problem.Kind is ProblemKind.IntoItself or ProblemKind.NameNotAllowed or ProblemKind.TooLargeForDrive or ProblemKind.PlaceUnknown or ProblemKind.NotInTrash or ProblemKind.Damaged or ProblemKind.NeedsPassword))
+            if (_job.IsReport || _job.Problems.All(problem => problem.IsNote || problem.Kind is ProblemKind.IntoItself or ProblemKind.NameNotAllowed or ProblemKind.TooLargeForDrive or ProblemKind.PlaceUnknown or ProblemKind.NotInTrash or ProblemKind.Damaged or ProblemKind.NeedsPassword))
                 return; // it would only fail again
             var again = WindowParts.Answer("Try these again", () => { _job.Retry(); _cancel.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); });
             again.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;

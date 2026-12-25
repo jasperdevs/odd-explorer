@@ -97,7 +97,7 @@ setting of the window is not here, and when a command here does not exist.
 | `Cancel`, `Close` | Ctrl+C. Nothing half made stays |
 | `Try these again` | the same command again |
 | `Undo`, `Redo` | `undo`, `redo`. The window and the commands share one list |
-| What was cut off: `Go on`, `Delete the rest`, `Undo it`, `Leave it` | `unfinished go-on`, `unfinished undo`, `unfinished leave` |
+| What was cut off: `Go on`, `Delete the rest`, `Undo it`, `Leave it`, and copies that may not be complete after a power cut | `unfinished go-on`, `unfinished undo`, `unfinished leave` |
 | The page of the Recycle Bin or Trash | `trash`, `trash TEXT` |
 | `Put back` | `put-back FILE` |
 | `Empty`, `Empty the Recycle Bin`, `Empty the Trash` | `empty-trash`, `empty-trash FILE` |

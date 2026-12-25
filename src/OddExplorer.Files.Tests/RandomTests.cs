@@ -118,7 +118,8 @@ public class RandomTests
                 if (all.Count == 0) { Write(); continue; }
                 int kind = _random.Next(5);
                 int at = kind < 2 ? 1 + _random.Next(_random.Next(2) == 0 ? 25 : 90) : 0;
-                _bench.Disk.TimePasses();
+                // Often the next thing is done in the same seconds, and the copies of the last job are not on the disk yet.
+                if (_random.Next(2) == 0) { _bench.Quiet(); _bench.Disk.TimePasses(); }
                 _bench.Disk.StepCount = 0;
                 if (kind == 0)
                 {
@@ -148,7 +149,7 @@ public class RandomTests
                 {
                     Jobs++;
                     _forAll = _random.Next(3) == 0;
-                    _bench.Run(job, Answer, _forAll);
+                    _bench.Run(job, Answer, _forAll, waits: _random.Next(2) == 0);
                     _forAll = false;
                     lock (Story) Story.Add($"  {job.State} {string.Join("; ", job.Problems.Select(p => $"{p.Kind} {Short(p.Path)}"))}");
                 }

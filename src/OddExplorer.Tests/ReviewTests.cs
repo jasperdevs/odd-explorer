@@ -531,4 +531,46 @@ public class ReviewTests
         Assert.All(menu.Items.OfType<System.Windows.Controls.MenuItem>(), entry => Assert.NotNull(entry.Icon));
         Assert.All(inside.Items.OfType<System.Windows.Controls.MenuItem>(), entry => Assert.True(entry.Icon is not null || entry.IsCheckable));
     });
+
+    [Fact]
+    public void ACopyThatMayBeTornIsNamedUntilSomebodyClosesTheLine() => AppThread.Run(() =>
+    {
+        AppThread.UseLook(AppThread.Looks[0], dark: true);
+        using var files = new MadeUpFiles();
+        string copy = files.PathOf("Documents/Letters/Letter to the landlord.txt"), paper = Path.Combine(files.Home, "journal", "1.report");
+        Directory.CreateDirectory(Path.GetDirectoryName(paper)!);
+        var encode = typeof(OddExplorer.Files.FileJobs).Assembly.GetType("OddExplorer.Files.Journal")!.GetMethod("Encode", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!;
+        File.WriteAllText(paper, (string)encode.Invoke(null, [new[] { "MayBeTorn", copy }])!);
+        var window = new ExplorerWindow(files.Space, [Location.Folder(files.PathOf("Documents/Letters"))]);
+        window.Show();
+        try
+        {
+            AppThread.Until(() => Texts(window.Jobs).Contains("Letter to the landlord.txt"), "Nobody is told.");
+            Assert.Contains("The power went away while files were copied", Texts(window.Jobs));
+            Assert.DoesNotContain("Try these again", Parts(window.Jobs).OfType<System.Windows.Controls.Button>().Select(button => button.Content as string));
+            Assert.True(File.Exists(paper));
+            var close = Parts(window.Jobs).OfType<System.Windows.Controls.Button>().Single(button => System.Windows.Automation.AutomationProperties.GetName(button) == "Close");
+            close.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            AppThread.Until(() => !File.Exists(paper) && !window.Jobs.IsVisible, "It comes again at the next start.");
+            Assert.True(File.Exists(copy));
+        }
+        finally
+        {
+            window.Close();
+            AppThread.Settle();
+        }
+    });
+
+    private static IEnumerable<string> Texts(DependencyObject from) => Parts(from).OfType<System.Windows.Controls.TextBlock>().Where(text => text.IsVisible).Select(text => text.Text);
+
+    private static IEnumerable<DependencyObject> Parts(DependencyObject from)
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(from); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(from, i);
+            yield return child;
+            foreach (var inner in Parts(child))
+                yield return inner;
+        }
+    }
 }

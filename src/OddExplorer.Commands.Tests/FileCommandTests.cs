@@ -336,6 +336,21 @@ public sealed class FileCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task A_copy_that_may_be_torn_is_named_until_somebody_leaves_it()
+    {
+        string copy = _room["copy.txt"];
+        File.WriteAllText(copy, "half");
+        string journal = Directory.CreateDirectory(_room.Home.Journal).FullName;
+        var encode = typeof(Files.FileJobs).Assembly.GetType("OddExplorer.Files.Journal")!.GetMethod("Encode", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!;
+        File.WriteAllText(Path.Combine(journal, "1.report"), (string)encode.Invoke(null, [new[] { "MayBeTorn", copy }])!);
+        for (int i = 0; i < 2; i++)
+            Assert.Contains(copy + ": This copy may not be complete.", (await _room.Do("unfinished")).Error);
+        await _room.Do("unfinished", "leave");
+        Assert.Contains("Nothing was cut off", (await _room.Do("unfinished")).Error);
+        Assert.Equal("half", File.ReadAllText(copy));
+    }
+
+    [Fact]
     public async Task Names_come_from_a_pipe_a_file_and_wildcards()
     {
         for (int i = 0; i < 5; i++)

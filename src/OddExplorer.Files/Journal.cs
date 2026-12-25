@@ -196,11 +196,13 @@ internal sealed class Journal : IDisposable
 
     /// <summary>A part is about to be made. Write or Flush before it is.</summary>
     /// <param name="isTaken">Another file has the name now, and is to be replaced. Then the target counts as ours only after Replacing.</param>
-    public void Part(string part, string source, string target, bool isTaken = false)
+    /// <param name="straight">The original, when the copy gets its name before the disk has it. After a power cut this tells how it should be.</param>
+    public void Part(string part, string source, string target, bool isTaken = false, Entry? straight = null)
     {
         string folder = Paths.Parent(part)!, sourceFolder = Paths.Parent(source)!;
         if (folder != _folder || sourceFolder != _sourceFolder) Line("D", _folder = folder, _sourceFolder = sourceFolder);
-        Line("P", Paths.Name(part), Paths.Name(source), Paths.Name(target), isTaken ? "1" : "");
+        if (straight is { } whole) Line("P", Paths.Name(part), Paths.Name(source), Paths.Name(target), "", whole.Size.ToString(CultureInfo.InvariantCulture), whole.ModifiedTicksUtc.ToString(CultureInfo.InvariantCulture));
+        else Line("P", Paths.Name(part), Paths.Name(source), Paths.Name(target), isTaken ? "1" : "");
         PartCount++;
     }
 

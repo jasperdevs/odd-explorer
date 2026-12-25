@@ -658,37 +658,17 @@ internal sealed partial class Worker
     private bool GoesStraight(FileCopy file) => !_move && file.Old == null;
 
     /// <summary>What goes on behind this job. null: nothing.</summary>
-    public Late? Late { get; private set; }
-    private List<Fresh> _fresh = [];
-    private long _freshBytes;
-    public List<Fresh> TakeFresh() { var all = _fresh; _fresh = []; _freshBytes = 0; return all; }
-
-    private List<FileCopy> _inHand = [];
-
-    /// <summary>
-    /// Before something makes room: copies of it, or of what is in it, that this job or an earlier one made and the disk may not have yet. When the power
-    /// goes away, a copy that is not whole is mended from its original, and that would not be there any more.
-    /// </summary>
-    private void SettleCopiesOf(string original)
-    {
-        var mine = _inHand.Where(f => f.Straight).Select(f => (f.Source, f.Target)).Concat(_fresh.Select(f => (f.Source, f.Target)))
-            .Where(f => f.Source == original || Paths.IsInside(f.Source, original)).Select(f => f.Target).Distinct().ToList();
-        if (mine.Count > 0) jobs.Behind.WriteNow(mine);
-        jobs.Behind.WaitForCopiesOf(original, job.Check);
-    }
+    public Late? Late => _isLate ? _late : null;
+    private readonly Late _late = new(job, journal);
+    private bool _isLate;
 
     private void Remember(List<FileCopy> files)
     {
+        var fresh = new List<Fresh>();
         foreach (var file in files)
-        {
-            if (!file.Straight || file.After is not { } after) continue;
-            _fresh.Add(new Fresh(file.Source, file.Target, after, file.Read, file.Hash, file.Data, file.Checks, file.Again));
-            _freshBytes += file.Read;
-        }
-        if (_fresh.Count == 0) return;
-        Late ??= new Late(job, journal);
-        // In a long copy now and then, so that not all of it is in doubt when the power goes away.
-        if (_fresh.Count >= 10_000 || _freshBytes >= 1L << 30) jobs.Behind.Add(Late, TakeFresh(), false);
+            if (file.Straight && file.After is { } after) fresh.Add(new Fresh(file.Source, file.Target, after, file.Read, file.Hash, file.Data, file.Checks, file.Again));
+        _isLate |= fresh.Count > 0;
+        jobs.Behind.Keep(_late, fresh);
     }
 
     /// <summary>
@@ -700,11 +680,11 @@ internal sealed partial class Worker
         try
         {
             _batchIsLarge = files.Count == 1;
-            _inHand = files;
+            jobs.Behind.TakeInHand(_late, [.. files.Where(GoesStraight).Select(f => (f.Source, f.Target))]);
             foreach (var file in files)
             {
                 file.PartPath = Paths.Join(file.Folder, Parts.Name(file.Name, journal.Token, ++_number, Parts.PartEnd));
-                journal.Part(file.PartPath, file.Source, file.Target, file.Old != null);
+                journal.Part(file.PartPath, file.Source, file.Target, file.Old != null, GoesStraight(file) ? file.Entry : null);
             }
             journal.Flush();
             job.CurrentPath = files[^1].Source;
@@ -730,7 +710,6 @@ internal sealed partial class Worker
             // Also after Cancel. First all that is there now, because a problem can end the job, and Undo has to know of them.
             foreach (var file in files) if (file.After is { } made) MadeOne(file.Source, file.Target, made.Entry, file.Tree);
             Remember(files);
-            _inHand = [];
         }
         foreach (var file in files)
         {

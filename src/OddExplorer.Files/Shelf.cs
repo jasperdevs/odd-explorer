@@ -56,7 +56,20 @@ internal sealed class Shelf(string folder, Action? before) : IDisposable
     /// <summary>Diaries of copies that had ended, from Journal.Outlive.</summary>
     public string[] Late()
     {
-        try { return Directory.GetFiles(folder, "*.late"); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
+        // Oldest first: a copy of a copy is mended from one that is whole again.
+        try { return [.. Directory.GetFiles(folder, "*.late").Order(StringComparer.Ordinal)]; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    /// <summary>Reports about copies that may not be whole: see FileJobs.Report.</summary>
+    public string[] Reports()
+    {
+        try { return [.. Directory.GetFiles(folder, "*.report").Order(StringComparer.Ordinal)]; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    /// <summary>What other apps are copying, or have copied and not yet waited for.</summary>
+    public string[] OthersDiaries()
+    {
+        try { return [.. Directory.GetFiles(folder).Where(f => Path.GetExtension(f) is ".job" or ".late" && !f.Contains("-" + Session + "."))]; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
     }
 
     /// <summary>Changes whenever a file comes, goes or gets another name. 0: look for yourself, because two changes in one moment could look like one.</summary>

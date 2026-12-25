@@ -65,7 +65,15 @@ had copied, without us, were refused 3 to 6 times in 130,000 openings on the own
 After a crash of the app alone the system still has everything, and the next start only flushes. After the power was gone (the diary has
 the time the computer was started) every copy that was not settled is compared with its original: same date, but shorter or with
 zeros where the original has none means torn, and it is copied again without a question. Anything else in it is somebody's work and stays.
-What is left: who copies, deletes the original with *another* program, and loses the power within the same few seconds, can lose that
+Original and copy can have another name or place by then: `Trail` follows both through the papers in the journal folder, also to another drive.
+When no original is found, and the copy is too short or has an empty sector, the person is told (`Job.IsReport`, `MayBeTorn`, a `.report` file until
+`Forget`). Such a copy is never deleted: it may be all there is.
+
+**An original goes only when its copies are on the disk** (`Behind.WaitForCopiesOf`): before it is deleted for good, goes to the trash, or makes room for
+something else. That also counts for copies of a job that still runs, and for those of another app, which are written from here. An original
+that was renamed or moved meanwhile is known by its old names (`NamesOf`). Renaming and moving wait for nothing. A copy that gets another name before it was
+flushed is flushed there. On the owner's PC the wait is about half a second for a copy of 1 GB, and nothing that can be measured for 2,000 small files.
+What is left: who copies, deletes the original or renames the copy with *another* program, and loses the power within the same few seconds, can lose that
 file. That is so with every file manager, and here for a shorter time.
 
 **Checked or not.** What was read is hashed (XXH64) and compared with what is read back. What that proves:
@@ -187,7 +195,8 @@ there is no trash then, and deleting asks.
 xunit.v3, an executable. The usual run takes about a minute. `StepTests` do each kind of work again and again, and each time another
 step fails, is the last one before the app is killed (before and after the step), or loses the drive. `RandomTests` do random work with
 random faults: every file has its own content, and none may be gone unless a question said so. `KillTests` really kill a child process,
-also one that undoes while a window does the same. `SharedTests` have two apps in one folder, and let one die at any step.
+also one that undoes while a window does the same. `TornTests` end the power while a copy is not on the disk yet and something else has been done with
+it or its original. `SharedTests` have two apps in one folder, and let one die at any step.
 
 The tests run at low priority. When other programs use the whole processor, their threads are ready to run but wait seconds for a turn, and the
 whole run takes 5 to 10 minutes instead of 1 to 2. That is no hang. So limits are in `Fair` seconds, which only count while our threads get

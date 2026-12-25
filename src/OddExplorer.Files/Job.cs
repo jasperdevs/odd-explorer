@@ -25,6 +25,8 @@ public enum JobState
     Counting, Running, Paused, NeedsAnswer,
     /// <summary>Everything is there; it is read back and compared, or the originals of a move are being removed.</summary>
     Checking,
+    /// <summary>Something is to go whose copy is not on the disk yet: that is written first. "Making sure the copy is safe".</summary>
+    Securing,
     Done,
     /// <summary>Finished, but see Problems.</summary>
     DoneWithProblems,
@@ -157,7 +159,7 @@ public sealed class Job
     {
         lock (_gate)
         {
-            if (_state is not (JobState.Running or JobState.Counting or JobState.Checking or JobState.Waiting)) return;
+            if (_state is not (JobState.Running or JobState.Counting or JobState.Checking or JobState.Securing or JobState.Waiting)) return;
             _beforePause = _state; _state = JobState.Paused;
             _go.Reset();
         }
@@ -201,6 +203,17 @@ public sealed class Job
 
     /// <summary>Leaves out the file that is being copied right now.</summary>
     public void Skip() => _skip = true;
+
+    /// <summary>
+    /// Nobody asked for this job: the start of the app has found something that a person should know, and Problems says what. It has finished already, and is
+    /// there again at each start until Forget.
+    /// </summary>
+    public bool IsReport => Report != null;
+    /// <summary>The paper in the journal folder.</summary>
+    internal string? Report { get; init; }
+
+    /// <summary>The person has seen how it ended. Takes it out of FileJobs.All.</summary>
+    public void Forget() => _jobs.Forget(this);
 
     /// <summary>A new job that does only what did not work, or after Cancel, what was not done.</summary>
     public Job Retry() => _jobs.Retry(this);
@@ -252,6 +265,15 @@ public sealed class Job
             else _state = state;
         }
         _jobs.Tell(this, true);
+    }
+
+    /// <summary>For a while. Returns what it was.</summary>
+    internal JobState Switch(JobState state)
+    {
+        JobState before;
+        lock (_gate) before = _state == JobState.Paused ? _beforePause : _state;
+        SetState(state);
+        return before;
     }
 
     /// <summary>Called between all steps: stops here when it was canceled, waits when it is paused.</summary>

@@ -9,7 +9,8 @@ namespace OddExplorer.Files;
 /// <param name="lines">Of the diary.</param>
 /// <param name="diary">Open, at the end of the last good line: for what is done now.</param>
 /// <param name="wasOff">The power was gone since then, or may have been.</param>
-internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines, FileStream? diary = null, bool wasOff = false)
+/// <param name="trail">Where files went that somebody moved after they were copied.</param>
+internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines, FileStream? diary = null, bool wasOff = false, Trail? trail = null)
 {
     public StoredStep Step { get; private set; } = null!;
     /// <summary>For an Undo that was cut off: the file of the step it was taking back.</summary>
@@ -22,7 +23,13 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines, Fi
     /// <summary>The job had ended in good order, except that its drive was gone.</summary>
     public bool OnlyLeftovers { get; private set; }
 
-    internal sealed record HalfCopy(string At, string Source, string Target, bool IsTaken);
+    /// <summary>What a person should know: copies that are not whole, or may not be.</summary>
+    public List<Problem> Problems { get; } = [];
+
+    /// <param name="Size">Of the original, and its date. -1: not one that got its name before the disk had it.</param>
+    internal sealed record HalfCopy(string At, string Source, string Target, bool IsTaken, long Size = -1, long Modified = 0);
+    private static HalfCopy ToHalf(string[] f, string folder, string sourceFolder) => new(Paths.Join(folder, f[1]), Paths.Join(sourceFolder, f[2]), Paths.Join(folder, f[3]), f[4] == "1",
+        f.Length > 6 ? long.Parse(f[5], CultureInfo.InvariantCulture) : -1, f.Length > 6 ? long.Parse(f[6], CultureInfo.InvariantCulture) : 0);
 
     /// <summary>The copies that may not be on the disk yet.</summary>
     public static List<HalfCopy> Unsettled(List<string[]> lines)
@@ -32,7 +39,7 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines, Fi
         int settled = 0;
         foreach (string[] f in lines)
             if (f[0] == "D") (folder, sourceFolder) = (f[1], f[2]);
-            else if (f[0] == "P") all.Add(new HalfCopy(Paths.Join(folder, f[1]), Paths.Join(sourceFolder, f[2]), Paths.Join(folder, f[3]), f[4] == "1"));
+            else if (f[0] == "P") all.Add(ToHalf(f, folder, sourceFolder));
             else if (f[0] == "Y") settled = int.Parse(f[1], CultureInfo.InvariantCulture);
         return [.. all.Skip(settled).Where(p => !p.IsTaken)];
     }
@@ -69,7 +76,7 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines, Fi
                 case "P":
                     string here = Paths.Join(folder, f[1]);
                     parts.RemoveAll(p => p.At == here);   // it got another name to go to
-                    parts.Add(new HalfCopy(here, Paths.Join(sourceFolder, f[2]), Paths.Join(folder, f[3]), f[4] == "1"));
+                    parts.Add(ToHalf(f, folder, sourceFolder));
                     break;
                 case "R": replacing.Add(f[1]); break;
                 case "Z": emptied.Add(f[1]); break;
@@ -218,33 +225,72 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines, Fi
         }
 
         // The power went away between the name and the content. Such a file has the date of its original, and what differs is missing: zeros, or the end.
-        // So nothing is in it that the original does not have. It is copied again.
+        // So nothing is in it that the original does not have. It is copied again. Both can have another name or place by now.
         void Mend(HalfCopy part)
         {
-            try
+            foreach (string target in Places(part.Target))
+                try
+                {
+                    if (Look(target) is { Entry: { IsFolder: false, IsLink: false } } there && (target == part.Target || HasDate(there, part.Modified))) MendAt(target, there, part);
+                }
+                catch (DiskException) { if (part.Size >= 0) Problems.Add(new Problem(target, ProblemKind.MayBeTorn)); }
+        }
+
+        void MendAt(string target, Info there, HalfCopy part)
+        {
+            foreach (string source in Places(part.Source))
             {
-                if (Look(part.Target) is not { Entry: { IsFolder: false, IsLink: false } } there || Look(part.Source) is not { Entry: { IsFolder: false, IsLink: false } } whole) return;
-                if (there.IsSameFile(whole) || there.Size > whole.Size || Math.Abs(whole.Modified - there.Modified) > 2 * TimeSpan.TicksPerSecond) return;
-                bool torn = there.Size < whole.Size;
-                byte[] left = new byte[1 << 16], right = new byte[1 << 16];
-                using (var source = disk.Open(part.Source))
-                using (var copy = disk.Open(part.Target))
-                    for (long at = 0; at < there.Size;)
-                    {
-                        int n = source.Read(at, left), m = 0;
-                        for (int more; m < n && (more = copy.Read(at + m, right.AsSpan(m, n - m))) > 0;) m += more;
-                        if (n == 0 || m < n && at + m < there.Size) return;
-                        for (int i = 0; i < m; i++)
-                            if (left[i] != right[i]) { if (right[i] != 0) return; torn = true; }
-                        at += n;
-                    }
+                if (source == target || Look(source) is not { Entry: { IsFolder: false, IsLink: false } } whole) continue;
+                if (there.IsSameFile(whole) || there.Size > whole.Size || !HasDate(there, whole.Modified) || IsTorn(source, target, there, whole) is not { } torn) continue;
                 if (!torn) return;
                 string token = Parts.NewToken();
-                try { if (Renewal.Do(disk, token, 1, Say, part.Source, part.Target, there, false, CancellationToken.None)) return; } catch (DiskException) { }
+                try { if (Renewal.Do(disk, token, 1, Say, source, target, there, false, CancellationToken.None)) return; } catch (DiskException) { }
                 // No room, say. A file that only looks like one is worse than none.
-                disk.DeleteFile(part.Target, there);
+                disk.DeleteFile(target, there);
+                Problems.Add(new Problem(source, ProblemKind.CheckFailed));
+                return;
             }
-            catch (DiskException) { }   // it stays, and the person is asked about it when the job goes on
+            // Without the original it stays as it is: it may be all there is.
+            if (part.Size >= 0 && HasDate(there, part.Modified) && (there.Size < part.Size || HasEmptyPart(target, there.Size))) Problems.Add(new Problem(target, ProblemKind.MayBeTorn));
+        }
+
+        List<string> Places(string path) => trail?.From(path) ?? [path];
+
+        static bool HasDate(Info there, long date) => Math.Abs(there.Modified - date) <= 2 * TimeSpan.TicksPerSecond;
+
+        // null: something else is in it.
+        bool? IsTorn(string source, string target, Info there, Info whole)
+        {
+            bool torn = there.Size < whole.Size;
+            byte[] left = new byte[1 << 16], right = new byte[1 << 16];
+            using var original = disk.Open(source);
+            using var copy = disk.Open(target);
+            for (long at = 0; at < there.Size;)
+            {
+                int n = original.Read(at, left), m = 0;
+                for (int more; m < n && (more = copy.Read(at + m, right.AsSpan(m, n - m))) > 0;) m += more;
+                if (n == 0 || m < n && at + m < there.Size) return null;
+                for (int i = 0; i < m; i++)
+                    if (left[i] != right[i]) { if (right[i] != 0) return null; torn = true; }
+                at += n;
+            }
+            return torn;
+        }
+
+        // A sector with nothing in it. Some files have those by right, so this is only "perhaps".
+        bool HasEmptyPart(string path, long size)
+        {
+            byte[] data = new byte[1 << 16];
+            using var file = disk.Open(path);
+            for (long at = 0; at < size;)
+            {
+                int n = 0;
+                for (int more; n < data.Length && (more = file.Read(at + n, data.AsSpan(n))) > 0;) n += more;
+                if (n == 0) return true;
+                for (int i = 0; i < n; i += 512) if (!data.AsSpan(i, Math.Min(512, n - i)).ContainsAnyExcept((byte)0)) return true;
+                at += n;
+            }
+            return false;
         }
 
         void FindTrashed()

@@ -56,6 +56,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
     {
         Actions.Add(done);
         journal.Did(done);
+        if (done.What is Did.Moved or Did.Renamed or Did.Carried) jobs.Behind.HasMoved(done.Path, done.Other!);
     }
 
     // ---- Problems ----
@@ -147,7 +148,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         var now = _disk.Look(target);
         if (now == null) return new Away(null, null, target, old);
         if (!now.Value.IsUnchanged(old)) return null;
-        SettleCopiesOf(target);
+        jobs.Behind.WaitForCopiesOf(target, job.Check, _late);
         if (_trash.Works(target))
         {
             journal.AboutToTrash(target);
@@ -253,6 +254,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
                 bool works = _trash.Works(item.Source);
                 if (works)
                 {
+                    jobs.Behind.WaitForCopiesOf(item.Source, job.Check, _late);
                     journal.AboutToTrash(item.Source);
                     if (_trash.Put(item.Source) is { } trashed)
                     {
@@ -294,6 +296,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
                 job.Check();
                 try { if (!isRight(n)) return false; } catch (DiskException) { return false; }
                 job.CurrentPath = paths[n];
+                jobs.Behind.WaitForCopiesOf(paths[n], job.Check, _late);
                 journal.AboutToTrash(paths[n]);
                 return true;
             }, (n, item) =>
@@ -312,7 +315,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
     private bool DeleteTree(string path, Entry entry, Item root, bool isTop = true)
     {
         job.Check();
-        if (isTop) { jobs.Behind.WaitForCopiesOf(path, job.Check); journal.AboutToDelete(path); HasFinal = true; }
+        if (isTop) { jobs.Behind.WaitForCopiesOf(path, job.Check, _late); journal.AboutToDelete(path); HasFinal = true; }
         if (!entry.IsRealFolder)
         {
             try
@@ -694,6 +697,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         if (MadeTrouble(done) is { } trouble) throw new DiskException(trouble, 0, done.Path);
         if (_trash.Works(done.Path))
         {
+            jobs.Behind.WaitForCopiesOf(done.Path, job.Check, _late);
             journal.AboutToTrash(done.Path);
             if (_trash.Put(done.Path) is { } item) { Record(Done.Trashed(done.Path, item)); return; }
         }
@@ -740,6 +744,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             if (reply.Choice == Choice.Replace)
             {
                 if (!_trash.Works(to)) throw new DiskException(ProblemKind.CannotTrash, 0, to);
+                jobs.Behind.WaitForCopiesOf(to, job.Check, _late);
                 journal.AboutToTrash(to);
                 if (_trash.Put(to) is not { } item) throw new DiskException(ProblemKind.CannotTrash, 0, to);
                 Record(Done.Trashed(to, item));

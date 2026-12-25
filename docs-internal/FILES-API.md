@@ -85,13 +85,16 @@ class Job                                                        // every proper
     IReadOnlyList<Problem> Problems; IReadOnlyList<string> Results; Question? Question; Task Completion
     bool IsChecking; Task Checked     // a copy is Done when all files have their names. Behind it the disk is still written, and on another drive the copy is read back. If that
                                       // finds something, the job becomes DoneWithProblems after all. Checked ends when it is over (or at once); a command that exits should wait for it
+    bool IsReport; void Forget()      // IsReport: nobody asked for it. The start has found copies that a power cut may have left torn; it has finished, Problems names them, Retry
+                                      // does nothing, and it is there again at each start until Forget. Forget takes any finished job out of All
     void Pause(); void Resume(); void Cancel(); void Skip(); Job Retry()
 enum JobKind { Copy, Move, Delete, DeleteForever, Rename, New, Link, Undo, Redo, Restore, Compress, Extract, AddToZip }
-enum JobState { Waiting, Counting, Running, Paused, NeedsAnswer, Checking, Done, DoneWithProblems, Canceled }
+enum JobState { Waiting, Counting, Running, Paused, NeedsAnswer, Checking, Securing /* its copy is written first, then something goes */, Done, DoneWithProblems, Canceled }
 record JobOptions(Choice? IfExists = null, bool Verify = true)
 record Problem(string Path, ProblemKind Kind, string? LockedBy = null, string? Detail = null) { bool IsNote }   // IsNote: done, but something could not be kept
 enum ProblemKind { Locked, NoAccess, NoSpace, TooLong, Gone, Exists, ReadError, WriteError, CheckFailed, DriveGone, NameNotAllowed, TooLargeForDrive,
-                   Changed, IntoItself, KindDiffers, CannotTrash, NeedsRights, LostParts, Special, OnlineOnly, Other, NotInTrash /* emptied, or taken out */, PlaceUnknown /* TrashedItem.From is null */ }
+                   Changed, IntoItself, KindDiffers, CannotTrash, NeedsRights, LostParts, Special, OnlineOnly, Other, NotInTrash /* emptied, or taken out */, PlaceUnknown /* TrashedItem.From is null */,
+                   MayBeTorn /* only in a job with IsReport: this copy may not be whole, and its original was not found */ }
 
 record Question(QuestionKind Kind, Entry Source, string SourcePath, Entry? Target, string? TargetPath, bool? SameContent, int MoreLikeThis)
     long Bytes                                                   // NoSpace: how much is missing; OnlineOnly: how much would be downloaded

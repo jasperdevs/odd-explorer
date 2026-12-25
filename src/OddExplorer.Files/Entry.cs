@@ -85,6 +85,8 @@ public enum ProblemKind
     Damaged,
     /// <summary>It is in an archive with a password.</summary>
     NeedsPassword,
+    /// <summary>A copy that the power cut short, perhaps: a part of it is empty, and its original was not found. It was left as it is. Only in a job with IsReport.</summary>
+    MayBeTorn,
 }
 
 /// <summary>What did not work with one file, and why. Job.Retry tries exactly these again.</summary>

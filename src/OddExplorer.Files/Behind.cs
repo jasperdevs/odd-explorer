@@ -22,6 +22,14 @@ internal sealed class Late(Job? job, Journal? journal)
     /// <summary>To be written, in the order in which they were made. Parts: how many lines of the diary are settled with it.</summary>
     public readonly Queue<(List<Fresh> Files, int Parts)> ToSettle = new();
     public readonly Queue<Fresh> ToCheck = new();
+    /// <summary>What the job has copied since the last time that something of it went into ToSettle.</summary>
+    public List<Fresh> Fresh = [];
+    public long FreshBytes;
+    public int FreshParts;
+    /// <summary>What the job is copying right now.</summary>
+    public IReadOnlyList<(string Source, string Target)> InHand = [];
+    /// <summary>The job itself waits for copies of others.</summary>
+    public bool Waits;
     /// <summary>The job is over, so checking may begin.</summary>
     public bool Ended;
     /// <summary>Something of it may not be on the disk. The diary stays for the next start.</summary>
@@ -45,14 +53,66 @@ internal sealed class Behind(FileJobs jobs) : IDisposable
     private CancellationTokenSource? _checking;
     private Disk Disk => jobs.Options.Disk;
 
-    public void Add(Late late, List<Fresh> files, bool ended)
+    public void Add(Late late, bool ended)
     {
         lock (_gate)
         {
-            if (files.Count > 0) late.ToSettle.Enqueue((files, late.Journal?.PartCount ?? 0));
             late.Ended |= ended;
-            Begin(late);
+            HandOver(late);
         }
+    }
+
+    private void HandOver(Late late)
+    {
+        if (late.Fresh.Count > 0) late.ToSettle.Enqueue((late.Fresh, late.FreshParts));
+        (late.Fresh, late.FreshBytes) = ([], 0);
+        Begin(late);
+    }
+
+    /// <summary>A job begins with these. Known here from the start, so that nobody deletes an original meanwhile.</summary>
+    public void TakeInHand(Late late, IReadOnlyList<(string, string)> files)
+    {
+        lock (_gate)
+        {
+            late.InHand = files;
+            if (files.Count > 0 && !_all.Contains(late)) _all.Add(late);
+        }
+    }
+
+    /// <summary>It is done with what it had in hand, and these have their names now.</summary>
+    public void Keep(Late late, List<Fresh> files)
+    {
+        lock (_gate)
+        {
+            late.InHand = [];
+            late.Fresh.AddRange(files);
+            late.FreshBytes += files.Sum(f => f.Read);
+            late.FreshParts = late.Journal?.PartCount ?? 0;
+            // In a long copy now and then, so that not all of it is in doubt when the power goes away.
+            if (late.Fresh.Count >= 10_000 || late.FreshBytes >= 1L << 30) HandOver(late);
+            else if (late.Fresh.Count == 0 && late.ToSettle.Count == 0 && late.ToCheck.Count == 0) _all.Remove(late);
+            Monitor.PulseAll(_gate);
+        }
+    }
+
+    /// <summary>Something has another name or place now, and it may be one of the originals that are known here.</summary>
+    public void HasMoved(string from, string to) { lock (_gate) if (_all.Count > 0) _moves.Add((from, to)); }
+    private readonly List<(string From, string To)> _moves = [];
+
+    /// <summary>All paths that what is here now, or something in it, had since it was copied.</summary>
+    private List<string> NamesOf(string path)
+    {
+        var all = new List<string> { path };
+        for (int i = _moves.Count - 1; i >= 0; i--)
+        {
+            var (from, to) = _moves[i];
+            for (int n = all.Count - 1; n >= 0; n--)
+            {
+                string? before = all[n] == to || Paths.IsInside(to, all[n]) ? from : Paths.IsInside(all[n], to) ? Paths.Join(from, all[n][to.Length..].TrimStart(Paths.Separator)) : null;
+                if (before != null && !all.Contains(before)) all.Add(before);
+            }
+        }
+        return all;
     }
 
     /// <summary>The diary of an app that is gone.</summary>
@@ -103,23 +163,53 @@ internal sealed class Behind(FileJobs jobs) : IDisposable
     private bool _works;
 
     /// <summary>
-    /// Before an original is deleted for good: while its copy is only in the memory of the system, the two together would be gone with the power.
+    /// Before an original is deleted, or goes to the trash: while its copy is only in the memory of the system, the two together would be gone with the power.
     /// To copy first and then delete by hand is how careful people move things.
     /// </summary>
     /// <param name="check">Throws when nobody wants to wait any more.</param>
-    public void WaitForCopiesOf(string original, Action check)
+    /// <param name="own">Of the job that asks. It cannot wait for itself: what it has in hand is written here and now.</param>
+    public void WaitForCopiesOf(string original, Action check, Late own)
     {
-        Interlocked.Increment(ref _waiting);
+        List<string> now = [];
+        JobState? before = null;
+        void Begin() => before ??= own.Job!.Switch(JobState.Securing);
         try
         {
-              lock (_gate)
-                    while (!_end.IsCancellationRequested && _all.Any(l => l.ToSettle.Any(p => p.Files.Any(f => f.Source == original || Paths.IsInside(f.Source, original)))))
-                    {
-                        check();
-                        Monitor.Wait(_gate, 50);
-                    }
+            Wait();
+            if (now.Count > 0) { Begin(); WriteNow(now); }
+            jobs.WriteOthersCopiesOf(original, check, Begin);
         }
-        finally { Interlocked.Decrement(ref _waiting); }
+        finally { if (before is { } state) own.Job!.SetState(state); }
+
+        void Wait()
+        {
+            lock (_gate)
+            {
+                if (_all.Count == 0) _moves.Clear();
+                else
+                {
+                    var names = NamesOf(original);
+                    bool Is(string source) { foreach (string name in names) if (source == name || Paths.IsInside(source, name)) return true; return false; }
+                    Interlocked.Increment(ref _waiting);
+                    own.Waits = true;
+                    try
+                    {
+                        while (!_end.IsCancellationRequested)
+                        {
+                            foreach (var late in _all) if (late.Fresh.Any(f => Is(f.Source))) HandOver(late);
+                            // One that is paused or asks something can take for ever.
+                            if (!_all.Any(l => l.ToSettle.Any(p => p.Files.Any(f => Is(f.Source)))
+                                || !l.Waits && l.Job?.State is JobState.Running or JobState.Counting or JobState.Checking && l.InHand.Any(f => Is(f.Source)))) break;
+                            Begin();
+                            check();
+                            Monitor.Wait(_gate, 50);
+                        }
+                        now = [.. _all.SelectMany(l => l.InHand).Where(f => Is(f.Source)).Select(f => f.Target)];
+                    }
+                    finally { own.Waits = false; Interlocked.Decrement(ref _waiting); }
+                }
+            }
+        }
     }
 
     /// <summary>How many wait for it that files are on the disk.</summary>
@@ -138,6 +228,7 @@ internal sealed class Behind(FileJobs jobs) : IDisposable
             {
                 foreach (var late in _all)
                     for (int i = late.ToCheck.Count; i > 0; i--) if (late.ToCheck.Dequeue() is var file && !Holds(file.Target)) late.ToCheck.Enqueue(file);
+                foreach (var late in _all) if (late.Fresh.Any(f => Holds(f.Target))) HandOver(late);
                 bool isOpen = _current != null && Holds(_current);
                 if (isOpen) _checking?.Cancel();
                 Monitor.PulseAll(_gate);
@@ -198,6 +289,7 @@ internal sealed class Behind(FileJobs jobs) : IDisposable
         var drives = new Dictionary<ulong, string>();
         var facts = new Dictionary<string, DriveFacts>();
         var locked = new List<Fresh>();
+        Trail? trail = null;
         foreach (var file in files) One(file, true);
         // Somebody has these for themselves, a virus scanner for a moment, say. After some seconds the system has written them by itself.
         for (long since = Environment.TickCount64; locked.Count > 0;)
@@ -214,6 +306,15 @@ internal sealed class Behind(FileJobs jobs) : IDisposable
         void One(Fresh file, bool again)
         {
             _end.Token.ThrowIfCancellationRequested();
+            Flush(file, again);
+            // Somebody gave it another name meanwhile, and what has this one now is not ours, or nothing.
+            if (Disk.Look(file.Target) is { } there && IsTheSame(there, file.After)) return;
+            foreach (string place in (trail ??= jobs.NewTrail()).From(file.Target).Skip(1))
+                if (Disk.Look(place) is { } moved && IsTheSame(moved, file.After)) Flush(file with { Target = place }, again);
+        }
+
+        void Flush(Fresh file, bool again)
+        {
             string folder = Paths.Parent(file.Target)!;
             try
             {

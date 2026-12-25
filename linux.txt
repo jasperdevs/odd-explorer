@@ -1,6 +1,2 @@
-20261225-103751
-key Escape
-key Ctrl+T
-wait 700
-drag 460 118 700 520
-wait 1500
+20261225-103812
+end

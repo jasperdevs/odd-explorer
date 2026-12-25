@@ -5,11 +5,19 @@ For whoever works on `src/OddExplorer.Engine` next. The public API is in `ENGINE
 
 ## How it works
 
-**The index of names** (`NameIndex.cs`) is a handful of parallel arrays, one slot per file or folder: parent, size,
-modified time, flags, extension number, a location score and the depth. Names live in two byte pools: the real name
-(WTF-8, so names that are not valid Unicode survive) and a folded copy (lower case, accents of Latin, Greek and
-Cyrillic letters removed, a zero byte after each name). A hash table of (parent, name) finds an entry by path. There
-is no tree of objects and no string per file: 78 bytes per entry with realistic names.
+**Where the work is done.** The index of names, reading folders into it, the index file and the search are in Rust
+(`core/engine`, see `core/README.md`). C# holds one index by its number (`CoreIndex.cs`, the only file that calls
+Rust) and does what goes on around it: the public API, what is scanned when, watching for changes and asking the
+disk about them, what was opened before, the text inside files, the pipe. All of it was C# first. It moved part by
+part, each part only when Rust gave the same on the same made-up files and was faster or smaller, and the C# of
+a part was deleted when the app switched to Rust for it (`SPEED.md`, "The move to Rust"). The Rust library has to
+be beside the program: there is no second way in C#.
+
+**The index of names** (`core/engine/src/index.rs`) is a handful of parallel arrays, one slot per file or folder:
+parent, size, modified time, flags, extension number, a location score and the depth. Names live in two byte pools:
+the real name (WTF-8, so names that are not valid Unicode survive) and a folded copy (lower case, accents of Latin,
+Greek and Cyrillic letters removed, a zero byte after each name). A hash table of (parent, name) finds an entry by
+path. There is no tree of objects and no string per file.
 
 - Which letter folds to which is one table that is part of the program, written twice by one run of
   `OddExplorer.Bench fold-table`: `core/engine/src/fold_table.rs` for Rust and `src/OddExplorer.Engine/FoldTable.cs`
@@ -19,27 +27,38 @@ is no tree of objects and no string per file: 78 bytes per entry with realistic 
   gave on Windows 11. Writing it anew on another system can change it: then the format number of the index file has
   to go up, because the folded names are in the file.
 - An entry's number stays the same until the index is compacted. A removed entry is only flagged. A rename makes a
-  new entry (its children move to it); a move keeps the number. `Compact` squeezes out removed entries when they are
-  more than a tenth, renumbers parents first and raises `Epoch`, which old `SearchResults` notice.
+  new entry (its children move to it); a move keeps the number. `compact` squeezes out removed entries when they are
+  more than a tenth (the engine asks for it before it saves), renumbers parents first and raises `epoch`, which old
+  `SearchResults` notice: their rows then say "gone".
 - A folder's size slot holds the number of entries in it, not bytes. Sums of bytes below folders are computed in
   one pass when asked for (`FolderSizes`, `FolderSize`, `Find`) and kept until the index changes.
 - The kind of a file is not stored: it follows from the extension number.
-- One reader-writer lock. Searches take it shared for a few milliseconds; scans and the watcher take it exclusive
-  for short batches (one folder's listing, one batch of events).
+- One reader-writer lock, in Rust. Searches take it shared for a few milliseconds; scans and the watcher take it
+  exclusive for short batches (one folder's listing, one batch of events). C# never holds it: every question is
+  one call that takes the lock and lets go of it, so what belongs together is asked in one call (`index_apply` for
+  a batch of changes, `index_refresh` for one row, `index_find` with the sums below a folder).
+- Nothing of the index is in C#'s memory, and C# has no pointer into Rust's. An answer is copied across the border.
 
-**Searching** (`Searcher.cs`). The longest word of the query is looked for in the whole folded pool with the
-runtime's vectorized `IndexOf`, on up to 8 threads that pull chunks of entries. Each hit offset is mapped back to its
-entry, and only that entry is checked against everything else (other words, excluded words, wildcards, filters) and
+**Searching** (`core/engine/src/search.rs`; `QueryParser.cs` takes the typed text apart, `Searcher.cs` asks). The
+longest word of the query is looked for in the whole folded pool with the `memchr` library, on up to 8 threads
+that are started once and wait for work (`core/border/src/crew.rs`). Each hit offset is mapped back to its entry,
+and only that entry is checked against everything else (other words, excluded words, wildcards, filters) and
 scored. Filters about where something is (`in:`, `path:`, words with a slash) are turned into one bit per entry
-before the pass. Results are 64-bit keys (score and entry number); up to 100 000 are sorted completely, beyond that
-only the best 1000 are picked with a heap and the rest is sorted when someone scrolls there. Rows (strings) are
-built only for the window that is asked for.
+before the pass. Each thread keeps only the best 1,000 while it looks and counts the rest, so a list in another
+order than "the best first" costs no sorting of everything. The answer is the count, the numbers of the best
+1,000 entries, and the rows that were asked for (`CoreIndex.Search`). Rows further down are asked for by number
+(`CoreIndex.Show`); C# marks the letters that fit in each row.
 
+- Past the best 1,000 of a long list the search runs once more and gives the whole order, a number for each
+  result (4 bytes), which the list keeps (`SearchResults.Order`). That takes as long as a search, so it is begun
+  beside as soon as somebody comes to row 500, and nobody who scrolls waits for it. Only who jumps straight to
+  the far end of a list waits, once (10 ms at 100,000 names, up to 100 ms at a million, measured).
 - Score: how the words sit in the name (whole name 4, start 3, start of a word 2, anywhere 1; camelCase and
   letter/digit borders count as word starts), a big bonus for exact over typo matches, then location (Desktop,
   Documents and the like up; `node_modules`, caches, hidden folders down), depth, name length, how recent, a bonus
   for programs, and what the user opened before (`UsageStore.cs`: half-life 30 days; the file picked for exactly
-  this text comes first).
+  this text comes first). The list of what was opened stays in C#. Rust gets it once, each path with its points,
+  whenever it changed (`CoreIndex.Usage`), and with a search only which of them were picked for this text.
 - Typos: a second try, only when nothing at all matches as typed. Exact results and look-alikes are never in one
   list (the spec said "under 20 exact results"; changed after a test of the window found "2026-02" next to
   "2026-03"). Bit-parallel (Wu-Manber with swapped neighbours), counted in letters not bytes, only for Latin, Greek
@@ -47,18 +66,16 @@ built only for the window that is asked for.
   a digit in the name is never skipped or taken for a letter, and the number of letters alone decides how many
   typos are allowed (4 to 7 letters one, 8 or more two; `IMG_2041` has three letters and gets none). This pass
   looks at every name and is the slowest kind of query (see the numbers).
-- Sorting by path with many results uses a table of every entry's place in path order (`NameIndex.PathRanks`),
-  built on first use and kept until the index changes (4 bytes per entry while it lives). Before that, comparing
-  paths pair by pair took seconds for half a million results.
-- Buffers for hits come from the shared array pool. A one-letter query at a million files has half a million hits.
+- Sorting by path with many results uses a table of every entry's place in path order, built on first use and
+  kept until the index changes (4 bytes per entry while it lives). Before that, comparing paths pair by pair took
+  seconds for half a million results.
 
-**Scanning** (`Scanner.cs`, and in Rust `core/engine`). Folders are read by Rust: a first index or a full scan is
-one call (`walk` in `scan.rs`), in which a few threads take folders from a shared pile, decide by the rules
-(`rules.rs`) which folders stay closed, and send what they found in batches, a folder always before the folders
-inside it. C# puts each folder into the index in a short write lock and compares it with what the index had for it.
-Catching up and the watcher ask for one folder at a time (`list`). Links (symbolic links, junctions) are entries but
-are never followed. Mount points, excluded folders and online-only cloud folders are listed as entries and not
-opened.
+**Scanning** (`core/engine/src/fill.rs`, `list.rs`, `rules.rs`; `SearchEngine.cs` decides what is scanned when). A
+first index or a full scan is one call (`CoreIndex.Scan`), in which a few threads take folders from a shared pile,
+decide by the rules which folders stay closed, and put what they found straight into the index, a folder at a time
+in a short write lock, compared with what the index had for it. A new folder that the watcher reports is read the
+same way, below that folder only. Links (symbolic links, junctions) are entries but are never followed. Mount
+points, excluded folders and online-only cloud folders are listed as entries and not opened.
 
 - On Windows a folder is opened once: the same handle gives the folder's own time and its listing
   (`GetFileInformationByHandleEx`, in `core/border/src/folder.rs`, the only `unsafe` this needed). Opening is the
@@ -66,11 +83,13 @@ opened.
   then listing opened each folder twice.
 - On Linux and macOS the parent's listing already gave the folder's time exactly, so the walk passes it down and
   does not ask again.
-- Names cross to C# as the system gave them (UTF-16 on Windows, so a name that is no proper text stays whole), all
-  names of a folder in one piece of memory, no string for each name.
-- The same reading still exists in C# (`ListInCSharp`): a program that starts without the Rust library beside it
-  uses that (`Core.Use`), and `ReadingFoldersTests` reads the same awkward files both ways and compares every
-  entry. It goes when every program that starts brings the library.
+- Names and paths cross the border as UTF-16, as the system gave them, so a name that is no proper text stays
+  whole.
+- `ReadingFoldersTests` reads awkward files (long paths, names that end in a dot, names that are no text, links in
+  a circle, folders without rights) and holds every entry against what .NET's own listing sees.
+- The scan says how many entries it has read ten times a second (`EngineStatus.ScannedEntries`). It does not say
+  which folder it is in: `EngineStatus.CurrentFolder` is the root that is being read. How many folders could not be read and
+  how many are in a cloud is known when a scan is through.
 - Catching up after a restart: a folder whose own modified time is the same as last time is not listed, only its
   subfolders are looked at the same way. The time is asked from the folder itself, before listing it (the time in the
   parent's listing can be stale on NTFS). Only on file systems known to keep that time finely (NTFS, ReFS, APFS,
@@ -80,9 +99,10 @@ opened.
   every folder is listed once more on one thread at low priority (`EngineOptions.BackgroundRefresh`), and it steps
   aside whenever a real scan waits.
 
-**Watching** (`Watcher.cs`). One `FileSystemWatcher` per root. Events are only hints: they are collected for 200 ms,
-then every path that was touched is looked at on disk (outside the lock) and the index is made to agree (inside the
-lock, once per batch). So lost, doubled or wrongly ordered events cannot make the index wrong, and renames of
+**Watching** (`Watcher.cs`, `DiskNow.cs`). One `FileSystemWatcher` per root. Events are only hints: they are
+collected for 200 ms, then the index is asked once which of the paths concern it (`index_look`), every one of
+those is looked at on disk in C#, with the index free, and the index is made to agree in one call and one lock
+(`index_apply` in `core/engine/src/asked.rs`). So lost, doubled or wrongly ordered events cannot make the index wrong, and renames of
 folders keep everything below. A buffer overflow or a watcher error asks for a catch-up scan of that root. No timer
 runs while nothing happens.
 
@@ -90,7 +110,7 @@ runs while nothing happens.
   file by path gives back the spelling one asked with. Windows reports such a rename with both names. macOS often
   reports two separate events, which arrive as "made" for a file the index already has (the first run on Actions
   failed on exactly that). So when an event is about a name, or spells an indexed name differently, the names of
-  the folder are read to see how the disk writes it (`Scanner.TrueName`).
+  the folder are read to see how the disk writes it (`DiskNow.TrueName`).
 - Linux: every folder costs one inotify watch out of a budget per user (`fs.inotify.max_user_watches`). When it is
   used up, .NET reports an error per folder that got none; the first one puts the root on a look every few minutes
   (`EngineStatus.WatchLimit` says so), the rest are ignored. A folder without rights is reported the same way and
@@ -102,20 +122,22 @@ runs while nothing happens.
   moved away all answer "not there" or an error for every file on them. Taking that for "deleted" threw the files out
   of the index one by one, as fast as the list on the screen asked about its rows, and a later catching up did not
   bring them back, because the times of their folders had not changed. So there is one rule in one place
-  (`Scanner.ReallyGone`): an entry leaves only when the disk clearly says that nothing has its name (not found, and
+  (`DiskNow.ReallyGone`): an entry leaves only when the disk clearly says that nothing has its name (not found, and
   no other error) and the root it lies in is there and answers. It is asked wherever something used to be removed
   because the disk did not answer: `RefreshEntry` (which then also marks the root as not connected, and takes the
   mark away when a file on it answers again), and a scan that cannot list a folder because it is "not there". The
-  changes that the system reports (`ChangeFeed`) follow the same rule with what they have already: `Scanner.Probe`
+  changes that the system reports (`ChangeFeed`) follow the same rule with what they have already: `DiskNow.Probe`
   says whether "nothing" was the system's answer or an error, and each root is asked once for a batch, because a
   deleted folder reports thousands of paths at once. The root is what decides: .NET also answers "nothing there"
   for a drive that is not ready and a computer that cannot be reached. The scan in Rust has the same rule
   (`list::really_gone`).
 
-**Saving** (`IndexFile.cs`). The arrays are written as they are: a header, 14 sections each with length and XXH3
-checksum, an end mark. Written to a temporary file, flushed, moved into place. Loading reads them back and checks
-that they make sense together (`NameIndex.Adopt`); anything odd and the file is not used. Saved after the first scan,
-five minutes after a change, and on stop.
+**Saving** (`core/engine/src/store.rs`). The arrays are written as they are: a header, the sections each with its
+length and a sum, an end mark. Written to a temporary file beside the target (for the user only), then moved into
+place. Loading reads them back and checks that they make sense together; anything odd and the file is not used,
+and the disk is read again. Saved after the first scan, five minutes after a change, and on stop. The file is
+`index.odx` as before, with format number 2: the file that the engine in C# wrote (number 1) is not read, so the
+first start after the update reads the disk once more.
 
 **Inside files** (`ContentIndex.cs`, `FileText.cs`, `SearchEngine.Content.cs`). Off by default, only in folders the
 user picked. A thread at lowest priority compares the index of names with a SQLite database (path, size, time per
@@ -129,8 +151,8 @@ can open, named after a hash of the data folder. A request is an `EngineRequest`
 `EngineAnswer`s, each with its length in front. The pipe and a command without the app both call `SearchEngine.Answer`, so
 the answers are the same. The engine knows nothing about command lines.
 
-**Threads.** One work thread does loading, scans, compaction and saves in order. Searches run on the caller's thread
-plus pool threads. The watcher's batches run on a timer thread. The content worker and the pipe have their own.
+**Threads.** One work thread does loading, scans, compaction and saves in order. A search runs on the caller's thread
+and on Rust's waiting threads. The watcher's batches run on a timer thread. The content worker and the pipe have their own.
 `IndexChanged` is raised at most four times a second, `StatusChanged` about ten times a second while scanning.
 
 ## Decisions worth knowing
@@ -246,22 +268,28 @@ reading into the index alone 0.40 s and 0.30 s. With one thread, and with one qu
 the same time. The whole table, the try that lost, and the comparison with odd-suite's walk are in
 [SPEED.md](SPEED.md#the-move-to-rust-part-by-part).
 
-The index is finished in Rust too (December 25, 2026) and waits for the search before the app uses it. It gives entry
-for entry what the one in C# gives (`IndexTests`). It is smaller: 72.4 bytes for each entry in memory instead of
-78.0, 70.3 instead of 76.9 in the file, because a name that is the same after folding is kept once. In speed nothing
-certain came out on a computer that was fully busy: scans the same, filling alone 0.51 s for a million entries, and
-almost three times slower than C# where C# hands every entry over one by one, which the app will not do. The tables
-are in the same place.
+The index moved to Rust the same day. It gave entry for entry what the one in C# gave. It is smaller: 72.4 bytes
+for each entry in memory instead of 78.0, 70.3 instead of 76.9 in the file, because a name that is the same after
+folding is kept once. In speed nothing certain came out on a computer that was fully busy: scans the same, filling
+alone 0.51 s for a million entries.
 
-Searching and ranking are finished in Rust as well (December 25, 2026, `core/engine/src/search.rs`) and give the
-same rows in the same order as `Searcher.cs` for every question of `SearchInRustTests`. The method is the same. Three
-things differ: each thread keeps only the best 1,000 results and counts the rest, so nothing is sorted that nobody
-looks at and rows beyond those need the search again; the threads wait between searches instead of being started
-for each one (`core/border/src/crew.rs`), which a short search needed to not lose against C#; and what was opened
-before is given to Rust once as paths and looked up there when the index changes, not for every search. Taking the
-typed text apart and marking letters stay in C#. On a fully busy computer, a million names: a key press 2.3 ms in
-Rust against 4 to 11 ms in C#, lists by name, size or time 4 to 10 times faster, rows from row 20,000 on 12 to 18 ms
-instead of nothing. On a quiet computer the key press may be a tie. The app still searches in C#; the switch is next.
+Searching and ranking moved last (`core/engine/src/search.rs`), after they gave the same rows in the same order as
+the search in C# for about 190 questions on 30,000 made-up entries and for the 250 questions of the measuring
+program on a million. The method is the same. Three things differ: each thread keeps only the best 1,000 results
+and counts the rest, so nothing is sorted that nobody looks at, and the whole order of a long list is only made
+when somebody goes past them; the threads wait between searches instead of being started for each one
+(`core/border/src/crew.rs`), which a short search needed to not lose against C#; and what was opened before is
+given to Rust once as paths and looked up there when the index changes, not for every search. Taking the typed
+text apart and marking letters stay in C#.
+
+What decided the switch was measured on quiet computers, the runners of GitHub with 4 processors (Windows, Linux,
+a Mac with Intel), C# and Rust in turns, a million names: a key press took 1.50 ms in C# and 1.11 ms in Rust on
+Windows, 2.06 and 1.44 on Linux, 3.64 and 2.82 on the Mac, and 95 of 100 key presses were faster than 16.5 and
+12.3 ms, 15.1 and 14.4 ms, 31.5 and 23.2 ms. At 100,000 names the middle key press is 0.02 to 0.04 ms slower in
+Rust on Windows and Linux (0.23 against 0.27 ms), which nobody can notice, and the slow ones are three times
+faster (95 of 100 under 4.2 ms in C#, under 1.5 ms in Rust). Lists by name, size or time are 3 to 6 times faster.
+Since then the app uses Rust for all of it and the C# is deleted. All tables are in
+[SPEED.md](SPEED.md#the-move-to-rust-part-by-part).
 
 **Text inside files**: 5000 made-up documents, 27.6 MB of text, one run
 
@@ -322,7 +350,8 @@ rename, fixed as described under Watching, not run there again yet). Read throug
   `CaseSensitiveNames = true`; nothing detects it.
 - Accented names on macOS: the disk keeps a name in the form it was made with, and programs hand out the same
   name composed ("é") or decomposed ("e" + accent). Finding an entry by path accepts both there
-  (`NameIndex.SameInAnyForm`); searching folds both to the same letters anyway. Not covered: scripts where the two
+  (`same_in_any_form` in `core/engine/src/fold.rs`, and `NameRules.SameInAnyForm` where C# looks at the names of
+  a folder); searching folds both to the same letters anyway. Not covered: scripts where the two
   forms fold differently (Korean); such a file is found by search, but an event with the other form adds a second
   entry until the next scan.
 - The data folder is made with rights for the user only (0700). If it was there already and open to others, it is
@@ -344,10 +373,14 @@ rename, fixed as described under Watching, not run there again yet). Read throug
 - Developed and measured on Windows only. Linux and macOS run the tests on Actions; nothing was measured there.
 - Results that are equally good (the same score, or the same size when sorted by size) come in the order in which
   their folders were read. Several threads read in an order that is new every time, so after an index is built
-  again such rows can change places. It was so before the move to Rust and is so after it; with one thread C#
-  and Rust read in the same order (`ReadingFoldersTests`). Ranking should break such ties by path when it moves.
-- The Rust side of reading folders has only run on Windows. For Linux and macOS it builds and passes the linter,
-  and the tests that compare it with C# run there on Actions.
+  again such rows can change places. It was so before the move to Rust and is so after it. Ranking could break
+  such ties by path; it does not.
+- The engine in Rust was built and run by hand on Windows only. On Linux and macOS it builds, passes the linter,
+  and runs the tests and the search measurement on the runners of Actions.
+- `EngineStatus.CurrentFolder` is the root that is being read and no longer the folder inside it, since the scan
+  is one call into Rust, which says how many entries it has read but not where it is. Nothing in the app shows it.
+- The index file of the engine in C# (format 1) is not read by the one in Rust (format 2): the first start after
+  that update reads the disk again.
 - After every start that loads a saved index, all folders are listed once more on one slow thread, because a file
   that only grew does not change its folder's time. That is processor time after each start (see the numbers);
   `EngineOptions.BackgroundRefresh = false` switches it off at the price of stale sizes until a file is touched.
@@ -361,8 +394,9 @@ rename, fixed as described under Watching, not run there again yet). Read throug
 - Text inside files: no OCR of its own (`ITextInPictures` is the app's), no old `.doc`/`.xls`/`.ppt`, no mail
   stores, no archives. At most 2 million characters per file are read. RTF is the simple kind (text, paragraphs,
   `\'hh` and `\uN`); bytes in `\'hh` are read as Latin-1. PDF text comes in PdfPig's word order.
-- Sorting a result of more than 100 000 by name and then scrolling far sorts everything at that moment (about a
-  third of a second per million results).
+- Who jumps straight to the far end of a list with more than 1,000 results waits once for its whole order: as
+  long as the search itself took, 10 ms at 100,000 names and up to 100 ms at a million on the runners (160 ms on
+  the Mac). Who scrolls there does not wait: the order is made beside from row 500 on.
 - Names that are not valid Unicode on Linux come out of .NET and of Rust with replacement characters; such a file is listed
   but cannot be opened by that path, and a change event for it removes and re-adds the entry.
 - The command `oddexplorer` reaches the running app only when both see the same temp folder (the pipe is a socket there on Linux and

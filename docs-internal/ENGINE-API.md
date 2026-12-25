@@ -187,7 +187,7 @@ public sealed class EngineStatus
 {
     EngineState State;                    // Stopped, Loading, Scanning, CatchingUp, Ready
     int Files; int Folders;               // in the index now
-    long ScannedEntries; string? CurrentFolder; // progress of the running scan
+    long ScannedEntries; string? CurrentFolder; // progress of the running scan: entries so far, and the root that is read
     int UnreadableFolders;                // skipped: no rights
     int CloudFoldersNotEntered;           // online-only folders that were listed as entries but not opened
     bool LoadedFromDisk;                  // false = the saved index was missing or not trusted

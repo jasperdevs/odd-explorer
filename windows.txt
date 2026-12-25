@@ -1,19 +1,17 @@
-20261225-191138
-click 860 549
-wait 1500
-wait 5000
+20261225-191225
+click 830 482
+wait 2500
 key Escape
-wait 2000
 key Ctrl+F
 key Ctrl+A
-type elephant
+type purple
+wait 2000
+click 730 172
 wait 2500
-click 540 172
-wait 1000
-key Escape
-click 603 172
-wait 1000
-key Escape
-click 663 172
-wait 1000
-key Escape
+key Down
+wait 700
+key Alt+P
+wait 1500
+key Alt+P
+key Ctrl+Enter
+wait 1500

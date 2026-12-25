@@ -1,19 +1,20 @@
-20261225-130147
-shell pkill picom; sleep 1; (setsid picom --backend xrender --no-use-damage > /tmp/p.log 2>&1 &); sleep 1; rm -f /tmp/loop.txt; (setsid python3 /tmp/loop.py 160 > /tmp/loop.err 2>&1 &) ; echo started no-damage
-wait 57000
-wait 57000
-wait 57000
-wait 8000
-shell cat /tmp/loop.txt /tmp/loop.err | cut -c1-90
-shell pkill picom; sleep 1; (setsid picom --backend xrender > /tmp/p.log 2>&1 &); sleep 1; rm -f /tmp/loop.txt; (setsid python3 /tmp/loop.py 160 > /tmp/loop.err 2>&1 &) ; echo started damage
-wait 57000
-wait 57000
-wait 57000
-wait 8000
-shell cat /tmp/loop.txt /tmp/loop.err | cut -c1-90
-shell pkill picom; sleep 1; (setsid picom --backend glx > /tmp/p.log 2>&1 &); sleep 1; rm -f /tmp/loop.txt; (setsid python3 /tmp/loop.py 160 > /tmp/loop.err 2>&1 &) ; echo started glx
-wait 57000
-wait 57000
-wait 57000
-wait 8000
-shell cat /tmp/loop.txt /tmp/loop.err | cut -c1-90
+20261225-130854
+shell echo H4sICOVqLmsCA2RsZy5weQAtzD0LwjAQBuA9v+IQShJp1VmnDq2KRkELOgSC0rTN0CYkgaj0xxs/bjiOu+c91RttPbinW33azNx8N1ODk9aTRYrnvjeYosbqHozVdwnqF5iiRlsIoAYIkRO6RBDLWDV4EtJWahJo6joyecScgUzVkNRwYeJwPLF8LzbbQ3UGsa52ojzlrBDFtSq+K3astqWI8kdGaK2MDwrATr3k+Hfj98o5wVF4C5kDDJx7zgccJzxJAqXoDcTem6rfAAAA | base64 -d | gunzip > /tmp/dlg.py
+shell cat /tmp/loop.txt | head -c 300
+key Esc
+key Ctrl+L
+type /home/runner/Files/Mixed
+key Enter
+wait 800
+click 427 424
+key Ctrl+C
+key Ctrl+L
+type /home/runner/Files/Target
+key Enter
+wait 800
+click 900 650
+key Ctrl+V
+wait 1200
+key Ctrl+V
+wait 1200
+shell python3 /tmp/dlg.py

@@ -15,6 +15,8 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines, Fi
     /// <summary>For an Undo that was cut off: the file of the step it was taking back.</summary>
     public string? Undoes { get; private set; }
     public HashSet<int> Undone { get; } = [];
+    /// <summary>See Journal.Joins.</summary>
+    public HashSet<(string Path, string Other)> Joins { get; } = [];
     /// <summary>How many actions that step had then. -1: not known.</summary>
     public int UndoesCount { get; private set; } = -1;
     /// <summary>The job had ended in good order, except that its drive was gone.</summary>
@@ -87,6 +89,7 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines, Fi
                     break;
                 case "A": Step.Actions.Add(Journal.ToDone(f)); break;
                 case "X": if (Step.Actions.Count > 0) Step.Actions.RemoveAt(Step.Actions.Count - 1); break;
+                case "J": Joins.Add((f[1], f[2])); break;
                 case "V": UndoesCount = int.Parse(f[1], CultureInfo.InvariantCulture); break;
                 case "U": int index = int.Parse(f[1], CultureInfo.InvariantCulture); Undone.Add(index); undoneBy[Step.Actions.Count - 1] = index; break;
             }

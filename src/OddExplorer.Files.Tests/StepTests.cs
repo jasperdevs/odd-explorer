@@ -281,6 +281,61 @@ public class KilledUndoTests : StepTests
         });
     }
 
+    /// <summary>
+    /// The first try is killed when a folder is half there or half gone, and the second one near its end, where it clears away what was written down
+    /// about both: at each of the last steps. The test above only tries one second step for each first one.
+    /// </summary>
+    [Theory, InlineData("place"), InlineData("delete"), InlineData("delete folder")]
+    public void The_second_try_may_be_killed_while_it_clears_up(string firstCut)
+    {
+        Bench Half()
+        {
+            var bench = new Bench();
+            string drive = bench.Drive("drive");
+            bench.Temp.File("home/d/1", "one"); bench.Temp.File("home/d/in/2", "two two"); bench.Temp.Folder("home/d/empty"); bench.Temp.File("home/f", "four");
+            bench.Fine(bench.Jobs.Move([bench.Temp["home/d"], bench.Temp["home/f"]], drive));
+            int seen = 0;
+            bench.Disk.CutAfter = true;
+            bench.Disk.Fault = (name, _) => { if (name == firstCut && Interlocked.Increment(ref seen) == 1) bench.Disk.IsCut = true; return null; };
+            bench.Run(bench.Jobs.Undo()!);
+            Assert.True(bench.Disk.IsCut);
+            bench.Disk.Fault = null;
+            bench.Restart();
+            bench.Disk.StepCount = 0;
+            return bench;
+        }
+        SortedDictionary<string, string> home, away;
+        int steps;
+        using (var bench = Half())
+        {
+            bench.Fine(bench.Jobs.Undo());
+            steps = bench.Disk.StepCount;
+            home = bench.Tree();
+            while (bench.Jobs.Redo() is { } redo) bench.Fine(redo);
+            away = bench.Tree();
+            Assert.DoesNotContain("home/d/", away.Keys);
+        }
+        Parallel.For(0, Math.Min(steps, Every == 1 ? steps : 30), new ParallelOptions { MaxDegreeOfParallelism = 4 }, back =>
+        {
+            using var bench = Half();
+            bench.Disk.CutAt = steps - back;
+            if (bench.Jobs.Undo() is { } second) bench.Run(second);
+            string where = $"{firstCut}, then killed after {steps - back} of {steps}: {bench.Disk.Trail().Split('\n')[^1].Trim()}";
+            bench.Restart();
+            foreach (bool toHome in new[] { true, false, true })
+            {
+                for (int i = 0; (toHome ? bench.Jobs.Undo() : bench.Jobs.Redo()) is { } job; i++)
+                {
+                    Assert.True(i < 5, $"{where}: never ends");
+                    bench.Run(job);
+                    Assert.True(job.State == JobState.Done, $"{where}: {job.Kind} {i} {job.State} {string.Join("; ", job.Problems)}");
+                }
+                var end = toHome ? home : away;
+                Assert.True(Same(end, bench.Tree()), $"{where}, {(toHome ? "undone" : "done again")}: {Show(bench.Tree())}\ninstead of {Show(end)}");
+            }
+        });
+    }
+
     [Theory, MemberData(nameof(Numbers))]
     public void An_undo_may_be_killed_at_any_step(int number)
     {

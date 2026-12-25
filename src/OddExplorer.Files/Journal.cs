@@ -234,6 +234,8 @@ internal sealed class Journal : IDisposable
     public void DidNot() { Line("X"); Write(); }
     /// <summary>For Undo: how many actions the step has, because the numbers in Undid count from there.</summary>
     public void Undoing(int count) { Line("V", count.ToString(CultureInfo.InvariantCulture)); Write(); }
+    /// <summary>For Undo: what an earlier try had brought half, and nobody has changed since. After the first file of this try that cannot be seen any more.</summary>
+    public void Joins(List<Done> halves) { if (halves.Count == 0) return; foreach (var a in halves) Line("J", a.Path, a.Other!); Write(); }
     /// <summary>For going on after a cut: until HasTakenOver this file still says it all, and nothing was done.</summary>
     public void TakesOver(string name) { Line("O", name); Write(); }
     public void HasTakenOver() { Line("o"); Write(); }

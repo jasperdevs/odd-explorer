@@ -747,6 +747,7 @@ public sealed class FileJobs : IAsyncDisposable
             foreach (var (path, isNew) in job.Accepted) journal.Folder("", path, isNew, false);
             foreach (var done in job.Before) worker.Adopt(done);
             halves = Halves(job.Step);
+            journal.Joins(halves);
             if (job.Continues != null) { Changing(() => _shelf.Delete(job.Continues.File)); journal.HasTakenOver(); }
             worker.Run();
         }
@@ -843,7 +844,7 @@ public sealed class FileJobs : IAsyncDisposable
         // One that can never be taken back must not block the older ones. While a newer one is still there it may only have come too early.
         bool isNext;
         lock (_gate) isNext = !(step.ForRedo ? _redo : _undo).Any(s => string.CompareOrdinal(s.Name, step.Name) > 0);
-        if (left.Count == 0 || worker.StepIsDead && isNext) { _shelf.Delete(step.File); if (left.Count == 0) DropHalf(step); return; }
+        if (left.Count == 0 || worker.StepIsDead && isNext) { if (left.Count == 0) DropHalf(step); _shelf.Delete(step.File); return; }
         if (worker.Undone.Count > 0) Shorten(step, left);
         GiveBack(step);
     }
@@ -903,24 +904,25 @@ public sealed class FileJobs : IAsyncDisposable
         return half;
     }
 
-    /// <summary>In place of an earlier one.</summary>
+    /// <summary>In place of an earlier one, which goes when this one is there.</summary>
     private void KeepHalf(List<Done> half, StoredStep original, bool forRedo, string? number = null)
     {
-        DropHalf(original);
+        var old = HalvesOf(original);
         Keep(new StoredStep { Kind = original.Kind, Actions = half, StartedUtc = original.StartedUtc, Count = original.Count, FirstName = original.FirstName, Folder = original.Folder, From = original.From, ForRedo = forRedo, HalfOf = original.Name }, null, number);
+        Drop(old);
     }
 
     private static bool IsIn(string path, string folder) => path == folder || path.StartsWith(folder + Paths.Separator, StringComparison.Ordinal);
 
-    /// <summary>The whole is done now, so there is nothing to clean up any more.</summary>
-    private void DropHalf(StoredStep whole)
+    /// <summary>The whole is done now, so there is nothing to clean up any more. Always before the whole itself goes: cut off in between, nobody
+    /// would know any more that the half can go too, and it would stand in the list with nothing to do.</summary>
+    private void DropHalf(StoredStep whole) => Drop(HalvesOf(whole));
+
+    private List<StoredStep> HalvesOf(StoredStep whole) { lock (_gate) return [.. _undo.Concat(_redo).Where(s => s.HalfOf == whole.Name)]; }
+
+    private void Drop(List<StoredStep> gone)
     {
-        List<StoredStep> gone;
-        lock (_gate)
-        {
-            gone = [.. _undo.Concat(_redo).Where(s => s.HalfOf == whole.Name)];
-            _undo.RemoveAll(gone.Contains); _redo.RemoveAll(gone.Contains);
-        }
+        lock (_gate) { _undo.RemoveAll(gone.Contains); _redo.RemoveAll(gone.Contains); }
         foreach (var one in gone) _shelf.Delete(one.File);
     }
 
@@ -1148,7 +1150,7 @@ public sealed class FileJobs : IAsyncDisposable
                 }
                 if (!isSaved)
                 {
-                    var before = Halves(original);
+                    var before = Halves(original, false).Where(a => recovery.Joins.Contains((a.Path, a.Other!))).ToList();
                     var half = Split(step, original, left);
                     Join(step.Actions, before, left);
                     TellOlder(step.Actions, [.. original?.Actions.Except(left) ?? []], original, paper.Name);
@@ -1162,7 +1164,7 @@ public sealed class FileJobs : IAsyncDisposable
                 }
                 if (original != null)
                 {
-                    if (left.Count == 0) { _shelf.Delete(original.File); DropHalf(original); } else if (left.Count < original.Actions.Count) Shorten(original, left);
+                    if (left.Count == 0) { DropHalf(original); _shelf.Delete(original.File); } else if (left.Count < original.Actions.Count) Shorten(original, left);
                 }
             }
             _shelf.Delete(paper.File);

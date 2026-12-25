@@ -1,6 +1,13 @@
-20261225-121816
-key Esc
-click 1174 130
-click 1200 168
-click 1200 203
+20261225-121840
+click 1330 306
+wait 800
+key Home
+click 1139 130
+click 1180 167
+wait 500
+click 1258 169
+wait 500
+click 1258 169
+wait 500
+click 920 169
 wait 500

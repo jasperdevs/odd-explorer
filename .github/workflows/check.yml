@@ -4,7 +4,7 @@ name: Check
 on:
   push:
     branches: [main]
-    paths-ignore: ['site/**', '**.md', '.github/workflows/pages.yml']
+    paths-ignore: ['site/**', 'assets/readme/**', '**.md', '.github/workflows/pages.yml']
   pull_request:
   workflow_dispatch:
   workflow_call:

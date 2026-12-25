@@ -1,27 +1,4 @@
-20261225-142920
-press 480 233
-move 500 220
-move 520 201
+20261225-143012
+wait 200
+key Escape
 wait 500
-release 520 201
-wait 900
-shell (gci Job -rec).Name -join ','
-key Ctrl+Z
-wait 800
-drag 480 265 520 201 Ctrl
-wait 800
-shell (gci Job -rec).Name -join ','
-click 480 297
-key F2
-wait 300
-type hello
-key Enter
-wait 700
-key Delete
-wait 700
-key Ctrl+Z
-wait 700
-key Ctrl+Z
-wait 700
-shell (gci Job -rec).Name -join ','
-wait 100

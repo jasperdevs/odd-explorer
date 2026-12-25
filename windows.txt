@@ -1,31 +1,11 @@
-20261225-192027
-key Alt+P
-shell $r=22050; $n=$r*8; $s=[IO.File]::Create((Resolve-Path Looks).Path+'\8 Song.wav'); $w=New-Object IO.BinaryWriter $s; $w.Write([Text.Encoding]::ASCII.GetBytes('RIFF')); $w.Write([int](36+$n*2)); $w.Write([Text.Encoding]::ASCII.GetBytes('WAVEfmt ')); $w.Write(16); $w.Write([int16]1); $w.Write([int16]1); $w.Write($r); $w.Write($r*2); $w.Write([int16]2); $w.Write([int16]16); $w.Write([Text.Encoding]::ASCII.GetBytes('data')); $w.Write($n*2); 1..$n | % { $w.Write([int16](9000*[Math]::Sin($_/12))) }; $w.Close(); 1..3 | % { "other" | Set-Content "Target/note$_.txt"; "note $_" | Set-Content "Words/note$_.txt" }
-wait 1500
-key End
-key Space
-wait 1500
+20261225-192127
+click 655 504
+wait 900
+click 761 504
+wait 900
 key Escape
-key Ctrl+L
-type %USERPROFILE%\Files
-key Enter
-wait 700
-key End
-key Space
-wait 1500
-key Home
-wait 1500
-key Escape
-key Ctrl+L
-type %USERPROFILE%\Files\Words
-key Enter
-wait 700
-click 470 201
-key Ctrl+A
-key Ctrl+C
-key Ctrl+L
-type %USERPROFILE%\Files\Target
-key Enter
-wait 700
-key Ctrl+V
-wait 1500
+wait 900
+shell ls Target | % { "$($_.Name) $(gc $_)" }
+key Ctrl+Z
+wait 1200
+shell ls Target | % { "$($_.Name) $(gc $_)" }

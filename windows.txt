@@ -1,20 +1,2 @@
-20261225-132922
-key Ctrl+L
-type C:\Users\runneradmin\Files\Mixed
-key Enter
-wait 900
-move 500 300
-wait 1500
-key Alt+Up
-wait 900
-move 510 330
-wait 1500
-key Ctrl+,
-wait 1200
-key Esc
-wait 600
-key Alt+Up
-wait 900
-key Ctrl+,
-wait 1200
-key Esc
+20261225-134349
+end

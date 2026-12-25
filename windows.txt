@@ -1,6 +1,22 @@
-20261225-165151
-wait 15000
-shell '$a=[IO.File]::OpenRead("$HOME/Files/Big/dst/movie.bin"); $b=[IO.File]::OpenRead("$HOME/Files/Big/src/movie.bin"); $s=[Security.Cryptography.SHA1]::Create(); $h1=[Convert]::ToHexString($s.ComputeHash($a)); $h2=[Convert]::ToHexString($s.ComputeHash($b)); "$h1 $h2" | Set-Content $HOME/hash2.txt' | Set-Content $HOME/h2.ps1; Start-Process pwsh '-NoProfile','-File',"$HOME/h2.ps1" -WindowStyle Hidden
-wait 90000
-wait 1
-shell cat $HOME/hash2.txt; ls -force Big/dst | group { $_.Extension } | % { $_.Name + ' ' + $_.Count }; $d=0; 1..200 | % { if((gc Big/dst/s$_.txt) -ne "small $_"){$d++} }; "bad $d"
+20261225-165327
+shell cat $HOME/hash2.txt; mkdir Huge | Out-Null; foreach($i in 1..50000){ [IO.File]::WriteAllText("$pwd/Huge/item $('{0:d5}' -f $i).txt","x$i") }; (ls Huge).Count
+key Ctrl+L
+type C:\Users\runneradmin\Files\Huge
+key Enter
+key End
+wait 300
+key Home
+wheel 700 500 -10
+wheel 700 500 -30
+type item 25000
+wait 800
+key Ctrl+A
+wait 500
+click 1290 200
+wait 400
+click 1180 169
+wait 1500
+click 1180 169
+wait 1500
+key Ctrl+Home
+key Shift+End

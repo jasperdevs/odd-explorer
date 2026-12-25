@@ -1,14 +1,19 @@
-20261225-143626
-click 511 629
+20261225-143724
+double 430 233
+wait 700
+click 430 265
+key Ctrl+C
+key Alt+Up
+double 430 233
+wait 500
+drag 430 201 430 233
 wait 1500
 key Escape
-wait 400
-click 430 265
-click 430 297 Shift
-right 430 297
-wait 300
-click 511 521
-wait 600
-type Pack
-key Enter
+double 430 233
+wait 800
+click 430 201
+key Space
+wait 800
+key Escape
+key Delete
 wait 800

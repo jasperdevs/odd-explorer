@@ -1,3 +1,4 @@
-20261225-170715
+20261225-170744
 wait 200
-shell gc $HOME/before.txt | measure | % Count; ls D:/in,Mv
+shell "src $((ls Mv/pics -ea 0).Count) dst $((ls D:/in/pics -ea 0).Count)"; foreach($f in 'after','after2'){ if(Test-Path $HOME/$f.txt){ "$f " + ((Get-FileHash $HOME/$f.txt).Hash -eq (Get-FileHash $HOME/before.txt).Hash) } else {"$f none"} }
+wait 200

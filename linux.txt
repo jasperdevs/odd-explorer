@@ -1,27 +1,3 @@
-20261225-124109
-key Enter
-wait 500
-right 430 392
+20261225-124152
+shell date; ps -eo pid,ppid,lstart,args | grep -iE 'chrom|firefox' | grep -v grep | cut -c1-150 | head -20
 wait 300
-click 522 762
-wait 1500
-key Enter
-wait 700
-key Down
-wait 300
-key Alt+Up
-wait 400
-key Ctrl+L
-type /home/runner/Files/Mixed
-key Enter
-wait 400
-click 1138 160
-wait 300
-click 1173 262
-wait 1500
-wheel 700 500 -5
-wait 700
-click 1274 160
-wait 300
-click 1200 571
-wait 1500

@@ -43,10 +43,6 @@
 
   <Import Project="..\Renamed.targets" />
 
-  <!-- The same styles as on Windows, with the name of our class. -->
-  <PropertyGroup>
-    <SharedStyles>$(MSBuildProjectDirectory)/obj/shared/App.xaml</SharedStyles>
-  </PropertyGroup>
   <ItemGroup>
     <AdditionalFiles Include="$(SharedStyles)" />
     <EmbeddedResource Include="$(SharedStyles)" LogicalName="Xaml/App.xaml" />
@@ -56,11 +52,6 @@
     <ProjectReference Include="..\OddSearch.Generator\OddSearch.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\OddSearch.Toolkit\OddSearch.Toolkit.csproj" />
   </ItemGroup>
-  <Target Name="TakeSharedStyles" BeforeTargets="BeforeBuild;AssignTargetPaths;GenerateMSBuildEditorConfigFile" Inputs="$(Shared)App.xaml" Outputs="$(SharedStyles)">
-    <WriteLinesToFile File="$(SharedStyles)" Overwrite="true"
-                      Lines="$([System.IO.File]::ReadAllText('$(Shared)App.xaml').Replace('x:Class=&quot;OddSnap.App&quot;', 'x:Class=&quot;OddSearch.App&quot;'))" />
-  </Target>
-
   <ItemGroup>
     <PackageReference Include="Avalonia.Native" Version="12.2.2" />
     <PackageReference Include="Avalonia.X11" Version="12.2.2" />

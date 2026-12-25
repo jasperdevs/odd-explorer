@@ -62,18 +62,9 @@
 
   <Import Project="..\Renamed.targets" />
 
-  <!-- The styles of every window are OddSnap's App.xaml. Only the name of the class in it is ours. -->
-  <PropertyGroup>
-    <SharedStyles>$(MSBuildProjectDirectory)\obj\shared\App.xaml</SharedStyles>
-  </PropertyGroup>
   <ItemGroup>
     <Page Include="$(SharedStyles)" Link="App.xaml" />
   </ItemGroup>
-  <Target Name="TakeSharedStyles" BeforeTargets="FileClassification;MarkupCompilePass1;DesignTimeMarkupCompilation;BeforeBuild" Inputs="$(Shared)App.xaml" Outputs="$(SharedStyles)">
-    <WriteLinesToFile File="$(SharedStyles)" Overwrite="true"
-                      Lines="$([System.IO.File]::ReadAllText('$(Shared)App.xaml').Replace('x:Class=&quot;OddSnap.App&quot;', 'x:Class=&quot;OddSearch.App&quot;'))" />
-  </Target>
-
   <!-- While WPF compiles its windows, the generator behind SettingsJson is there twice: from .NET and from the package. -->
   <Target Name="UseOneJsonGenerator" BeforeTargets="CoreCompile">
     <ItemGroup>

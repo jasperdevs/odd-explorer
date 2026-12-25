@@ -5,17 +5,47 @@
        those are followed by a dot, or are the class names listed here. -->
   <PropertyGroup>
     <RenamedFolder>$(MSBuildProjectDirectory)/obj/shared/</RenamedFolder>
-    <OwnName>OddSnap(?!\.[A-Z]|;|WindowChrome|TitleBar|Ui)</OwnName>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="@(Renamed->'$(RenamedFolder)%(Filename)%(Extension)')" Link="Shared\%(Filename)%(Extension)" />
   </ItemGroup>
-  <Target Name="CopyRenamed" BeforeTargets="BeforeBuild;MarkupCompilePass1;CoreCompile" Inputs="@(Renamed);$(MSBuildThisFileFullPath)" Outputs="$(RenamedFolder)%(Filename)%(Extension)">
-    <PropertyGroup>
-      <RenamedFrom>@(Renamed)</RenamedFrom>
-    </PropertyGroup>
-    <WriteLinesToFile Condition="'$(RenamedFrom)' != ''" File="$(RenamedFolder)%(Renamed.Filename)%(Renamed.Extension)" Overwrite="true"
-                      Lines="$([MSBuild]::Escape($([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('$(RenamedFrom)').Replace('https://getoddsnap.com/', 'https://jasperdevs.github.io/odd-search/').Replace('jasperdevs/odd-snap', 'jasperdevs/odd-search')), '$(OwnName)', 'OddSearch').Replace('namespace OddSnap;', 'namespace OddSearch;').Replace('oddsnap', 'oddsearch'))))" />
+
+  <!-- A task of our own: MSBuild's for writing lines turns every \ into a / on Linux and macOS. -->
+  <UsingTask TaskName="CopyWithOurName" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Folder ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        Directory.CreateDirectory(Folder);
+        foreach (var file in Files)
+        {
+            string text = File.ReadAllText(file.ItemSpec), target = Path.Combine(Folder, Path.GetFileName(file.ItemSpec));
+            text = text.Replace("https://getoddsnap.com/", "https://jasperdevs.github.io/odd-search/").Replace("jasperdevs/odd-snap", "jasperdevs/odd-search");
+            text = Path.GetExtension(target) == ".xaml"
+                ? text.Replace("x:Class=\"OddSnap.App\"", "x:Class=\"OddSearch.App\"")
+                : Regex.Replace(text, @"OddSnap(?!\.[A-Z]|;|WindowChrome|TitleBar|Ui)", "OddSearch").Replace("namespace OddSnap;", "namespace OddSearch;").Replace("oddsnap", "oddsearch");
+            if (!File.Exists(target) || File.ReadAllText(target) != text)
+                File.WriteAllText(target, text);
+            else
+                File.SetLastWriteTimeUtc(target, System.DateTime.UtcNow);
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="CopyRenamed" BeforeTargets="BeforeBuild;MarkupCompilePass1;CoreCompile" Inputs="@(Renamed);$(MSBuildThisFileFullPath)" Outputs="@(Renamed->'$(RenamedFolder)%(Filename)%(Extension)')">
+    <CopyWithOurName Files="@(Renamed)" Folder="$(RenamedFolder)" />
+  </Target>
+
+  <!-- The styles of every window are OddSnap's App.xaml. Only the name of the class in it is ours. -->
+  <PropertyGroup>
+    <SharedStyles>$(RenamedFolder)App.xaml</SharedStyles>
+  </PropertyGroup>
+  <Target Name="TakeSharedStyles" BeforeTargets="FileClassification;MarkupCompilePass1;DesignTimeMarkupCompilation;AssignTargetPaths;GenerateMSBuildEditorConfigFile;BeforeBuild" Inputs="$(Shared)App.xaml;$(MSBuildThisFileFullPath)" Outputs="$(SharedStyles)">
+    <CopyWithOurName Files="$(Shared)App.xaml" Folder="$(RenamedFolder)" />
   </Target>
 
 </Project>

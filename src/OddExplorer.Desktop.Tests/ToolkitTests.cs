@@ -43,6 +43,68 @@ public class ToolkitTests
         }
     });
 
+    /// <summary>The system says that the window is active while the dialog still blocks it. Without the focus of Avalonia no key arrives.</summary>
+    [Fact]
+    public void TheKeysComeBackAfterADialog() => AppThread.Run(() =>
+    {
+        AppThread.UseLook("linux", dark: true);
+        var box = new TextBox();
+        var window = new Window { Width = 300, Height = 200, Content = box };
+        window.Show();
+        try
+        {
+            AppThread.Settle();
+            window.Host!.Activate();
+            AppThread.Settle();
+            Assert.True(window.IsActive);
+            box.Focus();
+            var view = window.Host.Surface.View;
+            Assert.True(view.IsFocused);
+            window.Host.IsEnabled = false;
+            AppThread.Settle();
+            Assert.False(view.IsFocused);
+            window.Host.IsEnabled = true;
+            AppThread.Settle();
+            Assert.True(view.IsFocused, "No key would reach the window.");
+            Assert.Same(box, System.Windows.Input.Keyboard.FocusedElement);
+        }
+        finally
+        {
+            window.Close();
+            AppThread.Settle();
+        }
+    });
+
+    /// <summary>The bubble of a file asked where the mouse is in a window that was closed. Then no key worked in any other window, and no folder was shown.</summary>
+    [Fact]
+    public void TheBubbleForgetsAWindowThatWasClosed() => AppThread.Run(() =>
+    {
+        AppThread.UseLook("linux", dark: true);
+        var isUsed = OddExplorer.UI.FileTip.IsUsed;
+        OddExplorer.UI.FileTip.IsUsed = _ => true;
+        var file = new Border { Background = Brushes.Black };
+        var first = new Window { Width = 300, Height = 200, Content = file };
+        var second = new Window { Width = 300, Height = 200, Content = new TextBox() };
+        first.Show();
+        second.Show();
+        try
+        {
+            AppThread.Settle();
+            System.Windows.Input.Mouse.Moved(first.Surface!, new Point(50, 50));
+            OddExplorer.UI.FileTip.Over(file, () => "About it");
+            System.Windows.Input.Mouse.Moved(second.Surface!, new Point(50, 50));
+            first.Close();
+            AppThread.Settle();
+            OddExplorer.UI.FileTip.Interrupt();
+        }
+        finally
+        {
+            OddExplorer.UI.FileTip.IsUsed = isUsed;
+            second.Close();
+            AppThread.Settle();
+        }
+    });
+
     /// <summary>A menu opens right where the mouse is, and a tip below it: under the mouse it would close itself, again and again.</summary>
     [Theory]
     [InlineData(System.Windows.Controls.Primitives.PlacementMode.MousePoint, 0)]

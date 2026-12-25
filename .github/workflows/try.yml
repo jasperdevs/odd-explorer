@@ -54,6 +54,7 @@ jobs:
         run: camera/film.exe app/OddExplorer.exe --try windows --begun "$BEGUN" --size 1440x900
       - name: Wait for steps (Linux)
         if: matrix.system == 'linux'
+        # Without --no-use-damage picom leaves large black areas on the screen now and then, over windows whose own picture is right.
         run: |
           echo 1 > /tmp/film-scheme
-          xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- bash -c 'openbox & /usr/bin/python3 tools/film/portal.py & sleep 2; xsetroot -solid "#4a6fa5"; picom --backend xrender & sleep 2; camera/film app/OddExplorer --try linux --begun "$BEGUN"'
+          xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- bash -c 'openbox & /usr/bin/python3 tools/film/portal.py & sleep 2; xsetroot -solid "#4a6fa5"; picom --backend xrender --no-use-damage & sleep 2; camera/film app/OddExplorer --try linux --begun "$BEGUN"'

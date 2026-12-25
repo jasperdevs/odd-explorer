@@ -8,15 +8,16 @@ namespace OddExplorer.UI;
 public sealed partial class TrayIcon : IDisposable
 {
     private AppSettings _settings;
-    private bool _disposed;
+    private bool _disposed, _keysWork;
 
     public event Action? Open, Search, Settings, LargeFiles, Duplicates, Quit;
 
-    public void Update(AppSettings settings)
+    /// <param name="keysWork">Only then the shortcut stands beside what it does.</param>
+    public void Update(AppSettings settings, bool keysWork)
     {
         if (_disposed)
             return;
-        _settings = settings;
+        (_settings, _keysWork) = (settings, keysWork);
         Refresh();
     }
 
@@ -28,7 +29,7 @@ public sealed partial class TrayIcon : IDisposable
         var color = Theme.IsDark ? System.Drawing.Color.FromArgb(235, 255, 255, 255) : System.Drawing.Color.FromArgb(230, 0, 0, 0);
         System.Windows.Media.ImageSource? Icon(string id) => FluentIcons.GetImage(id, color);
 
-        string? keys = _settings.HotkeyKey == 0 ? null : HotkeyFormatter.Format(_settings.HotkeyModifiers, _settings.HotkeyKey);
+        string? keys = !_keysWork ? null : HotkeyFormatter.Format(_settings.HotkeyModifiers, _settings.HotkeyKey);
         menu.Add(T("Open OddExplorer"), null, Icon("folder"), () => Open?.Invoke());
         menu.Add(T("Search files"), keys, Icon("search"), () => Search?.Invoke());
         menu.AddSeparator();

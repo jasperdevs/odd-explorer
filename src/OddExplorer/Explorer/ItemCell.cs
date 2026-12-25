@@ -22,8 +22,6 @@ internal abstract partial class ItemCell : Grid
     protected readonly TextBlock NameText = new() { FontSize = Sizes.Text, TextTrimming = TextTrimming.CharacterEllipsis };
     private Border? _box;
     private TextBlock? _check;
-    private System.Windows.Controls.ToolTip? _tipFrame;
-    private TextBlock? _tip;
     private bool _isOver, _isChosen, _folders;
     private long _shownVersion = -1;
 
@@ -50,10 +48,10 @@ internal abstract partial class ItemCell : Grid
         {
             _isOver = true;
             PaintBack();
-            if (Item is { Note: null } item)
-                ShowTip(item);
+            ShowTip();
         };
-        MouseLeave += (_, _) => { _isOver = false; PaintBack(); };
+        MouseMove += (_, _) => ShowTip();
+        MouseLeave += (_, _) => { _isOver = false; PaintBack(); FileTip.Leave(this); };
     }
 
     public void Show(Item item, int row, ViewSettings view, IReadOnlyList<ShownColumn> columns, bool extensions, bool folders, bool again = false)
@@ -67,6 +65,8 @@ internal abstract partial class ItemCell : Grid
         }
 
         bool isOther = Item != item;
+        if (isOther)
+            FileTip.Leave(this); // it is about the file that was here
         (Item, _shownVersion, _folders) = (item, version, folders);
         ShowName(item, extensions);
         ShowPicture(item, view, isOther);
@@ -77,9 +77,8 @@ internal abstract partial class ItemCell : Grid
         ArrangeColumns(columns);
         _columns = columns;
         AutomationProperties.SetName(this, Said(item));
-        ToolTip = item.Note;
-        if (_isOver && item.Note is null)
-            ShowTip(item); // it changed, or another one scrolled under the pointer
+        AutomationProperties.SetHelpText(this, item.Note ?? "");
+        FileTip.Refresh(this);
     }
 
     private IReadOnlyList<ShownColumn> _columns = [];
@@ -89,30 +88,26 @@ internal abstract partial class ItemCell : Grid
         ShowSign(ItemClouds.SignOf(item));
         ArrangeColumns(_columns);
         AutomationProperties.SetName(this, Said(item));
-        if (_isOver && item.Note is null)
-            ShowTip(item);
+        FileTip.Refresh(this);
     }
 
     /// <summary>Whether it is only in a cloud, on its way, or always here. null: nothing to say.</summary>
     protected abstract void ShowSign(string? sign);
 
     /// <summary>What the file is, before someone opens it. What is inside of it is added when it was read: it has its place in a line that is there already.</summary>
-    private void ShowTip(Item item)
+    private void ShowTip() => FileTip.Over(this, () =>
     {
+        if (Item is not { } item)
+            return null;
+        if (item.Note is { } note)
+            return note;
+        // A place has nothing to tell but its name. Measuring it exactly is not worth it: a letter is about half as wide as it is high.
         if (item.Label is not null)
-        {
-            // A place has nothing to tell but its name. Measuring it exactly is not worth it: a letter is about half as wide as it is high.
-            ToolTip = item.ShownName.Length * NameText.FontSize * 0.5 > NameText.ActualWidth ? item.ShownName : null;
-            return;
-        }
-
-        _tip ??= new TextBlock { MaxWidth = 420, TextWrapping = TextWrapping.Wrap, LineHeight = 18 };
-        LocalizationService.SetSkipContentLocalization(_tip, true);
-        _tip.Text = TipOf(item, _folders);
-        ToolTip = _tipFrame ??= new System.Windows.Controls.ToolTip { Content = _tip };
+            return item.ShownName.Length * NameText.FontSize * 0.5 > NameText.ActualWidth ? item.ShownName : null;
         if (ItemFacts.Look(item) is null)
-            ItemFacts.Shared.Ask(item, () => _isOver && Item == item, () => _tip.Text = TipOf(item, _folders));
-    }
+            ItemFacts.Shared.Ask(item, () => _isOver && Item == item, () => FileTip.Refresh(this));
+        return TipOf(item, _folders);
+    });
 
     internal static string TipOf(Item item, bool folders)
     {
@@ -131,6 +126,7 @@ internal abstract partial class ItemCell : Grid
 
     public void Leave()
     {
+        FileTip.Leave(this);
         Item = null;
         Row = -1;
         _isOver = false;
@@ -147,6 +143,7 @@ internal abstract partial class ItemCell : Grid
     /// <summary>While the name is written in a box over it.</summary>
     public bool HidesName { get => NameText.Opacity == 0; set => NameText.Opacity = value ? 0 : 1; }
     internal string NameNow => NameText.Text;
+    internal bool HasFrame => _focus.Visibility == Visibility.Visible;
 
     /// <summary>The name it gets in a moment. The next time the file is shown, it has the one from the disk.</summary>
     public void ShowNext(string name, bool extensions)

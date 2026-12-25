@@ -723,6 +723,8 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
     {
         var menu = new ContextMenu();
         menu.SetResourceReference(StyleProperty, "HistoryActionsMenuStyle");
+        FileTip.StayAwayFrom(menu);
+        AppsKey.Keep(menu);
         return menu;
     }
 

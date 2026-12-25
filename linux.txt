@@ -1,8 +1,11 @@
-20261225-144935
+20261225-145009
+click 500 257
+click 1128 846
+wait 2500
 key Escape
-key Escape
-wait 400
-click 1033 318
+wait 500
+key Ctrl+F
+type goldfinch
 wait 1000
-click 223 221
-wait 800
+click 735 201
+wait 1500

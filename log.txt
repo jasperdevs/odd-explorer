@@ -1,0 +1,17 @@
+20261225-203152
+01 key Ctrl+L: first change 57 ms, still after 6033 ms
+02 type downloads: first change 43 ms, still after 6455 ms
+03 key Enter: first change 80 ms, still after 6037 ms
+04 wait 700: 
+05 key Ctrl+T: first change 107 ms, still after 6003 ms
+06 key Ctrl+L: first change 27 ms, still after 5990 ms
+07 type ~\Files\Mixed: first change 60 ms, still after 6600 ms
+08 key Enter: first change 77 ms, still after 6011 ms
+09 wait 700: 
+10 click 1347 64: first change 7 ms, still after 6074 ms
+11 wait 700: 
+12 key Ctrl+L: first change 28 ms, still after 5993 ms
+13 type C:\nonsense\nothing: first change 45 ms, still after 6918 ms
+14 key Enter: first change 61 ms, still after 5955 ms
+15 wait 500: 
+done

@@ -255,3 +255,36 @@ fn an_error_ends_the_scan_and_keeps_what_is_in() {
     let live = index.read().unwrap().live();
     assert!(live > 1 && live < 267, "{live}");
 }
+
+/// On Linux a name is any bytes. Two names that only differ in a byte that is no text are two files, and what is in
+/// a folder with such a name is found.
+#[cfg(target_os = "linux")]
+#[test]
+fn names_that_are_no_text_stay_whole_and_their_folders_are_read() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let tree = Tree::new("bytes");
+    let at = |name: &[u8]| tree.0.join(OsStr::from_bytes(name));
+    fs::create_dir_all(at(b"f\xFCr \xE2\x82/deep")).unwrap();
+    for file in [&b"one \xFF.txt"[..], b"one \xFE.txt", "one \u{1F44D}.txt".as_bytes(), b"f\xFCr \xE2\x82/deep/\xFF"] {
+        fs::write(at(file), "123").unwrap();
+    }
+    let index = RwLock::new(Index::new(true));
+    for mode in [Mode::Full, Mode::CatchUp, Mode::Full] {
+        let counts = scan(&index, &tree.0, mode, 2, &Rules::default());
+        assert_eq!(counts.unreadable.load(Ordering::Relaxed), 0);
+        let index = index.read().unwrap();
+        assert_eq!(index.live(), 1 + 27 + 240 + 6);
+        let mut path = units(&tree.0);
+        path.extend("/one ".encode_utf16().chain([0xDCFF]).chain(".txt".encode_utf16()));
+        let one = index.find_path(&path).expect("the file with the byte 255");
+        assert_eq!(index.size(one), 3);
+        assert_eq!(crate::list::look(&path).map(|(flags, size, _)| (flags, size)), Ok((0, 3)));
+        let mut path = units(&tree.0);
+        path.extend([u16::from(b'/'), u16::from(b'f'), 0xDCFC, u16::from(b'r'), u16::from(b' '), 0xDCE2, 0xDC82]);
+        path.extend("/deep/".encode_utf16().chain([0xDCFF]));
+        assert!(index.find_path(&path).is_some());
+        *path.last_mut().unwrap() = 0xDCFE;
+        assert_eq!(crate::list::look(&path), Err(true));
+    }
+}

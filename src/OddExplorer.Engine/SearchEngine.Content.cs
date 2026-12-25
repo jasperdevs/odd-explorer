@@ -350,6 +350,9 @@ public sealed partial class SearchEngine
         if (folders.Count == 0) return [];
         // The app says which kinds it can read, also for pictures, which only it knows.
         string[] readable = [.. _ix.Extensions().Where(extension => FileText.Handles(extension, _options.TextInPictures))];
-        return readable.Length == 0 ? [] : _ix.Readable(folders, readable, ct);
+        List<(string Path, long Size, long Mtime)>? files = readable.Length == 0 ? [] : _ix.Readable(folders, readable, ct);
+        // A name that is no proper text would come back from the database as another one.
+        files?.RemoveAll(file => !DiskNow.IsText(file.Path));
+        return files;
     }
 }

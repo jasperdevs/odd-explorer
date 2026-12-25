@@ -40,7 +40,7 @@ public class ReadingFoldersTests
             if (!path.StartsWith(tree.Path, StringComparison.Ordinal)) continue;
             string shown = row.Parent < 0 ? Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) : Wtf8.DecodeToString(row.Raw);
             lines.Add(plain
-                ? Line(path[tree.Path.Length..], shown, (row.Flags & F.Folder) != 0 ? 0 : row.Size, row.Mtime, (ushort)(row.Flags & Plain))
+                ? Line(AsDotNetHasIt(path[tree.Path.Length..]), AsDotNetHasIt(shown), (row.Flags & F.Folder) != 0 ? 0 : row.Size, row.Mtime, (ushort)(row.Flags & Plain))
                 : Line(path[tree.Path.Length..], shown, row.Size, row.Mtime, row.Flags));
         }
         lines.Sort(StringComparer.Ordinal);
@@ -123,16 +123,34 @@ public class ReadingFoldersTests
     }
 
     /// <summary>
-    /// The time of an entry for holding it against .NET. On Linux a name can be bytes that are no text. .NET gets
-    /// such a name with replacement signs and then cannot ask the file for its time (it gives the year 1601). Rust
-    /// asks with the bytes as they are and gets the real time, so the two differ there and Rust is right:
-    /// On_linux_a_name_that_is_no_text_has_its_real_time looks at that.
+    /// On Linux a name can be bytes that are no text. The index keeps each such byte, as half a sign, and .NET makes
+    /// replacement signs of them. This is what .NET makes of a name of the index.
+    /// </summary>
+    private static string AsDotNetHasIt(string name) => OperatingSystem.IsLinux() ? System.Text.Encoding.UTF8.GetString(BytesOf(name)) : name;
+
+    /// <summary>A path of the index as the bytes that Linux knows it by.</summary>
+    private static byte[] BytesOf(string path)
+    {
+        var bytes = new List<byte>();
+        for (int i = 0; i < path.Length; i++)
+        {
+            bool pair = i + 1 < path.Length && char.IsSurrogatePair(path[i], path[i + 1]);
+            if (!pair && path[i] is >= '\uDC80' and <= '\uDCFF') bytes.Add((byte)(path[i] - 0xDC00));
+            else bytes.AddRange(System.Text.Encoding.UTF8.GetBytes(path.Substring(i, pair ? 2 : 1)));
+            if (pair) i++;
+        }
+        return [.. bytes];
+    }
+
+    /// <summary>
+    /// The time of an entry for holding it against .NET. A file whose name is no text .NET cannot ask for its time
+    /// (it gives the year 1601). Rust asks with the bytes as they are and gets the real time, so the two differ
+    /// there and Rust is right: Names_that_are_no_text_are_kept_found_and_followed looks at that.
     /// </summary>
     internal static string TimeOf(string name, long ticks) => name.Contains('\uFFFD') ? "not compared" : ticks.ToString();
 
     /// <summary>A name with a byte that can never be in UTF-8, as the path that Linux itself is asked with.</summary>
-    private static byte[] NoTextFile(TempFolder tree) =>
-        [.. System.Text.Encoding.UTF8.GetBytes(tree.Sub("no text ")), 0xFF, 0xFE, (byte)'.', (byte)'t', (byte)'x', (byte)'t', 0];
+    private static byte[] NoTextFile(TempFolder tree) => [.. BytesOf(tree.Sub("no text \uDCFF\uDCFE.txt")), 0];
 
     private static bool Try(Action make)
     {
@@ -336,7 +354,7 @@ public class ReadingFoldersTests
             Assert.Contains($" | {new DateTime(1985, 1, 2, 3, 4, 5, DateTimeKind.Utc).Ticks} | ", all);
             Assert.Contains($" | {new DateTime(1999, 12, 31, 23, 59, 59, DateTimeKind.Utc).Ticks} | ", all);
             if (OperatingSystem.IsWindows()) Assert.Contains("d83d", all); // the half sign is still half a sign
-            if (OperatingSystem.IsLinux()) Assert.Contains("fffd", all);   // bytes that are no text show as the sign for that
+            if (OperatingSystem.IsLinux()) Assert.Contains("dcff dcfe", all); // and a byte that is no text is still that byte
             // Nobody went through a link: what is behind it is not in the index a second time, nor what is outside.
             Assert.DoesNotContain($"{s}a{s}b{s}up{s}", all);
             Assert.DoesNotContain($"{s}a{s}loop{s}", all);
@@ -348,36 +366,82 @@ public class ReadingFoldersTests
         }
     }
 
+    /// <summary>Makes a file (or a folder) whose path is given as the index writes it. Only on Linux can its name be no text.</summary>
+    private static void Make(string path, bool folder = false)
+    {
+        byte[] bytes = [.. BytesOf(path), 0];
+        if (folder)
+        {
+            Assert.Equal(0, mkdir(bytes, 0x1ED /* rwxr-xr-x */));
+            return;
+        }
+        int handle = open(bytes, 0x41 /* make it, for writing */, 0x1A4 /* rw-r--r-- */);
+        Assert.True(handle >= 0);
+        close(handle);
+    }
+
     [Fact]
-    public void On_linux_a_name_that_is_no_text_has_its_real_time()
+    public async Task Names_that_are_no_text_are_kept_found_and_followed()
     {
         if (!OperatingSystem.IsLinux()) return; // only there a program can make such a name
         using var tree = new TempFolder("notext");
-        byte[] file = NoTextFile(tree);
-        int handle;
-        try { handle = open(file, 0x41 /* make it, for writing */, 0x1A4 /* rw-r--r-- */); }
-        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return; }
-        if (handle < 0) return; // a file system that takes no such name
-        close(handle);
+        using var data = new TempFolder("data");
+        // Two files that .NET takes for one, a file in a folder that .NET cannot open, and one that is ordinary.
+        string one = tree.Sub("letter \uDCFF.txt"), other = tree.Sub("letter \uDCFE.txt");
+        string folder = tree.Sub("f\uDCFCr \U0001F44D"), inside = Path.Join(folder, "inside.txt"), late = tree.Sub("late \uDCFF.txt"), deep = Path.Join(folder, "late too.txt");
+        string plain = tree.File("letter.txt");
+        Make(folder, folder: true);
+        foreach (string file in new[] { one, other, inside }) Make(file);
         try
         {
-            tree.File("plain.txt");
-            using CoreIndex index = CoreIndex.New(NameRules.DefaultCaseSensitive);
-            index.ScanRoot(tree.Path);
-            CoreIndex.Row[] rows = index.Rows(1, 10);
-            Assert.Equal(2, rows.Length);
-            long now = DateTime.UtcNow.Ticks, hour = TimeSpan.TicksPerHour;
-            foreach (CoreIndex.Row row in rows)
+            using (CoreIndex index = CoreIndex.New(NameRules.DefaultCaseSensitive))
             {
-                string name = Wtf8.DecodeToString(row.Raw);
-                // Both were made just now. The year 1601, which .NET gives for the one it cannot ask, is far from that.
-                Assert.True(row.Mtime > now - hour && row.Mtime < now + hour, $"{name}: {new DateTime(row.Mtime, DateTimeKind.Utc):o}");
-                Assert.Equal(name != "plain.txt", name.Contains('\uFFFD'));
+                // However often it is read: the same entries, each with its real time and none twice.
+                foreach (ScanMode mode in new[] { ScanMode.Full, ScanMode.Full, ScanMode.CatchUp })
+                {
+                    index.ScanRoot(tree.Path, mode);
+                    long now = DateTime.UtcNow.Ticks, hour = TimeSpan.TicksPerHour;
+                    foreach (string path in new[] { one, other, folder, inside, plain })
+                    {
+                        CoreIndex.Found1 found = index.Find(path, CoreIndex.WithRow)!;
+                        Assert.Equal(path, found.Row!.Path);
+                        Assert.InRange(found.Row.ModifiedUtc.Ticks, now - hour, now + hour);
+                    }
+                    Assert.Equal(6, index.Live()); // and the root
+                }
             }
+
+            using SearchEngine engine = await EngineTests.Started(data, new EngineOptions { BackgroundRefresh = false, BatchMilliseconds = 50 }, tree.Path);
+            List<string> Letters(string text) => [.. engine.Search(text).Rows.Select(row => row.Path).Order(StringComparer.Ordinal)];
+            Assert.Equal(new[] { one, other, plain }.Order(StringComparer.Ordinal), Letters("letter"));
+            Assert.Equal([inside], Letters("inside"));
+            // Somebody looks at the rows, so the disk is asked about each: they are there and stay.
+            Assert.All(engine.Search("letter").RefreshRows(0, 10), row => Assert.False(row.IsGone));
+            Assert.False(engine.Search("inside").RefreshRows(0, 1)[0].IsGone);
+            Assert.True(engine.RefreshEntry(folder)!.IsFolder);
+            Assert.False(DiskNow.ReallyGone(one, tree.Path));
+
+            // What happens to them while the engine watches.
+            Assert.True(engine.Status.Roots.Single().Watching);
+            Make(late);
+            await Wait.Until(() => engine.Search("late").Total == 1, "the new file is found");
+            Assert.Equal([late], Letters("late"));
+            Assert.Equal(0, unlink([.. BytesOf(one), 0]));
+            await Wait.Until(() => engine.Search("letter").Total == 2, "the deleted one is gone, and only that one");
+            Assert.Equal(new[] { other, plain }.Order(StringComparer.Ordinal), Letters("letter"));
+
+            // In a folder with such a name .NET cannot watch. A look at the rows and the next scan still see it.
+            Assert.Equal(0, unlink([.. BytesOf(inside), 0]));
+            Assert.True(DiskNow.ReallyGone(inside, tree.Path));
+            Assert.Null(engine.RefreshEntry(inside));
+            Make(deep);
+            engine.Rescan();
+            await Wait.Until(() => engine.Search("late too").Total == 1, "the scan found the new file in the folder");
         }
         finally
         {
-            unlink(file);
+            foreach (string file in new[] { one, other, inside, late, deep }) unlink([.. BytesOf(file), 0]);
+            rmdir([.. BytesOf(folder), 0]);
         }
     }
 

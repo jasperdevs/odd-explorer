@@ -1,7 +1,8 @@
 //! Reads one folder: every name in it with its kind, size and time, and the folder's own time.
 //!
 //! Names stay UTF-16 here, as Windows has them and as C# wants them, so that a name which is no proper text comes
-//! through whole. Times are the ticks of .NET: steps of 100 ns since the year 1.
+//! through whole. On Linux a name is any bytes: one that is no proper text comes through whole too, see `system`
+//! there. Times are the ticks of .NET: steps of 100 ns since the year 1.
 
 use std::io;
 
@@ -103,6 +104,18 @@ impl Lister {
     pub fn time(&self, path: &[u16]) -> i64 {
         system::time(path)
     }
+}
+
+/// What the disk says about one path right now: its flags, size and time, as a listing gives them. An error says
+/// whether nothing has this name (true) or there was no clear answer (false). Only asked on Mac and Linux, about
+/// names that .NET cannot ask with; on Windows it can ask with every name.
+#[cfg(not(windows))]
+pub fn look(path: &[u16]) -> Result<(u16, i64, i64), bool> {
+    system::look(path).map_err(|error| system::not_found(&error))
+}
+#[cfg(windows)]
+pub fn look(_: &[u16]) -> Result<(u16, i64, i64), bool> {
+    Err(false)
 }
 
 /// True only when the disk says clearly that this folder is gone (nothing has its name any more, or a file
@@ -231,15 +244,34 @@ mod system {
 #[cfg(not(windows))]
 mod system {
     use super::*;
-    use std::ffi::OsString;
+    use std::ffi::{OsStr, OsString};
     use std::fs;
-    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
     use std::os::unix::fs::MetadataExt;
+    use std::path::Path;
 
-    /// A name that is no proper text gets the same "?" marks that .NET gives it. Such a path can then not be opened,
-    /// here as little as in .NET.
+    /// A name here is any bytes. A byte that is no proper text (128 to 255) is kept as half a sign, 0xDC00 and the
+    /// byte, which no proper text has. So two such names stay two, and a folder with one can be opened. The app
+    /// does the same when it lists a folder and when it opens a file (`Libc` in src/OddExplorer.Files).
+    pub fn units(name: &OsStr, mut each: impl FnMut(u16)) {
+        for part in name.as_bytes().utf8_chunks() {
+            part.valid().encode_utf16().for_each(&mut each);
+            part.invalid().iter().for_each(|&byte| each(0xDC00 + u16::from(byte)));
+        }
+    }
+
+    /// The way back from `units`: the path as the system knows it.
     pub fn as_written(path: &[u16]) -> OsString {
-        String::from_utf16_lossy(path).into()
+        let mut bytes = Vec::with_capacity(path.len() + path.len() / 2);
+        for letter in char::decode_utf16(path.iter().copied()) {
+            match letter.map_err(|half| half.unpaired_surrogate()) {
+                Ok(letter) => bytes.extend_from_slice(letter.encode_utf8(&mut [0; 4]).as_bytes()),
+                Err(half @ 0xDC80..=0xDCFF) => bytes.push(half as u8),
+                // Cannot come from a name here. The sign for "no text" makes it a path that is not there.
+                Err(_) => bytes.extend_from_slice("\u{FFFD}".as_bytes()),
+            }
+        }
+        OsString::from_vec(bytes)
     }
 
     pub fn is_folder(path: &[u16]) -> bool {
@@ -268,44 +300,61 @@ mod system {
             let Ok(entry) = entry else { continue };
             let raw = entry.file_name();
             name.clear();
-            name.extend(raw.to_string_lossy().encode_utf16().flat_map(u16::to_le_bytes));
-            let kind = entry.file_type().ok();
-            let link = kind.is_some_and(|kind| kind.is_symlink());
-            let mut is_folder = kind.is_some_and(|kind| kind.is_dir());
-            let mut flags = 0;
-            if link {
-                flags |= LINK;
-                // A link to a folder is a folder that nobody enters.
-                is_folder = fs::metadata(entry.path()).is_ok_and(|target| target.is_dir());
-            }
-            if is_folder {
-                flags |= FOLDER;
-            }
-            let mut hidden = raw.as_bytes().first() == Some(&b'.');
-            let mut enter = is_folder && !link;
-            let (mut size, mut changed) = (0, 0);
-            // Of the entry itself, never of what a link points to.
-            if let Ok(data) = entry.metadata() {
-                if !is_folder {
-                    size = i64::try_from(data.len()).unwrap_or(i64::MAX);
-                }
-                changed = ticks(&data);
-                let (also_hidden, of_a_cloud) = mac(&data);
-                hidden |= also_hidden;
-                if of_a_cloud && !link && (is_folder || size > 0) {
-                    flags |= CLOUD;
-                    enter = false;
-                }
-            }
-            if hidden {
-                flags |= HIDDEN;
-            }
-            if is_folder && !enter {
-                flags |= NO_ENTER;
-            }
+            units(&raw, |unit| name.extend_from_slice(&unit.to_le_bytes()));
+            let (flags, size, changed) =
+                what_it_is(&raw, entry.file_type().ok(), entry.metadata().ok(), || is_a_folder(&entry.path()));
             listing.add(&name, flags, size, changed);
         }
         Ok(())
+    }
+
+    pub fn look(path: &[u16]) -> io::Result<(u16, i64, i64)> {
+        let path = as_written(path);
+        let data = fs::symlink_metadata(&path)?;
+        let name = Path::new(&path).file_name().unwrap_or_default();
+        Ok(what_it_is(name, Some(data.file_type()), Some(data), || is_a_folder(Path::new(&path))))
+    }
+
+    fn is_a_folder(path: &Path) -> bool {
+        fs::metadata(path).is_ok_and(|target| target.is_dir())
+    }
+
+    /// Flags, size and time of an entry. `data` is of the entry itself, never of what a link points to.
+    fn what_it_is(
+        name: &OsStr,
+        kind: Option<fs::FileType>,
+        data: Option<fs::Metadata>,
+        leads_to_a_folder: impl Fn() -> bool,
+    ) -> (u16, i64, i64) {
+        let link = kind.is_some_and(|kind| kind.is_symlink());
+        // A link to a folder is a folder that nobody enters.
+        let is_folder = if link { leads_to_a_folder() } else { kind.is_some_and(|kind| kind.is_dir()) };
+        let mut flags = if link { LINK } else { 0 };
+        if is_folder {
+            flags |= FOLDER;
+        }
+        let mut hidden = name.as_bytes().first() == Some(&b'.');
+        let mut enter = is_folder && !link;
+        let (mut size, mut changed) = (0, 0);
+        if let Some(data) = data {
+            if !is_folder {
+                size = i64::try_from(data.len()).unwrap_or(i64::MAX);
+            }
+            changed = ticks(&data);
+            let (also_hidden, of_a_cloud) = mac(&data);
+            hidden |= also_hidden;
+            if of_a_cloud && !link && (is_folder || size > 0) {
+                flags |= CLOUD;
+                enter = false;
+            }
+        }
+        if hidden {
+            flags |= HIDDEN;
+        }
+        if is_folder && !enter {
+            flags |= NO_ENTER;
+        }
+        (flags, size, changed)
     }
 
     /// Whether Finder hides it, and whether its content is only in iCloud.

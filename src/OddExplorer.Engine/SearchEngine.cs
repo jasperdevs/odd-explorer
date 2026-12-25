@@ -180,6 +180,7 @@ public sealed partial class SearchEngine : IDisposable
             {
                 Missed = root => QueueScan(root, false, false),
                 NewFolder = QueueSubtree,
+                LookAgainIn = QueueFolder,
                 Changed = NotifyIndexChanged,
                 WatchLimitHit = limit => { _watchLimit = limit; EnsureFallbackTimer(); RaiseStatus(); },
                 NeedsPeriodic = EnsureFallbackTimer,
@@ -329,6 +330,17 @@ public sealed partial class SearchEngine : IDisposable
         {
             if (_ix.Find(folder) is not { } found || (found.Flags & (F.Folder | F.NoEnter | F.Listed)) != F.Folder) return;
             Scan([(found.Id, folder, true)], ScanMode.Full, 1, false, null, ct);
+            NotifyIndexChanged();
+        }, false);
+    }
+
+    /// <summary>Reads the names in one folder again, and goes into the folders in it that are new.</summary>
+    private void QueueFolder(string folder)
+    {
+        _jobs?.Add(ct =>
+        {
+            if (_ix.Find(folder) is not { } found || (found.Flags & (F.Folder | F.NoEnter)) != F.Folder) return;
+            Scan([(found.Id, folder, true)], ScanMode.Shallow, 1, false, null, ct);
             NotifyIndexChanged();
         }, false);
     }

@@ -1,18 +1,14 @@
-20261225-150433
-key Ctrl+L
-type C:\Users\runneradmin\Files
-key Enter
-wait 600
-key End
-key Ctrl+C
-key Ctrl+L
-type C:\Users\runneradmin\Files\Target
-key Enter
-wait 500
-key Ctrl+V
+20261225-150606
+click 1065 622
+wait 3000
+shell gci Target -force | select Name,Length
+key Win+Shift+F
 wait 700
-shell stop-process -id 3784 -force; sleep 1; gci Target -force | select Name,Length
-wait 500
-start
-wait 2500
+type note
+wait 700
+key Escape
+key Ctrl+Z
+wait 1200
+key Enter
+wait 1000
 shell gci Target -force | select Name,Length

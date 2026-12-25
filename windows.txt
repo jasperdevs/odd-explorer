@@ -1,8 +1,9 @@
-20261225-121328
-shell Test-Path 'Mixed/Beach 15.jpg'
+20261225-121348
+shell (Get-ChildItem).Name -join ', '
 key F5
-key Ctrl+Z
-wait 800
-key Ctrl+Z
-wait 800
-shell (Get-ChildItem Mixed -Filter 'Beach 1*').Name -join ', '
+click 260 175
+key Ctrl+F
+type orchard 001
+key Down
+click 400 300
+key Esc

@@ -1,20 +1,2 @@
-20261225-152502
-key Home
-key Shift+Delete
-wait 700
-key Escape
-wait 300
-key Ctrl+L
-type C:\Windows\System32\config\systemprofile
-key Enter
-wait 900
-key Ctrl+L
-type C:\Windows
-key Enter
-wait 700
-key Ctrl+Shift+N
-wait 900
-key Escape
-key Ctrl+Z
-wait 900
-key Escape
+20261225-152621
+end

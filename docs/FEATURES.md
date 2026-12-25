@@ -63,7 +63,12 @@ setting of the window is not here, and when a command here does not exist.
 | `Paste as links`, `Link here` | `link FILE -o FOLDER` |
 | `Duplicate` | `duplicate FILE` |
 | `Copy path` | every command writes full paths. `list` and `search` give them to the next command |
-| `New folder`, `New text file` | `new-folder PATH`, `new-file PATH` |
+| `New folder`, `New text file`, `Text file` | `new-folder PATH`, `new-file PATH` |
+| `New`, with the kinds of files that the apps of this computer can begin, or the templates of a Linux desktop | `new-file PATH --template` |
+| `Rotate left`, `Rotate right`: JPEG and PNG, without losing anything | `rotate FILE --left`, `rotate FILE` |
+| `Set as background` | `background FILE` |
+| `Print`, for kinds of files that an app here prints | `print FILE` |
+| `Share`, on Windows and a Mac | not here: the system shows it over a window |
 | `New folder with these` | `new-folder PATH`, then `move FILE -o PATH` |
 | `Rename` | `rename FILE NAME` |
 | `Rename them all`: `Find`, `Replace with`, `Regular expression`, `Match case` | `rename-many FILE --find TEXT --replace TEXT`, `--regex`, `--match-case` |

@@ -18,6 +18,9 @@ Made from the commands themselves. Don't edit it by hand.
 | [`new-file`](#new-file) | Makes new files, empty or with what comes through a pipe. |
 | [`link`](#link) | Makes a link to each file in a folder. On Windows it is a shortcut. |
 | [`delete`](#delete) | Deletes files and folders. They go to the trash. |
+| [`rotate`](#rotate) | Turns pictures to the right without losing anything of them. JPEG and PNG. |
+| [`print`](#print) | Prints files. On Linux on the usual printer, elsewhere with the app of each. |
+| [`background`](#background) | Puts a picture behind the windows of the desktop. |
 | [`trash`](#trash) | Lists what is in the trash, or what has this text in its name. |
 | [`put-back`](#put-back) | Puts files from the trash back where they were. Takes the old path, or only the name. |
 | [`empty-trash`](#empty-trash) | Empties the trash, or deletes only these in it. This can't be undone. |
@@ -300,6 +303,7 @@ oddexplorer new-file PATH...
 | Option | |
 |---|---|
 | `--from FILE` | what is in it. - reads a pipe |
+| `--template` | begin with what the apps of this computer have for this kind of file |
 | `--dry-run` | show what would happen, and change nothing |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
@@ -308,6 +312,7 @@ oddexplorer new-file PATH...
 ```
 oddexplorer new-file notes.txt
 echo Milk | oddexplorer new-file list.txt --from -
+oddexplorer new-file Letter.docx --template
 ```
 
 ## link
@@ -353,6 +358,67 @@ oddexplorer delete FILE...
 oddexplorer delete old.txt
 oddexplorer delete *.tmp --dry-run
 oddexplorer delete Cache --forever --yes
+```
+
+## rotate
+
+Turns pictures to the right without losing anything of them. JPEG and PNG.
+
+```
+oddexplorer rotate FILE...
+```
+
+| Option | |
+|---|---|
+| `--left` | to the left instead |
+| `--dry-run` | show what would happen, and change nothing |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddexplorer rotate photo.jpg
+oddexplorer rotate *.jpg --left
+```
+
+## print
+
+Prints files. On Linux on the usual printer, elsewhere with the app of each.
+
+```
+oddexplorer print FILE...
+```
+
+| Option | |
+|---|---|
+| `--dry-run` | show what would happen, and change nothing |
+| `--files-from FILE` | take the names from this file, one on each line, or with a zero byte between them. - reads a pipe |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddexplorer print report.pdf
+```
+
+## background
+
+Puts a picture behind the windows of the desktop.
+
+```
+oddexplorer background FILE
+```
+
+| Option | |
+|---|---|
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddexplorer background Beach.jpg
 ```
 
 ## trash
@@ -907,7 +973,7 @@ One object on each line. A field is missing when there is nothing to say. More m
 |---|---|
 | search, list, recent | `path`, `name`, `folder`, `kind`, `isFolder`, `size`, `modified`, `created`, `hidden`, `link`, `excerpt` |
 | search --count | `count` |
-| copy, move, duplicate, rename, rename-many, new-folder, new-file, link, delete, put-back, empty-trash, duplicates --delete, eject | `file`, `output`, `error`, `message` |
+| copy, move, duplicate, rename, rename-many, new-folder, new-file, link, delete, rotate, print, background, put-back, empty-trash, duplicates --delete, eject | `file`, `output`, `error`, `message` |
 | trash | `file`, `name`, `trashed`, `isFolder`, `size`, `deleted` |
 | undo, redo | `step`, `count`, `name`, `outputs` |
 | unfinished | `number`, `step`, `files`, `toFolder`, `started`, `canUndo` |

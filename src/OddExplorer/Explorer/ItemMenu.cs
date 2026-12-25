@@ -291,6 +291,15 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
     /// <summary>Tests and pictures do not load the code of other programs.</summary>
     public static bool SystemMenuIsOn { get; set; } = true;
 
+    private bool IsOurs(string verb) => Ours.Contains(verb) || verb switch
+    {
+        "print" => commands.CanPrint,
+        "setdesktopwallpaper" => commands.CanBeBackground,
+        "rotate90" or "rotate270" => commands.CanRotate,
+        "windows.modernshare" => commands.CanShare,
+        _ => false,
+    };
+
     private void Fill(MenuItem into, IReadOnlyList<MenuEntry> entries)
     {
         foreach (var entry in entries)
@@ -302,7 +311,7 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
                 continue;
             }
 
-            if (entry.Verb is { } verb && Ours.Contains(verb.ToLowerInvariant()))
+            if (entry.Verb is { } verb && IsOurs(verb.ToLowerInvariant()))
                 continue;
             var item = Named(entry.Text, entry.HasChildren ? null : () => Invoke(entry), entry.Icon is { } icon ? ItemPictures.ToPicture(icon) : null);
             item.IsEnabled = entry.IsEnabled;

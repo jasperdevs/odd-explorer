@@ -309,6 +309,7 @@ internal sealed unsafe class WindowsHands : Hands
             Thread.Sleep(3000);
         }
 
+        SystemParametersInfoW(0x25, 1, null, 0); // a window that is made larger shows itself, not only a frame: a server leaves that out
         // The window with the log of the runner lies behind everything and blinks.
         EnumWindows((window, _) =>
         {

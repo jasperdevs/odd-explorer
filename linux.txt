@@ -1,11 +1,24 @@
-20261225-193433
-key Ctrl+Q
-wait 1500
-start
-wait 2500
-click 1140 160
-wait 700
-key Escape
-click 1276 160
+20261225-193556
+key Ctrl+Shift+F
+type 3
 wait 900
 key Escape
+wait 600
+click 1040 160
+type beach 0
+wait 1200
+click 460 200
+wait 1200
+key Escape
+wait 600
+key Ctrl+A
+key Ctrl+Shift+A
+wait 600
+key Ctrl+Shift+N
+type Neu
+key Return
+wait 900
+key Alt+Up
+wait 700
+key Alt+Down
+wait 700

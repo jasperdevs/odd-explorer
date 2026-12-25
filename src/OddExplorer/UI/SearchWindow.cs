@@ -51,6 +51,9 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
 
     public event Action? SettingsRequested;
 
+    /// <summary>No folder is chosen yet in which words inside files are searched.</summary>
+    public event Action? InsideFilesRequested;
+
     public SearchWindow(AppSettings settings, Finder finder)
     {
         (_settings, _finder) = (settings, finder);
@@ -450,8 +453,16 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
             Say("Not found yet", "Your files are still being read for the first time. New results appear here by themselves.");
         else if (!_shownFilters.IsNone)
             Say("Nothing found", "Something may be left out by the buttons above.", ("Search everything", () => SetFilters(new Filters())));
+        else if (_shownFilters.InsideFiles)
+            Say("Nothing found", "Only the folders you chose in Settings are searched for words inside files.");
         else
-            Say("Nothing found", _shownFilters.InsideFiles ? "Only the folders you chose in Settings are searched for words inside files." : "Try fewer letters, or only a part of the name.");
+            Say("Nothing found", "Try fewer letters, or only a part of the name.", ("Look inside files", () =>
+            {
+                if (_settings.ContentFolders.Count == 0)
+                    InsideFilesRequested?.Invoke();
+                else
+                    SetFilters(new Filters { InsideFiles = true });
+            }));
 
         void Say(string title, string about, (string Name, Action Do)? answer = null)
         {

@@ -615,6 +615,123 @@ public class ReviewTests
         }
     });
 
+    /// <summary>The folder needs a moment until it is there. What is typed right away is its name.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheNameOfANewFolderCanBeTypedAtOnce(bool withEnter) => With("Documents/Taxes", (window, files) =>
+    {
+        var items = window.Active.Items;
+        items.Focus();
+        string before = files.PathOf("Documents/Taxes");
+        window.Commands.NewFolder();
+        Assert.True(window.Active.EarlyName.Type("Mx"), "Nobody keeps the letters.");
+        Assert.True(window.Active.EarlyName.Press(System.Windows.Input.Key.Back));
+        if (withEnter)
+        {
+            window.Active.EarlyName.Type("y papers");
+            Assert.True(window.Active.EarlyName.Press(System.Windows.Input.Key.Enter));
+        }
+        else
+        {
+            AppThread.Until(() => items.IsRenaming, "The new folder can't be named.");
+            Assert.Equal("M", items.NameBox!.Text);
+            AppThread.Type(window, "y papers");
+            AppThread.Press(window, "Enter");
+        }
+
+        AppThread.Until(() => Directory.Exists(Path.Combine(before, "My papers")), "It has another name.");
+        AppThread.Until(() => !items.IsRenaming, "It is still being named.");
+        Assert.False(Directory.Exists(Path.Combine(before, "New folder")));
+        Assert.False(window.Active.EarlyName.Type("a"), "Typing does not choose files any more.");
+    });
+
+    [Fact]
+    public void LettersInTheListGoToTheNameThatIsAwaited() => With("Documents/Taxes", (window, _) =>
+    {
+        window.Active.Items.Focus();
+        window.Active.EarlyName.Await();
+        AppThread.Type(window, "ab");
+#if WINDOWS
+        AppThread.Press(window, "Back");
+#else
+        AppThread.Press(window, "Backspace");
+#endif
+        Assert.Equal(PageKind.Folder, window.Active.Place.Kind);
+        Assert.Equal("a", window.Active.EarlyName.Take());
+    });
+
+    [Theory]
+    [InlineData(700)]
+    [InlineData(1100)]
+    public void TheOpenTabIsInSight(double width) => With("Documents", (window, files) =>
+    {
+        window.Width = width;
+        AppThread.Settle();
+        Assert.False(window.Strip.InSight.HasList);
+        for (int i = 0; i < 30; i++)
+            window.AddTab(Location.Folder(files.PathOf(i % 2 == 0 ? "Pictures" : "Documents")));
+        AppThread.Settle();
+        IsThere(30);
+        for (int i = 0; i < 6; i++)
+            window.CloseTab(0);
+        IsThere(24);
+        window.Choose(0);
+        IsThere(0);
+        window.Width = width - 40;
+        window.Choose(24);
+        IsThere(24);
+
+        void IsThere(int index)
+        {
+            AppThread.Settle();
+            var (first, count, hasList) = window.Strip.InSight;
+            Assert.True(hasList && index >= first && index < first + count, $"Tab {index} is not one of the {count} from {first}.");
+            foreach (var part in Parts(window.Strip).OfType<System.Windows.Controls.Border>().Where(part => part is UI.Spoken))
+                Assert.True(part.TransformToAncestor(window.Strip).Transform(new System.Windows.Point(part.ActualWidth, 0)).X <= window.Strip.ActualWidth + 0.5, "A tab is cut off.");
+        }
+    });
+
+    [Fact]
+    public void WhatWasSaidGoesWithTheFolder() => With("Documents", (window, files) =>
+    {
+        window.Say("There is no folder of that name");
+        window.Active.Refresh();
+        AppThread.Settle();
+        Assert.NotEqual("", window.Said);
+        window.Active.Go(Location.Folder(files.PathOf("Pictures")));
+        AppThread.Until(() => window.Said == "", "It is still said.");
+    });
+
+    [Fact]
+    public void AFolderThatIsMadeAgainShowsByItself() => With("Documents/Taxes", (window, files) =>
+    {
+        string folder = files.PathOf("Documents/Taxes");
+        Directory.Delete(folder, true);
+        AppThread.Until(() => window.Active.Message.Length > 0, "Nobody says that it is gone.");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "new.txt"), "Hello");
+        AppThread.Until(() => window.Active.Items.Count == 1, "It needs F5.");
+    });
+
+    [Fact]
+    public void AStepOfTheWheelIsAsManyFilesAsTheSystemSays() => With("Documents", (window, files) =>
+    {
+        if (OperatingSystem.IsMacOS())
+            return;
+        string folder = files.PathOf("Many");
+        Directory.CreateDirectory(folder);
+        for (int i = 0; i < 200; i++)
+            File.WriteAllText(Path.Combine(folder, $"{i:000}.txt"), "");
+        window.Active.Go(Location.Folder(folder));
+        var items = window.Active.Items;
+        AppThread.Until(() => items.Count == 200, "The folder stayed empty.");
+        AppThread.Settle();
+        items.RaiseEvent(new System.Windows.Input.MouseWheelEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+        AppThread.Settle();
+        Assert.Equal(32.0 * SystemParameters.WheelScrollLines, items.Place, 1);
+    });
+
     private static IEnumerable<string> Texts(DependencyObject from) => Parts(from).OfType<System.Windows.Controls.TextBlock>().Where(text => text.IsVisible).Select(text => text.Text);
 
     private static IEnumerable<DependencyObject> Parts(DependencyObject from)

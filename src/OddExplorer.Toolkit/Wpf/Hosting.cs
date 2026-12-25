@@ -211,6 +211,12 @@ internal sealed class SurfaceView : Avalonia.Controls.Control
         // Control and a click is a right click on a Mac.
         if (OperatingSystem.IsMacOS() && button == MouseButton.Left && (Keyboard.Modifiers & ModifierKeys.Windows) != 0)
             _controlClick = button = MouseButton.Right;
+        if (PopupSurface.CloseBeside(_surface, at) && button == MouseButton.Left)
+        {
+            _onlyCloses = e.Handled = true;
+            return;
+        }
+
         if (!Mouse.Pressed(_surface, at, button, e.ClickCount) && button == MouseButton.Left)
             _surface.PressedEmpty(at, e);
         e.Handled = true;
@@ -218,12 +224,22 @@ internal sealed class SurfaceView : Avalonia.Controls.Control
 
     private MouseButton? _controlClick;
 
+    /// <summary>The click beside an open menu closes it and does nothing else.</summary>
+    private bool _onlyCloses;
+
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         if (ToButton(e.GetCurrentPoint(this).Properties.PointerUpdateKind) is not { } button)
             return;
         if (button == MouseButton.Left && _controlClick is { } instead)
             (button, _controlClick) = (instead, null);
+        if (button == MouseButton.Left && _onlyCloses)
+        {
+            _onlyCloses = false;
+            e.Handled = true;
+            return;
+        }
+
         Mouse.Released(_surface, At(e), button);
         e.Handled = true;
     }
@@ -438,8 +454,21 @@ internal sealed class WindowHost : AvaloniaWindow
         Activated += (_, _) => TakeKeys();
         Deactivated += (_, _) =>
         {
+            PopupSurface.CloseBeside(null, default);
             _window.WasActivated(false);
             _frame?.Update();
+        };
+        // The title bar that we draw is no part of the surface.
+        AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (e.Source is Avalonia.Visual source && source != Surface.View && !Avalonia.VisualTree.VisualExtensions.IsVisualAncestorOf(Surface.View, source))
+                PopupSurface.CloseBeside(Surface, new Point(-1, -1));
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        // What is open over a window goes with it.
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty && !IsVisible)
+                PopupSurface.CloseOver(Surface);
         };
         // While a dialog is open the window takes no keys. When it closes, the system says that the window is active before it can be used
         // again here, so the focus was refused, and it does not say so twice: no key would arrive until a click.
@@ -714,7 +743,7 @@ internal sealed class PopupSurface : ViewSurface
         _shadow = SystemLook.IsMac || IsTip || !Desktop.Current.BlendsWindows ? 0 : 18;
         _frame = new Frame(this) { Child = View, IsHitTestVisible = !IsTip };
         var target = owner.Target;
-        var area = target.TransformToAncestor(_below.Root).TransformBounds(new Rect(target.RenderSize));
+        var area = AreaOf(target, _below);
         bool rightToLeft = target is FrameworkElement { IsRightToLeft: true };
         var placement = !rightToLeft ? owner.Placement : owner.Placement switch { PlacementMode.Left => PlacementMode.Right, PlacementMode.Right => PlacementMode.Left, var other => other };
         // Where the mouse is, as it was told here. What Avalonia takes for it is off by the shadow that is drawn around a window
@@ -745,7 +774,7 @@ internal sealed class PopupSurface : ViewSurface
                 _ => -_shadow
             },
             VerticalOffset = owner.VerticalOffset + (owner.Placement == PlacementMode.Mouse ? 18 : 0) + (owner.Placement switch { PlacementMode.Top => _shadow, PlacementMode.Center => 0, _ => -_shadow }),
-            IsLightDismissEnabled = !owner.StaysOpen,
+            IsLightDismissEnabled = false, // for that Avalonia needs a layer in the window that ours do not have, see CloseBeside
             Topmost = true,
             WindowManagerAddShadowHint = SystemLook.IsMac, // the shadow of the system
             ShouldUseOverlayLayer = HostApp.PopupsStayInside
@@ -759,6 +788,42 @@ internal sealed class PopupSurface : ViewSurface
             _owner.WasClosed();
         };
     }
+
+    /// <summary>
+    /// Somebody pressed the mouse in a window or in what is open over it. Everything that is open beside that is closed, unless it stays open.
+    /// </summary>
+    /// <param name="pressed">null: the window is not the active one any more.</param>
+    /// <returns>Whether the click was only meant for that: it was beside a menu, or on what the list belongs to, which would open it again.</returns>
+    public static bool CloseBeside(ViewSurface? pressed, Point at)
+    {
+        bool isDone = false;
+        foreach (var open in All.AsEnumerable().Reverse().ToList())
+        {
+            if (!open._isOpen || open._owner.StaysOpen || open.IsTip || pressed is not null && IsIn(pressed, open))
+                continue;
+            isDone |= ((PopupRoot)open.Root).Child is Controls.ContextMenu || pressed == open._below && open._owner.Target is { } target && target.Surface == open._below && AreaOf(target, open._below).Contains(at);
+            open._owner.IsOpen = false;
+        }
+
+        return isDone;
+
+        // A menu in the menu is a part of it.
+        static bool IsIn(ViewSurface? inner, PopupSurface outer)
+        {
+            for (; inner is not null; inner = (inner as PopupSurface)?._below)
+                if (inner == outer)
+                    return true;
+            return false;
+        }
+    }
+
+    public static void CloseOver(ViewSurface window)
+    {
+        foreach (var open in All.AsEnumerable().Reverse().Where(open => open._below == window).ToList())
+            open._owner.IsOpen = false;
+    }
+
+    private static Rect AreaOf(UIElement target, ViewSurface on) => target.TransformToAncestor(on.Root).TransformBounds(new Rect(target.RenderSize));
 
     public override double Scale => (Avalonia.Controls.TopLevel.GetTopLevel(View) ?? Avalonia.Controls.TopLevel.GetTopLevel(_below.View))?.RenderScaling ?? 1;
 

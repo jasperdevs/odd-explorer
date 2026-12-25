@@ -249,6 +249,9 @@ Honest, and measured where a number stands. The numbers are in [SPEED.md](SPEED.
 - **Copy programs that hook into Explorer** ([39 votes in Files][files-top]). Our own copying has pause, check and undo. A foreign one would take them away.
 - **Looking into RAR and 7z files.** Reading them needs a lot of foreign code that takes files from strangers. They open with the app for them, and Windows itself can extract them.
 - **Themes and background pictures.** They change how it looks, not what it can do, and every one has to be checked for readable text.
+- **Help with F1.** Explorer opens a web search there. The keys stand in the menus and in the tips of the buttons.
+- **The line about files that did not work goes away by itself.** It covers a few files until somebody closes it. Gone by itself, a file that was not copied would be missed.
+- **The same keys on every system.** Ctrl+1 is the first tab on Windows and the first view on Linux and Mac, F3 is the search or the second folder: each as its own explorer has it.
 
 ## Not checked
 

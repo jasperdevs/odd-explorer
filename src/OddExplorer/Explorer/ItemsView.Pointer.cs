@@ -75,6 +75,8 @@ internal sealed partial class ItemsView
         PreviewMouseWheel += (_, e) =>
         {
             _renames.Stop();
+            if (Keyboard.Modifiers == ModifierKeys.None && !OperatingSystem.IsMacOS())
+                e.Handled = Turn(e.Delta);
             if (Keyboard.Modifiers != ModifierKeys.Control)
                 return;
             e.Handled = true;
@@ -83,6 +85,21 @@ internal sealed partial class ItemsView
             for (; Math.Abs(_wheel) >= 120; _wheel -= Math.Sign(_wheel) * 120)
                 Resize(Math.Sign(_wheel));
         };
+    }
+
+    /// <summary>
+    /// As many files as somebody set in the system, three when nobody did, and one line of pictures. The lines of WPF are half as high as
+    /// ours. A Mac says itself how far it goes.
+    /// </summary>
+    private bool Turn(int delta)
+    {
+        int lines = SystemParameters.WheelScrollLines;
+        double step = lines < 0 ? _scroller.ViewportHeight * 0.9 : lines * (_view.View is ViewKind.Grid ? _cellHeight / 3 : _cellHeight);
+        double before = _scroller.VerticalOffset, to = Math.Clamp(before - delta / 120.0 * step, 0, _scroller.ScrollableHeight);
+        if (to == before)
+            return false;
+        _scroller.ScrollToVerticalOffset(to);
+        return true;
     }
 
     /// <summary>Larger or smaller, in the steps that there are: rows, a list, and four sizes of pictures.</summary>
@@ -97,6 +114,7 @@ internal sealed partial class ItemsView
         e.Handled = true;
         _byKeyboard = false;
         _renames.Stop();
+        EarlyName?.Forget();
         // A click that brings the window to the front is no wish for another name.
         bool wasHere = _focusedAt > 0 && Environment.TickCount64 - _focusedAt > 300 && !IsRenaming;
         EndRename(true);

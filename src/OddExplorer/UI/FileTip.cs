@@ -47,6 +47,9 @@ internal static class FileTip
     /// <summary>In tests the window of another program is the one that is used.</summary>
     internal static Func<Window, bool> IsUsed { get; set; } = window => window.IsActive;
 
+    /// <summary>In tests nobody holds the real mouse still.</summary>
+    internal static Func<Window, Point> Place { get; set; } = window => Mouse.GetPosition(window);
+
     /// <summary>The mouse is over this file. Called again whenever it moves there.</summary>
     /// <param name="says">Asked when the bubble comes, and by <see cref="Refresh"/>. Null: there is nothing to say.</param>
     public static void Over(FrameworkElement file, Func<string?> says)
@@ -55,7 +58,7 @@ internal static class FileTip
             return;
         if (_still is { } still && Last.TryGetTarget(out var last) && last == window)
         {
-            var now = Mouse.GetPosition(window);
+            var now = Place(window);
             if (Math.Abs(now.X - still.X) < 2 && Math.Abs(now.Y - still.Y) < 2)
                 return;
         }
@@ -88,7 +91,7 @@ internal static class FileTip
     {
         // A window that is closed has no place to ask about.
         if (Last.TryGetTarget(out var window) && window is { IsVisible: true })
-            _still = Mouse.GetPosition(window);
+            _still = Place(window);
         Hide();
     }
 

@@ -41,6 +41,32 @@ public class WindowTests
     });
 
     [Fact]
+    public void NothingFoundOffersToLookInsideFiles() => WithSearch((window, files) =>
+    {
+        int asked = 0;
+        window.InsideFilesRequested += () => asked++;
+        files.Settings.ContentFolders = [];
+        window.Box.Text = "zzzzqqqq";
+        AppThread.Until(() => Offered() is not null, "Nothing is offered.");
+        Click();
+        Assert.Equal(1, asked); // no folder is chosen for it yet: that is in the settings
+        files.Settings.ContentFolders = [files.PathOf("Documents")];
+        Click();
+        AppThread.Until(() => Offered() is null, "It is not looked for inside.");
+        Assert.Equal(1, asked);
+
+        void Click() => Offered()!.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        System.Windows.Controls.Button? Offered() => Find(window);
+        static System.Windows.Controls.Button? Find(DependencyObject from)
+        {
+            for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(from); i++)
+                if (System.Windows.Media.VisualTreeHelper.GetChild(from, i) is var child && (child as System.Windows.Controls.Button is { IsVisible: true, Content: "Look inside files" } button ? button : Find(child)) is { } found)
+                    return found;
+            return null;
+        }
+    });
+
+    [Fact]
     public void ArrowsMoveAndStopAtTheEnds() => WithSearch((window, files) =>
     {
         window.Box.Text = "invoice";

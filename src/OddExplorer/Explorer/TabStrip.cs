@@ -14,7 +14,7 @@ internal sealed class TabStrip : Grid
 {
     private const double Widest = 220, Narrowest = 60;
     private readonly StackPanel _row = new() { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom };
-    private readonly Wpf.Ui.Controls.Button _add;
+    private readonly Wpf.Ui.Controls.Button _add, _all;
     private readonly System.Windows.Threading.DispatcherTimer _spring = new() { Interval = TimeSpan.FromMilliseconds(700) };
     private IReadOnlyList<string> _titles = [];
     private int _current, _held = -1, _springsTo = -1;
@@ -29,6 +29,11 @@ internal sealed class TabStrip : Grid
         _add.Margin = new Thickness(4, 0, 0, 2);
         _add.VerticalAlignment = VerticalAlignment.Bottom;
         WindowChrome.SetIsHitTestVisibleInChrome(_add, true);
+        _all = SearchWindow.IconButton(Icons.Down, "All tabs", () => AllRequested?.Invoke(_all!));
+        ((TextBlock)_all.Content).FontSize = 10;
+        _all.Margin = new Thickness(0, 0, 0, 2);
+        _all.VerticalAlignment = VerticalAlignment.Bottom;
+        WindowChrome.SetIsHitTestVisibleInChrome(_all, true);
         Children.Add(_row);
         SizeChanged += (_, _) => { ShowCurrent(); Build(); };
         MouseWheel += (_, e) => { _first += e.Delta > 0 ? -1 : 1; Build(); };
@@ -38,6 +43,9 @@ internal sealed class TabStrip : Grid
     public event Action<int>? Chosen;
     public event Action<int>? Closed;
     public event Action? Added;
+
+    /// <summary>There are more than fit. The list has all of them.</summary>
+    public event Action<UIElement>? AllRequested;
     public event Action<int, int>? Moved;
     public event Action<int, UIElement>? MenuRequested;
 
@@ -55,23 +63,37 @@ internal sealed class TabStrip : Grid
         Build();
     }
 
+    /// <summary>For tests: the ones in sight, and whether there is the list of all.</summary>
+    internal (int First, int Count, bool HasList) InSight => (_first, _row.Children.OfType<Border>().Count(), _row.Children.Contains(_all));
+
     private void ShowCurrent()
     {
-        int fit = ActualWidth <= 0 ? _titles.Count : Math.Max(1, (int)((ActualWidth - 44) / Narrowest));
+        var (_, fit) = Room();
         _first = Math.Clamp(_first, Math.Max(0, _current - fit + 1), Math.Max(0, _current));
     }
 
     private void Build()
     {
-        if (_row.Children.Contains(_add))
-            _row.Children.Remove(_add);
         _row.Children.Clear();
-        double width = ActualWidth <= 0 ? Widest : Math.Clamp((ActualWidth - 44) / Math.Max(1, _titles.Count), Narrowest, Widest);
-        int fit = ActualWidth <= 0 ? _titles.Count : Math.Max(1, (int)((ActualWidth - 44) / width + 0.001));
+        var (width, fit) = Room();
         _first = Math.Clamp(_first, 0, Math.Max(0, _titles.Count - fit));
         for (int i = _first; i < Math.Min(_titles.Count, _first + fit); i++)
             _row.Children.Add(Make(i, width));
         _row.Children.Add(_add);
+        if (fit < _titles.Count)
+            _row.Children.Add(_all);
+    }
+
+    /// <summary>How wide each one is, and how many of them there is room for.</summary>
+    private (double Width, int Fit) Room()
+    {
+        if (ActualWidth <= 0)
+            return (Widest, _titles.Count);
+        double room = ActualWidth - 44;
+        if (room / Narrowest < _titles.Count)
+            room -= 36; // for the list of all of them
+        double width = Math.Clamp(room / Math.Max(1, _titles.Count), Narrowest, Widest);
+        return (width, Math.Max(1, (int)(room / width + 0.001)));
     }
 
     private Border Make(int index, double width)

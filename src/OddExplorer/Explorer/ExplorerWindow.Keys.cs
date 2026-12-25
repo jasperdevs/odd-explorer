@@ -13,6 +13,12 @@ internal sealed partial class ExplorerWindow
     private void Pressed(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (Keyboard.Modifiers is None or Shift && Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase && Active.EarlyName.Press(key))
+        {
+            e.Handled = true;
+            return;
+        }
+
         var action = ForWindow(key, Keyboard.Modifiers);
         // While someone types, letters and arrows belong to the box.
         bool types = Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase;
@@ -135,6 +141,7 @@ internal sealed partial class ExplorerWindow
         (Key.Delete, Shift) => () => _commands.Delete(forever: true),
         (Key.Y, Control) => _commands.Redo,
         (Key.F3, None) => ToggleSplit,
+        (Key.E, Control) => () => { _search.Focus(); _search.SelectAll(); }, // as on Windows
         (Key.D, Control) => () => { if (Active.Folder is { } folder) SetFavorite(folder, true); },
         (Key.H, Control) => ToggleHidden,
         (Key.P, Alt) => ToggleDetails,

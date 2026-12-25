@@ -184,6 +184,35 @@ public class AwayTests
         await Wait.Until(() => EngineTests.AllPaths(engine, tree.Path).SequenceEqual(["empty"]), "what is gone left the index");
     }
 
+    /// <summary>A program that was given C:\Users\RUNNER~1 writes there, and Windows reports it under that name.</summary>
+    [Fact]
+    public async Task A_short_name_of_Windows_is_not_another_file()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows has short names");
+        using var data = new TempFolder("data");
+        using TempFolder tree = Tree();
+        string folder = tree.Sub("A folder with a long name");
+        Directory.CreateDirectory(folder);
+        string file = System.IO.Path.Combine(folder, "a letter with a long name.txt");
+        File.WriteAllText(file, "x");
+        var text = new System.Text.StringBuilder(1024);
+        _ = GetShortPathName(file, text, text.Capacity);
+        Assert.SkipUnless(text.ToString().Contains('~'), "This drive makes no short names");
+        using SearchEngine engine = await EngineTests.Started(data, new EngineOptions { BackgroundRefresh = false, BatchMilliseconds = 50 }, tree.Path);
+        List<string> before = EngineTests.AllPaths(engine, tree.Path);
+        engine.Feed!.Stop(tree.Path);
+        // Only the folder itself, as C:\Users\RUNNER~1 is: the ones around it have their real names.
+        string shortly = tree.Sub(System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(text.ToString())!));
+        engine.Feed.SimulateEvent(shortly, null, true);
+        engine.Feed.SimulateEvent(System.IO.Path.Combine(shortly, System.IO.Path.GetFileName(file)), null, true);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await engine.WhenIdleAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(before, EngineTests.AllPaths(engine, tree.Path));
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32", CharSet = System.Runtime.InteropServices.CharSet.Unicode, EntryPoint = "GetShortPathNameW")]
+    private static extern int GetShortPathName(string path, System.Text.StringBuilder shortPath, int size);
+
     [Fact]
     public async Task A_scan_that_meets_a_root_that_went_away_keeps_its_entries()
     {

@@ -37,7 +37,7 @@ internal sealed class RenameManyWindow : Window
     public RenameManyWindow(IReadOnlyList<Item> items, Action<IReadOnlyList<(string Path, string NewName)>> rename)
     {
         (_items, _rename) = (items, rename);
-        Title = Words.T("Rename {0} files", Words.Number(items.Count));
+        Title = Words.T("Rename {0}", Words.Things(items.Count, items.Count(item => item.IsFolder)));
         Width = 860;
         Height = 640;
         MinWidth = 640;

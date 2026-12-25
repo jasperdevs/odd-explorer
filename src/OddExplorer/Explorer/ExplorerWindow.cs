@@ -229,6 +229,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     internal QuickPreview? Quick => _quick;
     internal string Status => _status.Text;
     internal string Said => _said.Text;
+    internal TabStrip Strip => _strip;
 
     public event Action? SettingsRequested;
     public event Action? InsideFilesRequested;
@@ -399,6 +400,14 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
                 ItemMenu.Entry("Close tab", () => CloseTab(_tabs.IndexOf(tab)), "Ctrl+W"),
                 ItemMenu.Entry("Close the other tabs", () => { foreach (var other in _tabs.Where(one => one != tab).ToList()) CloseTab(_tabs.IndexOf(other)); }, isEnabled: _tabs.Count > 1));
         };
+        _strip.AllRequested += from => Below(from, [.. _tabs.Select((tab, index) =>
+        {
+            var entry = ItemMenu.OneOf("", tab == _tab, () => Choose(_tabs.IndexOf(tab)));
+            entry.Header = new TextBlock { Text = tab.Active.Place.Title, MaxWidth = 360, TextTrimming = TextTrimming.CharacterEllipsis };
+            LocalizationService.SetSkipContentLocalization(entry, true);
+            AutomationProperties.SetName(entry, tab.Active.Place.Title);
+            return entry;
+        })]);
         _strip.TornOff += index =>
         {
             // Under the mouse, so that it looks as if the tab was let go there.
@@ -685,6 +694,9 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     {
         RememberTabs();
         var place = Active.Place;
+        // It was about the folder before. What can be undone stays: that is still the last thing that happened.
+        if (_canTake is null && _canGive is null && _said.Text.Length > 0 && !place.Equals(_saidAt))
+            _said.Text = "";
         Title = place.Title + " - OddExplorer";
         _address.Show(place.Kind == PageKind.Search && place.Filters?.Folder is { } within ? Location.Folder(within) : place);
         _sidebar.Show(place);
@@ -794,7 +806,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     /// <param name="command">What does the same in a terminal.</param>
     public void Say(string sentence, bool canUndo = false, string? command = null)
     {
-        _said.Text = sentence;
+        (_said.Text, _saidAt) = (sentence, Active.Place);
         _command = command is not null && Installation.CanHaveCommand && CopyAsCommand.Fits(command) ? command : null;
         _copyCommand.Visibility = _command is null ? Visibility.Collapsed : Visibility.Visible;
         (_canTake, _canGive) = (canUndo ? Space.Jobs.NextUndo : null, null);
@@ -803,6 +815,8 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         _unsay.Stop();
         _unsay.Start();
     }
+
+    private Location? _saidAt;
 
     /// <summary>What the button beside the sentence is about. It never takes back anything else.</summary>
     private UndoStep? _canTake, _canGive;

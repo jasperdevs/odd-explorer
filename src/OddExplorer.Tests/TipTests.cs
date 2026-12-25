@@ -16,8 +16,8 @@ public class TipTests
         using var files = new MadeUpFiles();
         var window = new ExplorerWindow(files.Space, [Location.Folder(files.PathOf("Documents/Letters"))]);
         window.ShowWhenFilled();
-        var isUsed = FileTip.IsUsed;
-        FileTip.IsUsed = _ => true;
+        var (isUsed, place) = (FileTip.IsUsed, FileTip.Place);
+        (FileTip.IsUsed, FileTip.Place) = (_ => true, _ => new(100, 100));
         try
         {
             AppThread.Until(() => window.IsVisible && window.Active.Items.Count > 0, "The window did not come, or stayed empty.");
@@ -27,7 +27,7 @@ public class TipTests
         finally
         {
             FileTip.Interrupt();
-            FileTip.IsUsed = isUsed;
+            (FileTip.IsUsed, FileTip.Place) = (isUsed, place);
             window.Close();
             AppThread.Settle();
         }
@@ -59,6 +59,9 @@ public class TipTests
         FileTip.Over(cell, () => "Again");
         AppThread.Wait(900);
         Assert.Null(FileTip.Shown);
+        FileTip.Place = _ => new(110, 100);
+        FileTip.Over(cell, () => "Again");
+        AppThread.Until(() => FileTip.Shown == "Again", "It does not come back with the mouse.");
     });
 
     [Fact]

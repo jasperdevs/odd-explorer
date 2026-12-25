@@ -176,6 +176,64 @@ public class ToolkitTests
         }
     });
 
+    /// <summary>With a real press of the mouse, as Avalonia tells it.</summary>
+    [Theory]
+    [InlineData(Avalonia.Input.MouseButton.Left)]
+    [InlineData(Avalonia.Input.MouseButton.Right)]
+    public void AClickBesideAMenuClosesIt(Avalonia.Input.MouseButton button) => AppThread.Run(() =>
+    {
+        AppThread.UseLook("linux", dark: true);
+        int clicks = 0, rights = 0;
+        var below = new System.Windows.Controls.Button { Width = 200, Height = 60, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        below.Click += (_, _) => clicks++;
+        below.MouseRightButtonUp += (_, _) => rights++;
+        var window = new Window { Width = 600, Height = 500, Content = new Border { Background = Brushes.Black, Child = below } };
+        window.Show();
+        var menu = OddExplorer.Explorer.ItemMenu.New();
+        menu.Items.Add(OddExplorer.Explorer.ItemMenu.Entry("Open"));
+        menu.PlacementTarget = window;
+        try
+        {
+            AppThread.Settle();
+            var host = Avalonia.Controls.TopLevel.GetTopLevel(((ViewSurface)window.Surface!).View)!;
+            System.Windows.Input.Mouse.Moved(window.Surface!, new Point(300, 300));
+            menu.IsOpen = true;
+            AppThread.Settle();
+            Click(320, 315); // the name in the menu, or its edge: it is not beside it
+            AppThread.Settle();
+            menu.IsOpen = true;
+            AppThread.Settle();
+            Assert.True(menu.IsOpen);
+            Click(50, 30);
+            Assert.False(menu.IsOpen, "The menu stays there.");
+            Assert.Empty(PopupSurface.All);
+            // The left button did only that. The right one also opens the menu of what it is on.
+            Assert.Equal((0, button == Avalonia.Input.MouseButton.Right ? 1 : 0), (clicks, rights));
+            Click(50, 30);
+            Assert.Equal(button == Avalonia.Input.MouseButton.Right ? (0, 2) : (1, 0), (clicks, rights));
+
+            // And what is open does not stay when its window goes.
+            menu.IsOpen = true;
+            AppThread.Settle();
+            window.Close();
+            AppThread.Settle();
+            Assert.Empty(PopupSurface.All);
+
+            void Click(double x, double y)
+            {
+                Avalonia.Headless.HeadlessWindowExtensions.MouseDown(host, new Avalonia.Point(x, y), button);
+                Avalonia.Headless.HeadlessWindowExtensions.MouseUp(host, new Avalonia.Point(x, y), button);
+                AppThread.Settle();
+            }
+        }
+        finally
+        {
+            menu.IsOpen = false;
+            window.Close();
+            AppThread.Settle();
+        }
+    });
+
     /// <summary>Escape during a drag on X reaches into Avalonia by name. Look at DragEscape.cs when this fails after an update of it.</summary>
     [Fact]
     public void AvaloniaStillHasWhatEscapeNeedsDuringADrag()

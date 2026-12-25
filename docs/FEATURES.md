@@ -30,7 +30,7 @@ setting of the window is not here, and when a command here does not exist.
 | `Open in a new window` | `open FOLDER --new-window` |
 | `Type an address` | every command takes a path, also `~` and `.` |
 | `New tab`, `Open in a new tab` | `open FOLDER` opens a tab in the window that is there |
-| `Close tab`, `Close the other tabs`, `Open a closed tab again`, `Duplicate tab`, `Move to a new window`, `Close this side`, `Open beside`, `Side by side` | not here: they only arrange the window |
+| `Close tab`, `Close the other tabs`, `Open a closed tab again`, `Duplicate tab`, `Move to a new window`, `All tabs`, `Close this side`, `Open beside`, `Side by side` | not here: they only arrange the window |
 | `Back`, `Forward`, `Up`, `Refresh`, `View`, `More` | not needed: each command reads the folder anew, and starts in the one you name |
 | `Select all`, `Invert selection` | `*` takes all. `search -word` finds what does not have a word |
 | `Computer`, `Drives`, `Folders`, `Cloud`, `Network` | `places`, `places --kind drive` |

@@ -354,6 +354,7 @@ public partial class App
         {
             _search = new SearchWindow(_settings.Settings, _finder);
             _search.SettingsRequested += () => Do(AppRequest.Settings);
+            _search.InsideFilesRequested += OpenInsideFiles;
             _search.SettingsChanged += _settings.Save;
             _search.Closed += (_, _) => _search = null;
         }
@@ -400,6 +401,12 @@ public partial class App
         window.Activate();
     }
 
+    private void OpenInsideFiles()
+    {
+        OpenSettings();
+        _settingsWindow!.OpenPage("Inside");
+    }
+
     /// <param name="at">Where a tab was let go that became a window.</param>
     private ExplorerWindow OpenWindow(IReadOnlyList<Location>? places, System.Windows.Point? at = null)
     {
@@ -410,11 +417,7 @@ public partial class App
         window.Activated += (_, _) => { _windows.Remove(window); _windows.Add(window); };
         window.Closed += (_, _) => _windows.Remove(window);
         window.SettingsRequested += OpenSettings;
-        window.InsideFilesRequested += () =>
-        {
-            OpenSettings();
-            _settingsWindow!.OpenPage("Inside");
-        };
+        window.InsideFilesRequested += OpenInsideFiles;
         window.SpaceRequested += OpenSpace;
         window.NewWindowRequested += (place, beside, at, tab) =>
         {

@@ -415,7 +415,7 @@ internal sealed class ChangeFeed : IDisposable
             return;
         }
         var batch = new List<Change>();
-        while (batch.Count < 20_000 && _queue.TryDequeue(out Change change)) batch.Add(change);
+        while (batch.Count < 20_000 && _queue.TryDequeue(out Change change)) batch.Add(WithLongNames(change));
         if (batch.Count == 0) return;
         NotQuiet(batch);
         bool reading;
@@ -431,6 +431,30 @@ internal sealed class ChangeFeed : IDisposable
             {
                 if (reading || readings != _readings) Remember(batch);
             }
+        }
+    }
+
+    /// <summary>
+    /// Windows names a file in a report as the program did that changed it, and some still say RUNNER~1 for a folder. The index
+    /// has every file under its real name only, or it would be found twice.
+    /// </summary>
+    private static Change WithLongNames(Change change)
+    {
+        return OperatingSystem.IsWindows() && (MayBeShort(change.Path) || MayBeShort(change.OldPath))
+            ? change with { Path = Long(change.Path), OldPath = change.OldPath is null ? null : Long(change.OldPath) } : change;
+
+        static bool MayBeShort(string? path)
+        {
+            for (int at = path?.IndexOf('~') ?? -1; at >= 0; at = path!.IndexOf('~', at + 1))
+                if (at + 1 < path!.Length && char.IsAsciiDigit(path[at + 1])) return true;
+            return false;
+        }
+
+        // What is not there any more keeps its last part. The folder it was in is known.
+        static string Long(string path)
+        {
+            try { return Path.GetFullPath(path); }
+            catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { return path; }
         }
     }
 

@@ -197,9 +197,22 @@ internal sealed class FolderModel : IDisposable
             what();
     });
 
+    /// <summary>A folder that was deleted can be made again by another program, and a disk can be put in.</summary>
+    private async void LookAgain(int turn)
+    {
+        string path = Path;
+        do
+            await Task.Delay(2000);
+        while (turn == _turn && State == FolderState.Problem && await Task.Run(() => Folder.Check(path)) is not null);
+        if (turn == _turn && State == FolderState.Problem)
+            Refresh();
+    }
+
     private void Fail(FolderProblem problem)
     {
         _turn++;
+        if (problem is FolderProblem.Gone or FolderProblem.NotReady)
+            LookAgain(_turn);
         _all.Clear();
         Shown = Arranged.Nothing;
         SetState(FolderState.Problem, problem);

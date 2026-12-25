@@ -572,7 +572,7 @@ internal sealed partial class ItemsView : Grid
                 if (row >= 0)
                     Choose(row, extend: false, add: true, scroll: true);
                 break;
-            case Key.Space when _typed.Length > 0 && Environment.TickCount64 - _typedAt < 1000:
+            case Key.Space when _typed.Length > 0 && Environment.TickCount64 - _typedAt < 1000 || EarlyName is { IsAwaited: true }:
                 return; // part of a name that is being typed
             case Key.Space:
                 PreviewRequested?.Invoke();
@@ -609,12 +609,21 @@ internal sealed partial class ItemsView : Grid
 
     private double LineOf(int row) => RectOf(row).Top;
 
+    /// <summary>For something that is being made here and has no row yet.</summary>
+    public EarlyName? EarlyName { get; set; }
+
     /// <summary>Typing goes to the name that starts like that. The same letter again goes to the next one.</summary>
     protected override void OnTextInput(TextCompositionEventArgs e)
     {
         base.OnTextInput(e);
         if (e.Handled || _renaming is not null || string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0]) || (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) == ModifierKeys.Control)
             return;
+        if (EarlyName?.Type(e.Text) == true)
+        {
+            e.Handled = true;
+            return;
+        }
+
         long now = Environment.TickCount64;
         bool goesOn = now - _typedAt < 1000;
         if (!goesOn && string.IsNullOrWhiteSpace(e.Text))
@@ -657,10 +666,12 @@ internal sealed partial class ItemsView : Grid
     private TextBox? _renaming;
     private Item? _renamed;
     public bool IsRenaming => _renaming is not null;
+    internal TextBox? NameBox => _renaming;
     internal TextBox? RenameBox => _renaming;
 
     /// <param name="typed">What was typed before and is not possible as a name.</param>
-    public void StartRename(Item item, string? typed = null)
+    /// <param name="goesOnAt">What is typed next goes there. Otherwise it takes the place of the name.</param>
+    public void StartRename(Item item, string? typed = null, int? goesOnAt = null)
     {
         EndRename(false);
         int row = RowOf(item);
@@ -704,7 +715,7 @@ internal sealed partial class ItemsView : Grid
         box.UpdateLayout();
         box.Focus();
         int dot = item.IsFolder || typed is not null ? -1 : NameEnd(item.Name);
-        box.Select(0, dot > 0 ? dot : box.Text.Length);
+        box.Select(goesOnAt ?? 0, goesOnAt is not null ? 0 : dot > 0 ? dot : box.Text.Length);
     }
 
     /// <summary>Where the name ends and the kind begins: "archive.tar.gz" is an "archive".</summary>

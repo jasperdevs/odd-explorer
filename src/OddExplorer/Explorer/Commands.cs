@@ -272,12 +272,17 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         // Beside them. In columns a chosen folder is open, and it can't go into itself.
         if (inside.Length > 0)
             folder = pane.Chosen[0].Folder;
+        pane.EarlyName.Await();
         var job = Jobs.NewFolder(folder, Words.T("New folder"));
         host.Follow(job);
         When(job, () =>
         {
             if (job.Problems.Count > 0 || job.Results.Count == 0)
+            {
+                pane.EarlyName.Forget();
                 return;
+            }
+
             string name = Path.GetFileName(job.Results[0]);
             if (inside.Length > 0)
                 host.Follow(Jobs.Move(inside, Path.Combine(folder, name), Options));
@@ -305,9 +310,16 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         if (Folder is not { } folder)
             return;
         var pane = Pane;
+        pane.EarlyName.Await();
         var job = Jobs.NewFile(folder, name, content);
         host.Follow(job);
-        When(job, () => { if (job.Problems.Count == 0 && job.Results.Count > 0) pane.SelectWhenThere([Path.GetFileName(job.Results[0])], rename: true, folder); });
+        When(job, () =>
+        {
+            if (job.Problems.Count == 0 && job.Results.Count > 0)
+                pane.SelectWhenThere([Path.GetFileName(job.Results[0])], rename: true, folder);
+            else
+                pane.EarlyName.Forget();
+        });
     });
 
     public void CopyPath() => Try(() =>

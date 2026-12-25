@@ -292,8 +292,8 @@ internal sealed class JobsPanel : Border
             JobKind.Delete => count == 1 ? Words.T("Deleted") : Words.T("Deleted {0}", things),
             JobKind.DeleteForever => Words.T("Deleted forever"),
             JobKind.Rename => count == 1 ? Words.T("Renamed to {0}", one) : Words.T("Renamed {0}", things),
-            JobKind.Undo => job.TakenBack is { } undone ? Words.T("Undone: {0}", About(undone)) : Words.T("Undone"),
-            JobKind.Redo => job.TakenBack is { } again ? Words.T("Done again: {0}", About(again)) : Words.T("Done again"),
+            JobKind.Undo => Words.T(IsWhole(job) ? "Undone: {0}" : "Undone in part: {0}", job.TakenBack is { } undone ? About(undone) : "").TrimEnd(':', ' '),
+            JobKind.Redo => Words.T(IsWhole(job) ? "Done again: {0}" : "Done again in part: {0}", job.TakenBack is { } again ? About(again) : "").TrimEnd(':', ' '),
             JobKind.Restore => count == 1 ? Words.T("Put {0} back", one) : Words.T("Put {0} back", things),
             JobKind.Compress => Words.T("Made {0}", one),
             JobKind.AddToZip => Words.T("Added to {0}", one),
@@ -301,6 +301,8 @@ internal sealed class JobsPanel : Border
             _ => ""
         };
     }
+
+    private static bool IsWhole(Job job) => job.Problems.All(problem => problem.IsNote);
 
     /// <summary>Why something did not work, and what helps.</summary>
     public static string Why(Problem problem) => problem.Kind switch

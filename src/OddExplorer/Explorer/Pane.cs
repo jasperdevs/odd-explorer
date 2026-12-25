@@ -126,6 +126,8 @@ internal sealed class Pane : Grid, IDisposable
     internal ColumnsView? Columns => _columns;
     public IEnumerable<ItemsView> Lists => _columns is null ? [_items] : [_items, .. _columns.All.Select(column => column.Items)];
 
+    public EarlyName EarlyName { get; } = new();
+
     /// <summary>Where new files go: what the address says. In columns that is the last one, not the one with the keyboard. null on pages that are no folder.</summary>
     public string? Folder => Place.Kind == PageKind.Folder ? Place.Path : null;
 
@@ -220,6 +222,7 @@ internal sealed class Pane : Grid, IDisposable
         items.ViewChanged += Use;
         items.Renamed += (item, name) => Renamed?.Invoke(items, item, name);
         items.Seen = AskForSize;
+        items.EarlyName = EarlyName;
         items.WhatWouldHappen = (target, files, wish) => target is { IsProgram: true } ? files is Loose ? null : DropWish.Copy : target is { TakesFiles: true } ? files is Loose or Packed ? null : DropWish.Copy : target?.OnPhone is null && (target?.Path ?? folder()) is { } to && Place.Kind is not (PageKind.Trash or PageKind.Zip) ? Commands.WishFor(to, files, wish, ItemsView.IsLent) : null;
         items.Dropped += (target, files, wish) =>
         {
@@ -495,7 +498,16 @@ internal sealed class Pane : Grid, IDisposable
 
         _selectWhenThere = null;
         if (_renameWhenThere && items.Current is { } item)
-            items.StartRename(item);
+        {
+            string typed = EarlyName.Take();
+            if (typed.Length > 0)
+                items.StartRename(item, item.IsFolder ? typed : typed + System.IO.Path.GetExtension(item.Name), goesOnAt: typed.Length);
+            else
+                items.StartRename(item);
+            if (EarlyName.IsDone)
+                items.EndRename(true);
+        }
+
         _renameWhenThere = false;
     }
 
@@ -819,18 +831,38 @@ internal sealed class Pane : Grid, IDisposable
         if (Place.Kind == PageKind.Search && _walked is null && IsVisible && !_items.IsRenaming)
             _ = SearchAsync(isNew: false);
         // The sizes of the folders in sight. Not at every change: some programs write all the time.
-        else if (Place.Kind == PageKind.Folder && IsVisible && Environment.TickCount64 - _measured > 2000)
+        else if (Place.Kind == PageKind.Folder && IsVisible && !_measuresSoon)
         {
-            _measured = Environment.TickCount64;
-            foreach (var item in _items.InSight)
-                if (item is { IsFolder: true, FolderSize: >= 0 })
-                    MeasureAgain(item);
-                else
-                    AskForSize(item);
+            long since = Environment.TickCount64 - _measured;
+            if (since > 2000)
+            {
+                MeasureInSight();
+                return;
+            }
+
+            // The last change counts too, or the size from the middle of a copy stays there.
+            _measuresSoon = true;
+            Task.Delay((int)(2100 - since)).ContinueWith(_ => Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                _measuresSoon = false;
+                if (Place.Kind == PageKind.Folder && IsVisible)
+                    MeasureInSight();
+            }), TaskScheduler.Default);
         }
     }
 
+    private void MeasureInSight()
+    {
+        _measured = Environment.TickCount64;
+        foreach (var item in _items.InSight)
+            if (item is { IsFolder: true, FolderSize: not null })
+                MeasureAgain(item); // also one that the list did not know yet when it was asked for
+            else
+                AskForSize(item);
+    }
+
     private long _measured;
+    private bool _measuresSoon;
     private int _finishedJobs;
 
     /// <summary>The trash says nothing by itself. What this app does with it is known.</summary>
@@ -842,6 +874,8 @@ internal sealed class Pane : Grid, IDisposable
             {
                 if (Place.Kind == PageKind.Trash)
                     ShowTrash(isNew: false);
+                else if (Place.Kind == PageKind.Folder && _message.Visibility == Visibility.Visible)
+                    ShowMessage();
             });
     }
 
@@ -974,6 +1008,8 @@ internal sealed class Pane : Grid, IDisposable
             if (size is { IsCompletedSuccessfully: true, Result: { } bytes } && item.FolderSize != bytes)
                 Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
                 {
+                    if (item.FolderSize is null)
+                        return; // the setting was turned off meanwhile
                     item.FolderSize = bytes;
                     _items.ShowAgain(item);
                 });
@@ -1086,6 +1122,9 @@ internal sealed class Pane : Grid, IDisposable
                 break;
             case PageKind.Folder when _model.Shown.Items.Length == 0 && Shell.Phones.AtFolder(Place.Path) is not null:
                 Say(PhonePage.Why(Shell.PhoneTrouble.Locked), PhonePage.WhatHelps(Shell.PhoneTrouble.Locked), ("Try again", Refresh));
+                break;
+            case PageKind.Folder when _model.Shown.Items.Length == 0 && _items.Count == 0 && !_items.HasGroups && Space.Jobs.All.Any(job => !job.IsFinished && job.ToFolder is { Length: > 0 } to && Finder.Same(to, Place.Path)):
+                Say(Words.T("Files are on their way"), Words.T("Each one shows up here when it is complete."));
                 break;
             case PageKind.Folder when _model.Shown.Items.Length == 0 && _items.Count == 0 && !_items.HasGroups:
                 Say(Words.T("This folder is empty"), _model.Hidden > 0 ? Words.Count(_model.Hidden, "There is one hidden file.", "There are {0} hidden files.") : Words.T("Drop files here, or paste them."));

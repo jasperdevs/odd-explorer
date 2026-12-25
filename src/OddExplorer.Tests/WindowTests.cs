@@ -89,13 +89,13 @@ public class WindowTests
     });
 
     [Fact]
-    public void SetupEndsWithOpenIt() => AppThread.Run(() =>
+    public void SetupEndsWithGetStarted() => AppThread.Run(() =>
     {
         AppThread.UseLook(AppThread.Looks[0], dark: true);
         using var files = new MadeUpFiles();
         var window = (SetupWizard)Rooms.Open("SetupDone", files);
         AppThread.Settle();
-        Assert.Equal("Open it", window.NextBtn.Content);
+        Assert.Equal("Get started", window.NextBtn.Content);
         window.Close();
     });
 }

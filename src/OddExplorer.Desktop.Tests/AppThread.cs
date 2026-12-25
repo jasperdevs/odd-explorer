@@ -92,6 +92,9 @@ internal static class AppThread
         LocalizationService.ForgetLanguages();
         LocalizationService.ApplyCurrentCulture("en");
         Quiet.IsDark = dark;
+        if (Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_GLASS") == "1")
+            OddExplorer.Explorer.TopOfWindow.HasSidebarPanel = false; // as OddSnap's pictures show it
+        Quiet.Glass = mac ? OddSnap.Toolkit.GlassKind.Liquid : OddSnap.Toolkit.GlassKind.None;
         Quiet.Accent = mac ? System.Drawing.Color.FromArgb(0, 122, 255) : System.Drawing.Color.FromArgb(0x35, 0x84, 0xE4);
         if (isNew)
         {
@@ -126,7 +129,7 @@ internal static class AppThread
     public static void Save(Window window, string name)
     {
         Settle();
-        const double scale = 1.5;
+        double scale = Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_SCALE") is { Length: > 0 } wanted ? double.Parse(wanted, System.Globalization.CultureInfo.InvariantCulture) : 1.5;
         var surface = window.Surface!;
         var size = surface.Root.RenderSize;
         using var picture = new SKBitmap((int)Math.Ceiling(size.Width * scale), (int)Math.Ceiling(size.Height * scale), SKColorType.Bgra8888, SKAlphaType.Premul);
@@ -134,7 +137,11 @@ internal static class AppThread
         {
             canvas.Clear(SKColors.Transparent);
             canvas.Scale((float)(scale / surface.Scale));
-            surface.Draw(canvas);
+            // For the pictures of the website the glass is left out, and what is behind the window is put there.
+            if (Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_GLASS") == "1")
+                System.Windows.Media.Glass.Collect(() => surface.Draw(canvas));
+            else
+                surface.Draw(canvas);
         }
 
         if (Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_PICTURES") is not { Length: > 0 } folder)

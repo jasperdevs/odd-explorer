@@ -40,6 +40,27 @@ internal static partial class Installation
         File.Delete(MenuIcon);
     }
 
+    /// <summary>There is no uninstaller on these systems: the app itself goes to the Trash.</summary>
+    /// <returns>Where it still is, when it could not be moved.</returns>
+    public static async Task<string?> PutProgramAway(Func<string, Task> delete)
+    {
+        string whole = Program;
+        if (OperatingSystem.IsMacOS() && whole.IndexOf(".app/", StringComparison.Ordinal) is > 0 and var end)
+            whole = whole[..(end + 4)];
+        else if (Environment.GetEnvironmentVariable("APPIMAGE") is not { Length: > 0 })
+            return whole;
+        await delete(whole);
+        return File.Exists(whole) || Directory.Exists(whole) ? whole : null;
+    }
+
+    public static void Uninstall()
+    {
+        if (IsDevelopmentCopy)
+            return;
+        Forget();
+        AppStoragePaths.RemoveAll();
+    }
+
     private const string CommandMark = "# Made by OddExplorer";
     private static string Command => Path.Combine(Home, ".local", "bin", "oddex");
     public static bool CanHaveCommand => File.Exists(Path.Combine(AppContext.BaseDirectory, "oddex"));

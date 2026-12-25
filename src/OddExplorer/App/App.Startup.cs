@@ -163,6 +163,8 @@ public partial class App
             _settingsWindow.NewsRequested += () => _ = ShowNewsAsync(byHand: true);
             _settingsWindow.MayLeave = MayQuit;
             _settingsWindow.LeaveRequested += Leave;
+            _settingsWindow.Replaced += UseOtherSettings;
+            _settingsWindow.UninstallRequested += Uninstall;
             _settingsWindow.ShowHotkeyProblem(_hotkeyIsTaken);
             _settingsWindow.Show();
         }
@@ -170,6 +172,41 @@ public partial class App
         if (_settingsWindow.WindowState == WindowState.Minimized)
             _settingsWindow.WindowState = WindowState.Normal;
         _settingsWindow.Activate();
+    }
+
+    /// <summary>After an import or a reset: everything that goes by a setting looks again, and the page shows the new ones.</summary>
+    private void UseOtherSettings()
+    {
+        var settings = _settings.Settings;
+        AppDiagnostics.Enabled = settings.WriteDiagnosticLogs;
+        LocalizationService.ApplyCurrentCulture(settings.InterfaceLanguage);
+        Motion.Disabled = settings.DisableAnimations;
+        UiScale.Set(settings.UiScale);
+        FollowSettings();
+        UseHotkey();
+        _shared.Changed();
+        _settingsWindow?.Close();
+        OpenSettings();
+    }
+
+    private bool _uninstalls;
+
+    private async void Uninstall()
+    {
+        if (!ThemedConfirmDialog.Confirm(_settingsWindow, "Uninstall OddExplorer?", "Its settings and the list of your files go too. Your files stay where they are.", "Uninstall", "Cancel") || !MayQuit())
+            return;
+        try
+        {
+            if (await Installation.PutProgramAway(path => _shared.Jobs.Delete([path]).Completion) is { } leftOver
+                && !ThemedConfirmDialog.Confirm(_settingsWindow, "Delete the app yourself", Words.T("Everything else goes now. The app itself could not be moved to the Trash: {0}", leftOver), "Go on", "Cancel", danger: false))
+                return;
+            _uninstalls = true;
+            Leave();
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.LogError("uninstall", ex);
+        }
     }
 
     private void OpenAbout()
@@ -339,7 +376,7 @@ public partial class App
     private bool MayQuit()
     {
         int working = _shared.Jobs.All.Count(job => !job.IsFinished);
-        return working == 0 || ThemedConfirmDialog.Confirm(_windows.LastOrDefault(), "Stop and quit?", "Files are still being copied, moved or deleted. What is done stays, and OddExplorer offers to go on with the rest next time.", "Quit", "Go on");
+        return working == 0 || ThemedConfirmDialog.Confirm(_windows.LastOrDefault(), "Stop and quit?", "Files are still being copied, moved, or deleted. What is done stays, and OddExplorer offers to go on with the rest next time.", "Quit", "Go on");
     }
 
     private void Leave()
@@ -359,6 +396,8 @@ public partial class App
         _shared?.Dispose();
         _finder?.Dispose();
         _settings?.Dispose();
+        if (_uninstalls)
+            Installation.Uninstall();
         base.OnExit(e);
     }
 

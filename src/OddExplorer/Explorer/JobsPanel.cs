@@ -185,7 +185,7 @@ internal sealed class JobsPanel : Border
     /// <summary>Why something did not work, and what helps.</summary>
     public static string Why(Problem problem) => problem.Kind switch
     {
-        ProblemKind.Locked => problem.LockedBy is { Length: > 0 } app ? Words.T("{0} has it open", app) : Words.T("Another program has it open"),
+        ProblemKind.Locked => problem.LockedBy is { Length: > 0 } app ? Words.T("{0} has it open", app) : Words.T("Another app has it open"),
         ProblemKind.NoAccess => Words.T("You may not change it"),
         ProblemKind.NoSpace => Words.T("There is no room left"),
         ProblemKind.TooLong => Words.T("The name and its folders are too long there"),

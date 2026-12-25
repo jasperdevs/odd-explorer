@@ -32,6 +32,7 @@ public partial class SetupWizard : Window
         OddSnapWindowChrome.Apply(this);
         Icon = AppLogo.Icon;
         WelcomeLogo.Source = AppLogo.Picture;
+        FilesText.Text = $"The list of your files stays on {Words.Here}, and only your account can read it.";
         _dots = [Dot1, Dot2, Dot3];
         _pages = [WelcomePage, FoldersPage, DonePage];
 
@@ -46,7 +47,7 @@ public partial class SetupWizard : Window
         Row(OpeningRows, "Opens the search", "", keys);
         Row(OpeningRows, "Start with the computer", "", Switch(settings.StartWithSystem, on => settings.StartWithSystem = on));
 
-        Row(FolderRows, OperatingSystem.IsWindows() ? "All drives in this computer" : "Your own folder and the apps", "Only names, sizes and dates are read. Settings has more choices.", null);
+        Row(FolderRows, OperatingSystem.IsWindows() ? $"All drives in {Words.Here}" : "Your own folder and the apps", "Only names, sizes, and dates are read. Settings has more choices.", null);
         var inside = new TextBlock();
         var choose = new Wpf.Ui.Controls.Button { Content = "Browse", MinWidth = 96, Height = Sizes.ControlHeight, FontSize = Sizes.Text };
         var card = Row(FolderRows, "Words inside files", "Off. Choose a folder to find files by what is written in them.", choose);
@@ -63,7 +64,7 @@ public partial class SetupWizard : Window
         {
             var allow = new Wpf.Ui.Controls.Button { Content = "Open", MinWidth = 96, Height = Sizes.ControlHeight, FontSize = Sizes.Text };
             allow.Click += (_, _) => Process.Start("open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")?.Dispose();
-            Row(FolderRows, "Mail, Messages and backups", "macOS keeps these to itself. Allow Full Disk Access to find files in them too. Everything else works without it.", allow);
+            Row(FolderRows, "Mail, Messages, and backups", "macOS keeps these to itself. Allow Full Disk Access to find files in them too. Everything else works without it.", allow);
         }
 
         UiScale.ApplyToWindow(this, WizardBorder, scaleWindowBounds: true);
@@ -116,9 +117,9 @@ public partial class SetupWizard : Window
         }
 
         bool last = page == _pages.Length - 1;
-        SkipBtn.Visibility = page == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SkipBtn.Visibility = !last ? Visibility.Visible : Visibility.Collapsed;
         BackBtn.Visibility = page == 0 ? Visibility.Collapsed : Visibility.Visible;
-        NextBtn.Content = Words.T(last ? "Open it" : "Next");
+        NextBtn.Content = Words.T(last ? "Get started" : "Next");
         var settings = _service.Settings;
         string keys = HotkeyFormatter.Format(settings.HotkeyModifiers, settings.HotkeyKey);
         DoneText.Text = Words.T(OperatingSystem.IsMacOS() ? "Press {0} to search from everywhere. OddExplorer is in the Dock and in the menu bar." : "Press {0} to search from everywhere. OddExplorer is next to the clock.", keys);

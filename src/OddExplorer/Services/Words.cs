@@ -9,6 +9,9 @@ internal static class Words
     /// <summary>The folder that nobody needs to read in front of every place. Tests have one of their own.</summary>
     internal static string Home { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
+    /// <summary>What someone calls the thing in front of them on this system.</summary>
+    public static string Here => OperatingSystem.IsWindows() ? "this PC" : OperatingSystem.IsMacOS() ? "this Mac" : "this computer";
+
     public static string T(string text) => LocalizationService.Translate(text);
     public static string T(string template, params object?[] values) => LocalizationService.Format(template, values);
 
@@ -77,7 +80,7 @@ internal static class Words
         FileKind.Audio => "Music and sound",
         FileKind.Archive => "Archives",
         FileKind.Code => "Code",
-        FileKind.App => "Programs",
+        FileKind.App => "Apps",
         _ => "Other files"
     });
 

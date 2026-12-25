@@ -31,6 +31,16 @@ internal static partial class Installation
         Shell.DefaultForFolders.TurnOff();
     }
 
+    /// <summary>The uninstaller of Velopack does it, after OddExplorer is closed.</summary>
+    public static Task<string?> PutProgramAway(Func<string, Task> _) => Task.FromResult<string?>(null);
+
+    public static void Uninstall()
+    {
+        string uninstaller = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Program)!, "..", "Update.exe"));
+        if (!IsDevelopmentCopy && File.Exists(uninstaller))
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uninstaller, "--uninstall --silent") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() })?.Dispose();
+    }
+
     private static string CommandFolder => Path.GetDirectoryName(Program) ?? "";
     public static bool CanHaveCommand => File.Exists(Path.Combine(CommandFolder, "oddex.exe"));
     private static List<string> SearchedFolders => [.. (Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)];

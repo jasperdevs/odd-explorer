@@ -137,7 +137,7 @@ public class ExplorerTests
         window.Commands.NewFolder();
         AppThread.Until(() => window.Active.Items.IsRenaming, "It did not ask for a name.");
         Assert.True(Directory.Exists(files.PathOf("Documents/Taxes/New folder")));
-        Assert.Equal("New folder", window.Active.Items.Items[0].Name); // folders first
+        Assert.Equal("New folder", window.Active.Items.Items[OperatingSystem.IsMacOS() ? 3 : 0].Name); // a Mac does not put folders first
     });
 
     [Fact]

@@ -10,7 +10,7 @@ namespace OddExplorer.Tests;
 /// <summary>Every window of the app, open and filled with made-up files, for the pictures of all of them.</summary>
 internal static class Rooms
 {
-    public static readonly string[] All = ["Search", "SearchEmpty", "SearchNothing", "SearchPicture", "SearchFilter", "SearchLarge", "SearchNarrow", "Settings", "SettingsExplorer", "SettingsFolders", "SettingsInside", "SettingsAbout", "Setup", "SetupFiles", "SetupDone", "Space", "SpaceFolders", "SpaceDuplicates", "Rename", "Question",
+    public static readonly string[] All = ["Search", "SearchEmpty", "SearchNothing", "SearchPicture", "SearchFilter", "SearchLarge", "SearchNarrow", "Settings", "SettingsExplorer", "SettingsFolders", "SettingsInside", "SettingsAbout", "SettingsLinks", "Setup", "SetupFiles", "SetupDone", "Space", "SpaceFolders", "SpaceDuplicates", "Rename", "Question",
         "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerGroups", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "ExplorerJobs", "ExplorerFull", "QuickPicture", "QuickText", "RenameMany", "Exists"];
 
     public static Window Open(string name, MadeUpFiles files)
@@ -28,12 +28,14 @@ internal static class Rooms
                 if (name == "SearchFilter")
                     search.Use(new Filters { Kind = FileKind.Picture, Changed = WhenChanged.Month });
                 return search;
-            case "Settings" or "SettingsExplorer" or "SettingsFolders" or "SettingsInside" or "SettingsAbout":
+            case "Settings" or "SettingsExplorer" or "SettingsFolders" or "SettingsInside" or "SettingsAbout" or "SettingsLinks":
                 files.Settings.LeftOut = [files.PathOf("Downloads")];
                 var settings = new SettingsWindow(files.Service, finder);
                 settings.Show();
                 AppThread.Settle();
-                settings.OpenPage(name["Settings".Length..]);
+                settings.OpenPage(name == "SettingsLinks" ? "About" : name["Settings".Length..]);
+                if (name == "SettingsLinks")
+                    settings.ScrollToEnd();
                 return settings;
             case "Setup" or "SetupFiles" or "SetupDone":
                 var setup = new SetupWizard(files.Service);
@@ -76,11 +78,14 @@ internal static class Rooms
         }
     }
 
+    /// <summary>Pictures for the website have more files in them than a test needs.</summary>
+    private static bool IsForSite => Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_GLASS") == "1";
+
     private static Window OpenExplorer(string name, MadeUpFiles files)
     {
         var space = files.Space;
         space.Explorer.ShowPreview = name == "ExplorerPreview";
-        if (name == "ExplorerFull")
+        if (name == "ExplorerFull" || IsForSite)
         {
             files.AddMore();
             space.Memory.Keep(files.PathOf("Pictures/2026 Lake trip"), new ViewSettings { View = ViewKind.Grid, GridSize = 144 });
@@ -94,6 +99,7 @@ internal static class Rooms
             "ExplorerFull" => Location.Folder(files.PathOf("Documents")),
             "ExplorerGroups" => Location.Folder(files.PathOf("Downloads")),
             "ExplorerEmpty" => Location.Folder(files.PathOf("Desktop")),
+            "ExplorerColumns" when IsForSite => Location.Folder(files.PathOf("Documents")),
             _ => Location.Folder(files.PathOf("Documents/Taxes"))
         };
         if (name == "ExplorerList")
@@ -119,6 +125,8 @@ internal static class Rooms
         AppThread.Settle();
         if (name is "Explorer" or "ExplorerPreview" or "QuickPicture" or "QuickText" or "ExplorerColumns")
             window.Active.Items.Select([window.Active.Items.Items[0]]);
+        if (IsForSite && name is ("ExplorerGrid" or "ExplorerColumns"))
+            window.Active.Items.Select([window.Active.Items.Items.First(item => name == "ExplorerGrid" ? item.Name.StartsWith("Fog", StringComparison.Ordinal) : item.Name == "Taxes")]);
         if (name == "ExplorerJobs")
         {
             // One that waits half way, and one that did not work.

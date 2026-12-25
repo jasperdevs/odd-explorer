@@ -133,6 +133,62 @@ public sealed class SettingsService : IDisposable
         Flush();
     }
 
+    /// <summary>The settings in a file for another computer. Which folders are open is not a setting.</summary>
+    public void Export(string path)
+    {
+        var copy = Read(JsonSerializer.Serialize(Settings, SettingsJson.Default.AppSettings));
+        copy.Explorer.Tabs = [];
+        WriteWhole(path, JsonSerializer.Serialize(copy, SettingsJson.Default.AppSettings));
+    }
+
+    /// <returns>False when the file is not one of ours. Then nothing was changed.</returns>
+    public bool Import(string path)
+    {
+        const long most = 2 << 20;
+        if (new FileInfo(path).Length > most)
+            return false;
+        AppSettings read;
+        try
+        {
+            string text = File.ReadAllText(path);
+            using (var document = JsonDocument.Parse(text))
+                if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty(nameof(AppSettings.Explorer), out _) || !document.RootElement.TryGetProperty(nameof(AppSettings.EnterAction), out _))
+                    return false;
+            read = Read(text);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        Use(read, keepFavorites: false);
+        return true;
+    }
+
+    public void Reset() => Use(new AppSettings(), keepFavorites: true);
+
+    /// <summary>Others hold on to these objects, so they stay and get the new values. What is open now stays open.</summary>
+    private void Use(AppSettings other, bool keepFavorites)
+    {
+        var (now, explorer) = (Settings, Settings.Explorer);
+        (other.HasSetUp, other.LastNewsSeen) = (now.HasSetUp, now.LastNewsSeen);
+        var next = other.Explorer ?? new();
+        (next.Tabs, next.CurrentTab, next.Width, next.Height, next.IsMaximized) = (explorer.Tabs, explorer.CurrentTab, explorer.Width, explorer.Height, explorer.IsMaximized);
+        if (keepFavorites)
+            next.Favorites = explorer.Favorites;
+        Copy(SettingsJson.Default.ExplorerSettings, next, explorer);
+        other.Explorer = explorer;
+        Copy(SettingsJson.Default.AppSettings, other, now);
+        Save();
+
+        static void Copy<T>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, T from, T to)
+        {
+            foreach (var property in type.Properties)
+                if (property is { Get: { } get, Set: { } set })
+                    set(to!, get(from!));
+        }
+    }
+
     private static AppSettings Read(string text)
     {
         var settings = JsonSerializer.Deserialize(text, SettingsJson.Default.AppSettings) ?? new AppSettings();

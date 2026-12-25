@@ -118,7 +118,7 @@ internal static class AppThread
     public static void Save(Window window, string name)
     {
         Settle();
-        const double scale = 1.5;
+        double scale = Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_SCALE") is { Length: > 0 } wanted ? double.Parse(wanted, System.Globalization.CultureInfo.InvariantCulture) : 1.5;
         var root = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
         var size = new Size(window.ActualWidth, window.ActualHeight);
         var picture = new RenderTargetBitmap((int)(size.Width * scale), (int)(size.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);

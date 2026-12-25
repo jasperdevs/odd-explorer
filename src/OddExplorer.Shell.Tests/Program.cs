@@ -2,10 +2,10 @@ using System.Runtime.InteropServices;
 using Xunit.MicrosoftTestingPlatform;
 using Xunit.Runner.InProc.SystemConsole;
 
-namespace OddExplorer.Shell.Tests;
+namespace OddExplorer.Shell.Tests.Start;
 
 /// <summary>
-/// What xunit would generate, except that on a Mac the tests run beside the main thread. It has to handle messages, as in an app:
+/// For these tests and those of the windows. What xunit would generate, except that on a Mac the tests run beside the main thread. It has to handle messages, as in an app:
 /// AVFoundation says there that a video is ready.
 /// </summary>
 internal static partial class Program

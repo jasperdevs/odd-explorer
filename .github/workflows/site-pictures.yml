@@ -1,0 +1,41 @@
+# Draws the windows for the website and the README on the three systems. Started by hand, or by pushing to the branch `pictures`, when a window looks different.
+# Then: python tools/site_pictures.py <the three folders in one> docs/pictures
+name: Site pictures
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [pictures]
+
+permissions:
+  contents: read
+
+jobs:
+  draw:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, tests: OddExplorer.Tests }
+          - { name: Linux, os: ubuntu-latest, tests: OddExplorer.Desktop.Tests }
+          - { name: macOS, os: macos-latest, tests: OddExplorer.Desktop.Tests }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
+    env:
+      ODDEXPLORER_TEST_PICTURES: ${{ github.workspace }}/pictures
+      ODDEXPLORER_TEST_GLASS: 1
+      ODDEXPLORER_TEST_SCALE: 2
+      ODDEXPLORER_TEST_ONLY: ExplorerGrid,ExplorerFull,ExplorerColumns,ExplorerJobs,Search,QuickPicture,RenameMany,SpaceDuplicates,Settings
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - name: Get what Linux needs
+        if: runner.os == 'Linux'
+        run: bash scripts/apt.sh fonts-cantarell fonts-noto-core tesseract-ocr libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme-full libpoppler-glib8
+      - run: dotnet run --project src/${{ matrix.tests }} -c Release -- -class OddExplorer.Tests.PictureTests
+      - uses: actions/upload-artifact@v4
+        with: { name: 'site-${{ matrix.name }}', path: pictures/ }

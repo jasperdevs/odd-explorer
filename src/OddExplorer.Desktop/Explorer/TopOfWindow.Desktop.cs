@@ -14,6 +14,23 @@ internal static class TopOfWindow
     public static double Left => SystemLook.IsMac ? OddSnapWindowChrome.HasTallTitleBar ? 90 : 78 : 8 + ButtonsOn(0) * 36;
     public static double Right => SystemLook.IsMac ? 8 : 16 + Math.Max(1, ButtonsOn(1)) * 36;
 
+    /// <summary>As in Finder and in Files of GNOME: the sidebar is the left side of the window, with the buttons of the window on it.</summary>
+    public const bool HasTallSidebar = true;
+
+    /// <summary>In macOS 26 the sidebar is a panel with some room around it. Before and after, it is the side of the window.</summary>
+    internal static bool HasSidebarPanel { get; set; } = !OperatingSystem.IsMacOSVersionAtLeast(27);
+
+    /// <summary>The glass of the system on a Mac, and a shade of its own on Linux.</summary>
+    public static void Ground(Sidebar sidebar, Splitter edge)
+    {
+        bool panel = SystemLook.IsMac && HasSidebarPanel && OddSnap.Toolkit.Desktop.Current.Glass == GlassKind.Liquid;
+        sidebar.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "SidebarBackgroundBrush");
+        sidebar.CornerRadius = new CornerRadius(panel ? 18 : 0);
+        sidebar.Margin = new Thickness(panel ? 8 : 0);
+        sidebar.Padding = new Thickness(2, panel ? 46 : Height, 2, 0);
+        edge.HasLine = SystemLook.IsMac && !panel;
+    }
+
     private static int ButtonsOn(int side) => OddSnap.Toolkit.Desktop.Current.WindowButtons.Split(':') is var sides && sides.Length > side
         ? sides[side].Split(',').Count(name => name.Trim() is "minimize" or "maximize" or "close") : 0;
 

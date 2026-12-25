@@ -144,7 +144,7 @@ public partial class SettingsWindow : IWindowMenuOwner
         var glass = Desktop.Current.Glass;
         if (SystemLook.IsMac && glass == GlassKind.None)
             return;
-        bool panel = glass == GlassKind.Liquid && !OperatingSystem.IsMacOSVersionAtLeast(27);
+        bool panel = glass == GlassKind.Liquid && Explorer.TopOfWindow.HasSidebarPanel;
         SidebarPane.SetResourceReference(Border.BackgroundProperty, "SidebarBackgroundBrush");
         SidebarPane.CornerRadius = new CornerRadius(panel ? 18 : 0);
         SidebarPane.Margin = new Thickness(panel ? 8 : 0);

@@ -23,7 +23,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     private readonly List<Tab> _tabs = [];
     private readonly List<SavedTab> _closedTabs = [];
     private readonly TabStrip _strip = new();
-    private readonly Grid _content = new(), _middle = new();
+    private readonly Grid _content = new(), _middle = new(), _sides = new();
     private readonly AddressBar _address = new();
     private readonly TextBox _search = new() { FontSize = Sizes.Text, BorderThickness = new Thickness(0), Background = System.Windows.Media.Brushes.Transparent, Padding = new Thickness(4, 0, 4, 0), MinHeight = 0, Height = 30, VerticalContentAlignment = VerticalAlignment.Center, FocusVisualStyle = null };
     private readonly TextBlock _searchHint = new() { FontSize = Sizes.Text, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
@@ -88,12 +88,17 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var top = new Border { Child = _strip };
         top.SetResourceReference(Border.BackgroundProperty, TopOfWindow.IsDarker ? "SolidBackgroundFillColorBaseAltBrush" : "SubtleFillColorSecondaryBrush");
-        _strip.Margin = new Thickness(TopOfWindow.Left, 0, TopOfWindow.Right, 0);
         Put(top, 0);
         Put(BuildBar(), 1);
         Put(_middle, 2);
         Put(BuildStatus(), 3);
-        _border = new Border { Child = rows };
+        // Where it is the left side of the window, the sidebar goes from the top to the bottom. Otherwise it is below the tabs.
+        _sides.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _sides.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _sides.ColumnDefinitions.Add(new ColumnDefinition());
+        Grid.SetColumn(rows, 2);
+        _sides.Children.Add(rows);
+        _border = new Border { Child = _sides };
         Content = _border;
         LayOutMiddle();
         ConnectParts();
@@ -242,8 +247,11 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             DockPanel.SetDock(_filters, Dock.Top);
             files.Children.Add(_filters);
             files.Children.Add(_content);
-            Put(_sidebar, 0);
-            Put(_sidebarSplitter, 1);
+            var beside = TopOfWindow.HasTallSidebar ? _sides : _middle;
+            beside.Children.Add(_sidebar);
+            beside.Children.Add(_sidebarSplitter);
+            Grid.SetColumn(_sidebarSplitter, 1);
+            TopOfWindow.Ground(_sidebar, _sidebarSplitter);
             Put(files, 2);
             Put(_detailsSplitter, 3);
             Put(_detailsPane, 4);
@@ -257,7 +265,9 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         _sidebar.Visibility = _sidebarSplitter.Visibility = sidebar ? Visibility.Visible : Visibility.Collapsed;
         bool showed = _detailsPane.Visibility == Visibility.Visible;
         _detailsPane.Visibility = _detailsSplitter.Visibility = details ? Visibility.Visible : Visibility.Collapsed;
-        _sidebar.Width = settings.SidebarWidth;
+        _sidebar.Width = settings.SidebarWidth - _sidebar.Margin.Left - _sidebar.Margin.Right;
+        // The buttons of the window are on the sidebar when it is there.
+        _strip.Margin = new Thickness(sidebar && TopOfWindow.HasTallSidebar ? 8 : TopOfWindow.Left, 0, TopOfWindow.Right, 0);
         _detailsPane.Width = settings.PreviewWidth;
         if (details && !showed && _tab is not null)
             _detailsPane.Show(Active.Chosen);

@@ -27,11 +27,12 @@ public partial class SettingsWindow : Window
     private readonly Finder _finder;
     private readonly Explorer.Workspace? _space;
     private readonly DispatcherTimer _flash = new() { Interval = TimeSpan.FromMilliseconds(1200) };
-    private readonly List<(RadioButton Tab, FrameworkElement Card, string Title, string About)> _index = [];
+    private readonly List<(RadioButton Tab, FrameworkElement Card, string Section, string Title, string About)> _index = [];
+    private string _section = "";
     private bool? _narrow, _dark;
     private bool _menuOpen, _isClosed;
     private RadioButton? _currentTab;
-    private Border? _flashed;
+    private FrameworkElement? _flashed;
 
     /// <summary>A setting that other parts of the app go by was changed.</summary>
     internal event Action? Changed;
@@ -39,6 +40,10 @@ public partial class SettingsWindow : Window
     internal event Action? NewsRequested;
     internal Func<bool>? MayLeave { get; set; }
     internal event Action? LeaveRequested;
+    internal event Action? UninstallRequested;
+
+    /// <summary>All settings are others now: from a file, or as they were at the start.</summary>
+    internal event Action? Replaced;
 
     internal SettingsWindow(SettingsService service, Finder finder, Explorer.Workspace? space = null)
     {
@@ -126,7 +131,7 @@ public partial class SettingsWindow : Window
         OuterBorder.SetResourceReference(Border.BackgroundProperty, "ThemeWindowBackgroundBrush");
         ApplyFrame();
         Icon = AppLogo.Icon;
-        SidebarLogo.Source = AppLogo.Picture;
+        SidebarLogo.Source = _logo.Source = AppLogo.Picture;
         MenuChanged();
         SetResourceReference(ForegroundProperty, "ThemeTextPrimaryBrush");
         UiScale.ApplyToWindow(this, OuterBorder, scaleWindowBounds: true);
@@ -254,6 +259,9 @@ public partial class SettingsWindow : Window
 
     internal void OpenPage(string name) => SelectMainTab(name switch { "Explorer" => ExplorerTab, "Folders" => FoldersTab, "Inside" => InsideTab, "About" => AboutTab, _ => GeneralTab });
 
+    /// <summary>For pictures of what is further down.</summary>
+    internal void ScrollToEnd() => Pages.First(page => page.Tab.IsChecked == true).Page.ScrollToEnd();
+
     // Finding a setting
 
     private void SettingsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -267,12 +275,12 @@ public partial class SettingsWindow : Window
 
         SettingsSearchResults.Items.Clear();
         var found = _index.Where(entry => entry.Card.Visibility == Visibility.Visible)
-            .Select(entry => (Entry: entry, Score: SettingsSearchMatcher.Score(query, [entry.Title, Words.T(entry.Title)], [entry.About, Words.T(entry.About), entry.Tab.Content as string ?? ""])))
+            .Select(entry => (Entry: entry, Score: SettingsSearchMatcher.Score(query, [entry.Title, Words.T(entry.Title)], [entry.About, Words.T(entry.About), entry.Tab.Content as string ?? "", Words.T(entry.Section)])))
             .Where(match => match.Score > 0).OrderByDescending(match => match.Score).Take(8).ToList();
         foreach (var (entry, _) in found)
         {
             var title = new TextBlock { Text = Words.T(entry.Title), FontSize = Sizes.Text, TextTrimming = TextTrimming.CharacterEllipsis };
-            var page = new TextBlock { Text = entry.Tab.Content as string ?? "", FontSize = Sizes.SmallText, Margin = new Thickness(0, 1, 0, 0) };
+            var page = new TextBlock { Text = $"{entry.Tab.Content} > {Words.T(entry.Section)}", FontSize = Sizes.SmallText, Margin = new Thickness(0, 1, 0, 0) };
             title.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimaryBrush");
             page.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextSecondaryBrush");
             var item = new ListBoxItem { Content = new StackPanel { Children = { title, page } }, Tag = (Action)(() => Reveal(entry.Tab, entry.Card)) };
@@ -348,21 +356,24 @@ public partial class SettingsWindow : Window
         {
             card.BringIntoView();
             EndFlash();
-            if (card is not Border border)
-                return;
-            _flashed = border;
-            border.SetResourceReference(Border.BorderBrushProperty, "AccentFillColorDefaultBrush");
+            _flashed = card;
+            card.SetResourceReference(EdgeOf(card), "AccentFillColorDefaultBrush");
             _flash.Start();
-            border.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+            if (card is System.Windows.Controls.Control)
+                card.Focus();
+            else
+                card.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
         });
     }
 
     private void EndFlash()
     {
         _flash.Stop();
-        _flashed?.ClearValue(Border.BorderBrushProperty);
+        _flashed?.ClearValue(EdgeOf(_flashed));
         _flashed = null;
     }
+
+    private static DependencyProperty EdgeOf(FrameworkElement card) => card is System.Windows.Controls.Control ? System.Windows.Controls.Control.BorderBrushProperty : Border.BorderBrushProperty;
 
     // What the pages are made of
 
@@ -370,25 +381,17 @@ public partial class SettingsWindow : Window
 
     private void Section(Panel page, string title)
     {
+        _section = title;
         var label = new TextBlock { Text = title, Style = Styled("SectionLabel") };
         if (page.Children.Count > 0)
             label.Margin = new Thickness(0, 20, 0, 8);
         page.Children.Add(label);
     }
 
-    private Border Card(Panel page, string? glyph, string title, string about, params UIElement[] controls)
+    /// <param name="sign">A character of the icon font, or something that is drawn.</param>
+    private Border Card(Panel page, object? sign, string title, string about, params UIElement[] controls)
     {
-        var row = new Grid { Style = Styled("SettingRow") };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition());
-        if (glyph is not null)
-            row.Children.Add(new Border { Style = Styled("SettingIconFrame"), Child = new TextBlock { Text = glyph, Style = Styled("SettingIconGlyph") } });
-        var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
-        texts.Children.Add(new TextBlock { Text = title, Style = Styled("SettingTitle") });
-        if (about.Length > 0)
-            texts.Children.Add(new TextBlock { Text = about, Style = Styled("SettingDescription") });
-        Grid.SetColumn(texts, 1);
-        row.Children.Add(texts);
+        var row = Row(sign, title, about);
         foreach (var control in controls)
         {
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -408,8 +411,38 @@ public partial class SettingsWindow : Window
         var card = new Border { Style = Styled("SettingCard"), Child = row };
         page.Children.Add(card);
         if (TabOf(page) is { } tab)
-            _index.Add((tab, card, title, about));
+            _index.Add((tab, card, _section, title, about));
         return card;
+    }
+
+    /// <summary>A row that opens something is one big button, with an arrow at its end.</summary>
+    private void Link(Panel page, object sign, string title, string about, Action opens)
+    {
+        var card = new Wpf.Ui.Controls.CardAction { Style = Styled("SupportCardAction"), Content = Row(sign, title, about, isButton: true) };
+        AutomationProperties.SetName(card, title);
+        AutomationProperties.SetHelpText(card, about);
+        card.Click += (_, _) => opens();
+        page.Children.Add(card);
+        if (TabOf(page) is { } tab)
+            _index.Add((tab, card, _section, title, about));
+    }
+
+    private Grid Row(object? sign, string title, string about, bool isButton = false)
+    {
+        var row = new Grid();
+        if (!isButton)
+            row.Style = Styled("SettingRow");
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        if (sign is not null)
+            row.Children.Add(new Border { Style = Styled("SettingIconFrame"), Child = sign as UIElement ?? new TextBlock { Text = (string)sign, Style = Styled("SettingIconGlyph") } });
+        var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+        texts.Children.Add(new TextBlock { Text = title, Style = Styled("SettingTitle") });
+        if (about.Length > 0)
+            texts.Children.Add(new TextBlock { Text = about, Style = Styled("SettingDescription") });
+        Grid.SetColumn(texts, 1);
+        row.Children.Add(texts);
+        return row;
     }
 
     /// <summary>The line under the title of a card, for one that changes.</summary>

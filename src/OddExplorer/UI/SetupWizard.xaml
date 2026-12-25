@@ -94,7 +94,7 @@
             <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,20,0">
                 <StackPanel>
                     <TextBlock Text="Your files" Style="{StaticResource WizPageTitle}"/>
-                    <TextBlock Text="The list of your files stays on this computer, and only your account can read it." Style="{StaticResource WizPageSubtitle}"/>
+                    <TextBlock x:Name="FilesText" Style="{StaticResource WizPageSubtitle}"/>
                     <StackPanel x:Name="FolderRows"/>
                 </StackPanel>
             </ScrollViewer>

@@ -11,6 +11,7 @@ namespace OddExplorer.Explorer;
 internal sealed class Splitter : Border
 {
     private double _from;
+    private readonly Border _line = new() { Width = 1, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
 
     /// <param name="moved">By how much since it was taken hold of, and whether it was let go.</param>
     public Splitter(string name, Action started, Action<double, bool> moved)
@@ -20,9 +21,8 @@ internal sealed class Splitter : Border
         Background = System.Windows.Media.Brushes.Transparent;
         Cursor = System.Windows.Input.Cursors.SizeWE;
         System.Windows.Controls.Panel.SetZIndex(this, 5);
-        var line = new Border { Width = 1, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
-        line.SetResourceReference(BackgroundProperty, "DividerStrokeColorDefaultBrush");
-        Child = line;
+        _line.SetResourceReference(BackgroundProperty, "DividerStrokeColorDefaultBrush");
+        Child = _line;
         AutomationProperties.SetName(this, Words.T(name));
         double X(System.Windows.Input.MouseEventArgs e) => e.GetPosition((FrameworkElement)Parent).X;
         MouseLeftButtonDown += (_, e) => { e.Handled = true; _from = X(e); started(); CaptureMouse(); };
@@ -37,6 +37,9 @@ internal sealed class Splitter : Border
             moved(by, true);
         };
     }
+
+    /// <summary>Where the two parts differ in color, no line is needed.</summary>
+    public bool HasLine { set => _line.Visibility = value ? Visibility.Visible : Visibility.Hidden; }
 }
 
 /// <summary>What is known about the chosen file, beside the list: a look inside and the facts.</summary>

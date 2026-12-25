@@ -1,26 +1,23 @@
-20261225-151420
-click 1035 292
-wait 1000
+20261225-151526
+key Escape
 key Ctrl+L
 type /home/runner/Files/Job
 key Enter
-type note5
-key Ctrl+X
+wait 300
+type note6
+key Ctrl+C
 key Alt+Up
 wait 300
-type Tar
-key Enter
-wait 200
+type Emp
+wait 900
 key Ctrl+V
 wait 900
-key F2
-type kb
-key Enter
+shell ls -d *.txt Empty/*
+key Ctrl+Z
 wait 500
-shell ls Job Target
-key Ctrl+Z
-key Ctrl+Z
-wait 900
-shell ls Job Target
-key Shift+F10
+type Emp
 wait 600
+key Ctrl+Shift+N
+wait 900
+key Escape
+shell ls -d New* Empty/*

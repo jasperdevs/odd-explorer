@@ -1,31 +1,18 @@
-20261225-170814
-shell mkdir Huge; cd Huge; for i in $(seq -f %05g 50000); do echo x$i > "item $i.txt"; done; ls | wc -l
-key Ctrl+L
-type /home/runner/Files/Huge
-key Enter
-key End
-key Home
-wheel 700 500 -10
-wheel 700 500 -30
-type item 25000
-key Ctrl+A
+20261225-170900
+key Ctrl+Shift+6
+key Ctrl+2
+key Ctrl+3
 key Escape
-click 1257 199
-wait 500
-click 1257 199
-wait 500
-click 937 199
-wait 500
-click 400 199
-shell for i in $(seq 300); do echo n > "Huge/AAA $i.txt"; done; mv "Huge/item 00001.txt" "Huge/Huge first.txt"; rm "Huge/item 00003.txt"
-wait 800
-key Ctrl+Home
-key Ctrl+L
-type /home/runner/Files/Photos
-key Enter
-key Ctrl+Shift+2
-wait 100
-wait 1500
+click 1139 160
+wait 300
+click 1175 262
+wait 200
 wheel 700 500 -20
-wait 100
-wait 1200
+wait 1500
+key End
+wait 300
+wheel 700 500 5 Ctrl
+wheel 700 500 5 Ctrl
+wheel 700 500 -10 Ctrl
+wheel 700 500 -5 Ctrl
+key F5

@@ -1,9 +1,13 @@
-20261225-122509
-wheel 800 500 -30
+20261225-122540
+click 430 216
+type dark
+key Ctrl+A
+type text
+wait 400
+click 400 263
+wheel 800 500 -6
+wait 200
+wheel 800 500 20
 click 400 303
-wheel 800 500 -30
-click 400 342
-wheel 800 500 -30
-click 400 382
-wheel 800 500 -30
-click 400 438
+wheel 800 500 -6
+wait 300

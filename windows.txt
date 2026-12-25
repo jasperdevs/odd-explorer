@@ -1,12 +1,14 @@
-20261225-141925
-key Escape
-double 480 329
-wait 300
-wheel 700 500 -10
-key End
+20261225-142031
 key Home
-key PageDown
-type Item 34
+move 1293 300
+wait 600
+drag 1293 195 1293 500
+wait 600
+key Alt+Left
 wait 500
-drag 1293 300 1293 550
+key Alt+Left
 wait 500
+key Alt+Right
+wait 500
+key Ctrl+T
+wait 700

@@ -150,6 +150,29 @@ internal sealed unsafe class MenuPart
         return null;
     }
 
+    /// <summary>Does one thing that the shell knows by name, with all files at once. On a thread for menus.</summary>
+    internal static bool Do(IReadOnlyList<string> paths, string verb, nint owner)
+    {
+        using var menu = Selection.Bind(paths, Selection.ForWindow, Win.ContextMenu);
+        if (menu.IsNull) return false;
+        nint handle = CreatePopupMenu(), narrow = Marshal.StringToCoTaskMemAnsi(verb);
+        try
+        {
+            if (((delegate* unmanaged<nint, nint, uint, uint, uint, uint, int>)menu[3])(menu.Pointer, handle, 0, First, Last, 0x80) < 0) return false;
+            fixed (char* wide = verb, folder = Path.GetDirectoryName(paths[0]))
+            {
+                // Wide texts, and not in the background: the menu is gone after this.
+                var info = new InvokeInfo { Size = (uint)sizeof(InvokeInfo), Mask = 0x4000 | 0x100, Owner = owner, Verb = narrow, VerbW = (nint)wide, FolderW = (nint)folder, Show = 1 };
+                return ((delegate* unmanaged<nint, InvokeInfo*, int>)menu[4])(menu.Pointer, &info) >= 0;
+            }
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(narrow);
+            DestroyMenu(handle);
+        }
+    }
+
     internal void Close() => _thread.Post(Free);
 
     private void Free()

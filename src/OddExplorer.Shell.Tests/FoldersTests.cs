@@ -105,6 +105,27 @@ public class FoldersTests
         Assert.False(folders.IsOn);
     }
 
+    [Fact]
+    public void WindowsAndEOpensItUnlessAnotherAppHasThatKey()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows");
+        const string key = @"Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command";
+        using var files = new TestFiles();
+        using var user = Pretend(files);
+        var folders = new WindowsFolders(user, () => { });
+        string first = files.Text("a.exe"), moved = files.Text("b.exe");
+        folders.TurnOn(first);
+        Assert.Equal($"\"{first}\"", Default(user, key));
+        folders.TurnOn(moved);
+        Assert.Equal($"\"{moved}\"", Default(user, key));
+        folders.TurnOff();
+        Assert.False(Has(user, @"Software\Classes\CLSID"));
+        Set(user, key, null, "other.exe");
+        folders.TurnOn(first);
+        folders.TurnOff();
+        Assert.Equal("other.exe", Default(user, key));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

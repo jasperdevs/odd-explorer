@@ -26,6 +26,11 @@
     <ProjectReference Include="..\OddExplorer\OddExplorer.csproj" />
   </ItemGroup>
 
+  <!-- What other programs hold over a window, made up. -->
+  <ItemGroup>
+    <Compile Include="..\OddExplorer.Shell.Tests\MadeUpData.Windows.cs" Link="Shared\MadeUpData.Windows.cs" />
+  </ItemGroup>
+
   <!-- A tiny video, made for the tests of the player. -->
   <ItemGroup>
     <None Include="..\OddExplorer.Shell.Tests\Videos\colors.mp4" Link="Videos\colors.mp4" CopyToOutputDirectory="PreserveNewest" />

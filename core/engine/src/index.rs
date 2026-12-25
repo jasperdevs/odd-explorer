@@ -198,6 +198,57 @@ impl Index {
         self.roots.iter().map(|(id, path)| (*id, path.as_slice()))
     }
 
+    /// The name as somebody reads it. For a root that is the last part of its path.
+    pub fn name(&self, id: i32, to: &mut Vec<u16>) {
+        let from = to.len();
+        units_of(self.raw(id), to);
+        if self.flags[id as usize] & ROOT != 0 {
+            let leaf = last_part(&to[from..]).to_vec();
+            to.truncate(from);
+            to.extend(leaf);
+        }
+    }
+
+    /// The path of the folder that an entry lies in, without a separator at its end, but for a drive.
+    pub fn folder_path(&self, id: i32, to: &mut Vec<u16>) {
+        let parent = self.parent[id as usize];
+        if parent >= 0 {
+            return self.path(parent, to);
+        }
+        let mut path = Vec::new();
+        units_of(self.raw(id), &mut path);
+        let either = |unit: &u16| *unit == SLASH || *unit == BACK;
+        let end = path.iter().rposition(|unit| !either(unit)).map_or(0, |last| last + 1);
+        match path[..end].iter().rposition(either) {
+            None => {}
+            Some(0) => to.push(path[0]),
+            Some(cut) => {
+                to.extend(&path[..cut]);
+                if path[cut - 1] == u16::from(b':') {
+                    to.push(SEPARATOR);
+                }
+            }
+        }
+    }
+
+    /// Whether the root that an entry lies in is not there right now.
+    pub fn is_away(&self, id: i32) -> bool {
+        let mut at = id;
+        // The limit only counts for a broken index with a circle in it: never hang.
+        for _ in 0..4096 {
+            match self.parent[at as usize] {
+                parent if parent >= 0 => at = parent,
+                _ => break,
+            }
+        }
+        self.flags[at as usize] & OFFLINE != 0
+    }
+
+    /// The extension of an entry as it is searched, without the dot. Empty when it has none.
+    pub fn extension(&self, id: i32) -> &str {
+        self.extensions.name(self.extension[id as usize])
+    }
+
     /// The path of the root that an entry lies in. For a root its own.
     pub fn root_path_of(&self, id: i32) -> Option<&[u16]> {
         let mut at = id;

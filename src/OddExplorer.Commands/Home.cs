@@ -20,6 +20,8 @@ internal sealed record Home(string Data, string Index)
     /// <summary>For tests, which open no window and ask nobody in the internet.</summary>
     public Action<string, IReadOnlyList<string>>? Starts { get; init; }
     public Action<string>? Opens { get; init; }
+    public Func<IReadOnlyList<string>, bool>? Prints { get; init; }
+    public Func<string, bool>? SetsBackground { get; init; }
     public HttpMessageHandler? Web { get; init; }
 
     /// <summary>When the list of the files was saved. Null: there is none.</summary>

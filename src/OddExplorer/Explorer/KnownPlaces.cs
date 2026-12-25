@@ -12,4 +12,17 @@ internal class KnownPlaces
     internal static string Named(string path) => path == "/" ? OddExplorer.Services.Words.T("Computer") : path;
     public virtual IReadOnlyList<Place> Cloud() => Places.Cloud();
     public virtual IReadOnlyList<Place> Network() => Places.Network();
+
+    /// <summary>The folders in a folder, in no order. Takes as long as the drive or the server does. Throws <see cref="FolderException"/>.</summary>
+    public virtual List<Entry> Folders(string path)
+    {
+        if (Folder.Check(path) is { } problem)
+            throw new FolderException(problem, path);
+        var found = new List<Entry>();
+        Folder.Read(path, portion => found.AddRange(portion.Where(entry => entry.IsFolder && (entry.Flags & EntryFlags.Package) == 0)));
+        return found;
+    }
+
+    /// <summary>False with what the system says, or with null when files are open there.</summary>
+    public virtual (bool Works, string? Problem) Disconnect(Place place) => (Places.Disconnect(place, out string? problem), problem);
 }

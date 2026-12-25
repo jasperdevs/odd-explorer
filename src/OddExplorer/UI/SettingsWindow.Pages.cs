@@ -134,12 +134,17 @@ public partial class SettingsWindow
         Card(page, "\uE8AC", "File extensions", "Shows .jpg, .pdf, and so on.", Seen(explorer.ShowExtensions, on => explorer.ShowExtensions = on));
         Card(page, "\uE8B7", "Folders first", "Folders stand above the files, however they are sorted.", Seen(explorer.FoldersFirst, on => explorer.FoldersFirst = on));
         Card(page, "\uE9D2", "Sizes of folders", "Shows how much is in each folder. They come from the list of your files, so nothing has to be counted.", Seen(explorer.ShowFolderSizes, on => explorer.ShowFolderSizes = on));
+        Card(page, "\uE71D", "Small rows", "More files fit on the screen.", Seen(explorer.SmallRows, on => explorer.SmallRows = on));
+        Card(page, "\uE73E", "Check boxes", "A small box on each file, to choose several without a key.", Seen(explorer.ShowCheckBoxes, on => explorer.ShowCheckBoxes = on));
+        Card(page, "\uF168", "The tree follows the open folder", "Shows the folder you are in among the folders on the left, and opens those on the way to it.", Seen(explorer.TreeFollows, on => explorer.TreeFollows = on));
         Card(page, "\uE8FD", "Views of single folders", "OddExplorer remembers how you look at each folder.", Press("Forget", ForgetViews));
 
         Section(page, "Opening");
         Card(page, "\uE737", "Open the tabs of last time", "Otherwise it starts with your drives and folders.", Switch(explorer.KeepTabs, on => explorer.KeepTabs = on));
+        Card(page, "\uE8B0", "Open with one click", "Otherwise one click chooses and two open.", Seen(explorer.OpenWithOneClick, on => explorer.OpenWithOneClick = on));
+        Card(page, "\uE74A", "Go up with a double click", "Two clicks beside the files go to the folder above.", Seen(explorer.UpWithDoubleClick, on => explorer.UpWithDoubleClick = on));
         if (Shell.DefaultForFolders.IsPossible)
-            Card(page, "\uE8A7", "Open folders of other apps", OperatingSystem.IsWindows() ? "Folders that you or other apps open come here, and not to File Explorer. Turned off, everything is as it was." : "Folders that you or other apps open come here. Turned off, everything is as it was.", DefaultSwitch());
+            Card(page, "\uE8A7", "Open folders of other apps", OperatingSystem.IsWindows() ? "Folders that you or other apps open come here, and not to File Explorer. Win+E too. Turned off, everything is as it was." : "Folders that you or other apps open come here. Turned off, everything is as it was.", DefaultSwitch());
 
         Section(page, "Safety");
         Card(page, "\uE73E", "Check copies", "Reads every copy back and compares it. It takes longer. When something moves to another drive, this is always done.", Switch(explorer.CheckCopies, on => explorer.CheckCopies = on));

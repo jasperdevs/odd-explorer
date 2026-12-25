@@ -31,7 +31,7 @@ Made from the commands themselves. Don't edit it by hand.
 | [`facts`](#facts) | Shows what the window shows about a file: size, dates, length, camera, and more. |
 | [`text`](#text) | Writes the words that are in documents, PDF files, and other texts. |
 | [`places`](#places) | Lists drives with their free space, favorites, cloud folders, and the network. |
-| [`eject`](#eject) | Makes it safe to take a drive out. |
+| [`eject`](#eject) | Makes it safe to take a drive out, or disconnects a network drive. |
 | [`open`](#open) | Opens folders in the window, and files with their app. The only command that opens a window. |
 | [`quit`](#quit) | Closes OddExplorer, also where it waits for its shortcut. |
 | [`index`](#index) | Shows what is in the list of your files, or brings it up to date with build. |
@@ -631,7 +631,7 @@ oddexplorer places --kind drive --json
 
 ## eject
 
-Makes it safe to take a drive out.
+Makes it safe to take a drive out, or disconnects a network drive.
 
 ```
 oddexplorer eject DRIVE

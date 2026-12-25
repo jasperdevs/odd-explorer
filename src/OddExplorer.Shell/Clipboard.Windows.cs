@@ -13,13 +13,13 @@ internal static unsafe class WindowsClipboard
     internal struct Medium { public uint Kind; public nint Global, Owner; }
 
     [DllImport("ole32")] private static extern int OleGetClipboard(nint* data);
-    [DllImport("ole32")] private static extern void ReleaseStgMedium(Medium* medium);
+    [DllImport("ole32")] internal static extern void ReleaseStgMedium(Medium* medium);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern uint RegisterClipboardFormatW(string name);
     [DllImport("kernel32")] private static extern nint GlobalAlloc(uint flags, nuint size);
     [DllImport("kernel32")] private static extern nint GlobalFree(nint memory);
-    [DllImport("kernel32")] private static extern void* GlobalLock(nint memory);
-    [DllImport("kernel32")] private static extern bool GlobalUnlock(nint memory);
-    [DllImport("kernel32")] private static extern nuint GlobalSize(nint memory);
+    [DllImport("kernel32")] internal static extern void* GlobalLock(nint memory);
+    [DllImport("kernel32")] internal static extern bool GlobalUnlock(nint memory);
+    [DllImport("kernel32")] internal static extern nuint GlobalSize(nint memory);
 
     internal static void TellSourceItWasMoved()
     {
@@ -39,8 +39,14 @@ internal static unsafe class WindowsClipboard
     /// </summary>
     internal static bool TellSourceItWasMoved(Com data) => Set(data, "Paste Succeeded", [2, 0, 0, 0]);
 
-    private static Format FormatOf(string name) =>
-        new() { Id = name == FileClipboardFormats.WindowsFiles ? (ushort)15 : (ushort)RegisterClipboardFormatW(name), Aspect = 1, Index = -1, Medium = 1 };
+    /// <summary>These two have a number of their own, like the files, and no name.</summary>
+    internal const string Bitmap = "DeviceIndependentBitmap", Unicode = "UnicodeText";
+
+    internal static Format FormatOf(string name) => new()
+    {
+        Id = name switch { FileClipboardFormats.WindowsFiles => 15, Bitmap => 8, Unicode => 13, _ => (ushort)RegisterClipboardFormatW(name) },
+        Aspect = 1, Index = -1, Medium = 1
+    };
 
     internal static bool Set(Com data, string name, byte[] bytes)
     {
@@ -60,10 +66,16 @@ internal static unsafe class WindowsClipboard
     {
         if (data.IsNull) return null; // another program has it open right now
         var format = FormatOf(name);
-        Medium medium;
+        Medium medium = default;
         if (((delegate* unmanaged<nint, Format*, Medium*, int>)data[3])(data.Pointer, &format, &medium) < 0) return null;
-        byte[] bytes = new Span<byte>(GlobalLock(medium.Global), (int)GlobalSize(medium.Global)).ToArray();
-        GlobalUnlock(medium.Global);
+        byte[]? bytes = null;
+        // Programs answer with other things than they were asked for.
+        void* start = medium.Kind == 1 && medium.Global != 0 && GlobalSize(medium.Global) < int.MaxValue ? GlobalLock(medium.Global) : null;
+        if (start != null)
+        {
+            bytes = new Span<byte>(start, (int)GlobalSize(medium.Global)).ToArray();
+            GlobalUnlock(medium.Global);
+        }
         ReleaseStgMedium(&medium);
         return bytes;
     }

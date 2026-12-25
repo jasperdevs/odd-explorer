@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 
 namespace OddExplorer.Files.Tests;
@@ -69,7 +70,7 @@ public class TrashTests
 
         // And with jobs: delete, replace, undo, redo.
         var jobs = new FileJobs(new FileJobsOptions { JournalFolder = temp["journal"] });
-        void Fine(Job? job) { Assert.True(job!.Completion.Wait(60_000)); Assert.True(job.State == JobState.Done, $"{job.Kind}: {job.State} {job.Question} {string.Join("; ", job.Problems)}"); }
+        void Fine(Job? job) { Assert.True(Fair.Wait(job!.Completion, 60)); Assert.True(job.State == JobState.Done, $"{job.Kind}: {job.State} {job.Question} {string.Join("; ", job.Problems)}"); }
         temp.File("a", "new a"); temp.File("to/a", "old a"); temp.File("d/x/y", "y");
         Fine(jobs.Copy([temp["a"]], temp["to"], new JobOptions(Choice.Replace)));
         Fine(jobs.Delete([temp["d"], temp["a"]]));
@@ -97,6 +98,141 @@ public class TrashTests
         }
         Fine(jobs.Undo());
         Assert.Equal(("q", "r"), (temp.Text("p/q"), temp.Text("p/r")));
+        jobs.DisposeAsync().AsTask().Wait();
+    }
+
+    /// <summary>
+    /// Many small files, as when 2,000 are copied and that is undone. The shell gets them together, and still each one is known by itself: one that is
+    /// in use is told alone, and what was taken away before "Cancel" comes back.
+    /// </summary>
+    [Fact]
+    public void The_real_trash_takes_many_at_once()
+    {
+        if (Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_TRASH") != "1") Assert.Skip("Only with ODDEXPLORER_TEST_TRASH=1, never on a computer that somebody uses");
+        int count = OperatingSystem.IsMacOS() ? 200 : 2000;
+        using var temp = AtHome();
+        var jobs = new FileJobs(new FileJobsOptions { JournalFolder = temp["journal"] });
+        jobs.Ready.Wait();
+        Job Run(string what, Job? job)
+        {
+            var clock = Stopwatch.StartNew();
+            Assert.True(Fair.Wait(job!.Completion, 200), $"{what}: {job.State} {job.Question}");
+            TestContext.Current.TestOutputHelper!.WriteLine($"{count:N0} files, {what}: {clock.Elapsed.TotalSeconds:0.0} s");
+            return job;
+        }
+        void Fine(string what, Job? job) { Run(what, job); Assert.True(job!.State == JobState.Done, $"{what}: {string.Join("; ", job.Problems.Take(5))}"); }
+        for (int i = 0; i < count; i++) temp.File($"from/{i}", "text " + i);
+        string[] all = [.. temp.Names("from").Select(n => temp["from/" + n])];
+        temp.Folder("to");
+        Fine("copied", jobs.Copy(all, temp["to"]));
+        var since = Stopwatch.StartNew();
+        Fine("copy undone", jobs.Undo());
+        if (OperatingSystem.IsWindows()) Assert.True(since.Elapsed.TotalSeconds < 30, $"{since.Elapsed.TotalSeconds:0} s");
+        Assert.Empty(temp.Names("to"));
+        Fine("copied again", jobs.Redo());
+        Assert.Equal(temp.Tree("from"), temp.Tree("to"));
+
+        if (OperatingSystem.IsWindows())
+        {
+            Job delete;
+            using (new FileStream(temp["to/700"], FileMode.Open, FileAccess.Read, FileShare.None)) delete = Run("deleted, but one", jobs.Delete([.. all.Select(f => temp["to/" + Path.GetFileName(f)])]));
+            Assert.Equal((temp["to/700"], ProblemKind.Locked), (Assert.Single(delete.Problems).Path, delete.Problems[0].Kind));
+            Assert.Equal(["700"], temp.Names("to"));
+        }
+        else Fine("deleted", jobs.Delete([.. all.Select(f => temp["to/" + Path.GetFileName(f)])]));
+        Fine("deletion undone", jobs.Undo());
+        Assert.Equal(temp.Tree("from"), temp.Tree("to"));
+
+        var cut = jobs.Delete([.. all.Select(f => temp["to/" + Path.GetFileName(f)])]);
+        while (cut.ItemsDone < count / 10 && !cut.IsFinished) Thread.Sleep(1);
+        cut.Cancel();
+        Run("canceled", cut);
+        Assert.Equal(JobState.Canceled, cut.State);
+        Assert.InRange(temp.Names("to").Length, 1, count - 1);
+        Fine("what was deleted before that, undone", jobs.Undo());
+        Assert.Equal(temp.Tree("from"), temp.Tree("to"));
+        jobs.DisposeAsync().AsTask().Wait();
+    }
+
+    /// <summary>Gives the same as the shell of Windows does: one that does not go stops the others for a moment, and is left alone.</summary>
+    private sealed class Together(ITrash trash) : ITrash
+    {
+        public readonly List<string> Alone = [];
+        public readonly HashSet<string> Refuses = [];
+        public TrashedItem? Put(string path) { Alone.Add(Path.GetFileName(path)); return Refuses.Contains(Path.GetFileName(path)) ? null : trash.Put(path); }
+        public void PutAll(IReadOnlyList<string> paths, Func<int, bool> ready, Action<int, TrashedItem> went)
+        {
+            for (int n = 0; n < paths.Count; n++)
+                if (ready(n) && !Refuses.Contains(Path.GetFileName(paths[n])) && trash.Put(paths[n]) is { } item) went(n, item);
+        }
+        public void Restore(TrashedItem item, string to) => trash.Restore(item, to);
+        public IReadOnlyList<TrashedItem> List() => trash.List();
+        public void Remove(TrashedItem item) => trash.Remove(item);
+        public void Empty() => trash.Empty();
+        public bool Works(string path) => trash.Works(path);
+    }
+
+    [Fact]
+    public void Many_go_together_and_only_the_others_are_asked_about()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        var trash = new Together(bench.Trash);
+        var jobs = new FileJobs(new FileJobsOptions { JournalFolder = temp["_journal"], Trash = trash, Disk = bench.Disk });
+        for (int i = 0; i < 10; i++) temp.File($"from/{i}", "text " + i);
+        string[] all = [.. Enumerable.Range(0, 10).Select(i => temp[$"from/{i}"])];
+        temp.Folder("to");
+
+        // Undo of a copy: one of the ten was changed since, so nothing goes at all.
+        bench.Fine(jobs.Copy(all, temp["to"]));
+        var before = temp.Tree("to");
+        temp.File("to/7", "my own work");
+        Assert.Equal(temp["to/7"], Assert.Single(bench.Run(jobs.Undo()!).Problems, p => p.Kind == ProblemKind.Changed).Path);
+        Assert.Equal(10, temp.Names("to").Length);
+        Directory.Delete(temp["to"], true); temp.Folder("to");
+
+        bench.Fine(jobs.Copy(all, temp["to"]));
+        bench.Fine(jobs.Undo());
+        Assert.Empty(temp.Names("to"));
+        Assert.Empty(trash.Alone);
+        bench.Fine(jobs.Redo());
+        Assert.Equal(before, temp.Tree("to"));
+
+        // One is changed in the very moment in which the others go.
+        bool changed = false;
+        bench.Disk.Fault = (step, path) => { if (step == "rename" && !changed && Path.GetFileName(path) == "9") { changed = true; File.WriteAllText(temp["to/4"], "my own work"); } return null; };
+        var undo = bench.Run(jobs.Undo()!);
+        bench.Disk.Fault = null;
+        Assert.True(changed);
+        Assert.Equal((temp["to/4"], ProblemKind.Changed), (Assert.Single(undo.Problems).Path, undo.Problems[0].Kind));
+        Assert.Equal(["4"], temp.Names("to"));
+        Assert.Equal("my own work", temp.Text("to/4"));
+
+        // Delete: one is refused and somebody is asked, for that one alone.
+        trash.Refuses.Add("3");
+        bench.Fine(jobs.Delete(all), q => { Assert.Equal((QuestionKind.CannotTrash, all[3], 0), (q.Kind, q.SourcePath, q.MoreLikeThis)); return Choice.Skip; });
+        Assert.Equal(["3"], trash.Alone);
+        Assert.Equal(["3"], temp.Names("from"));
+        bench.Fine(jobs.Undo());
+        Assert.Equal(10, temp.Names("from").Length);
+
+        // Canceled in the middle: what went is known, and what did not is left to do.
+        trash.Refuses.Clear();
+        Job? cut = null;
+        using var known = new ManualResetEventSlim();
+        bench.Disk.Fault = (step, path) => { if (step == "rename" && Path.GetFileName(path) == "5" && path.Contains("from")) { known.Wait(); cut!.Cancel(); } return null; };
+        cut = jobs.Delete(all);
+        known.Set();
+        bench.Run(cut);
+        bench.Disk.Fault = null;
+        Assert.Equal(JobState.Canceled, cut.State);
+        Assert.Equal(["6", "7", "8", "9"], temp.Names("from"));
+        bench.Fine(cut.Retry());
+        Assert.Empty(temp.Names("from"));
+        bench.Fine(jobs.Undo());
+        bench.Fine(jobs.Undo());
+        Assert.Equal("text 5", temp.Text("from/5"));
+        Assert.Equal(10, temp.Names("from").Length);
         jobs.DisposeAsync().AsTask().Wait();
     }
 

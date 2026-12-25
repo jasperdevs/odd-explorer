@@ -13,12 +13,15 @@ internal sealed unsafe partial class RecycleBin : ITrash
 {
     private static readonly WindowsDisk Disk = new();
 
-    public bool Works(string path)
+    public bool Works(string path) => Works(path, []);
+
+    /// <param name="known">The settings of the drives, when many are asked about.</param>
+    private static bool Works(string path, Dictionary<string, (bool Off, long Largest)> known)
     {
         if (!IsPlain(path)) return false;
         string root = Paths.Root(path);
-        if (Win.GetDriveType(root) != 3) return false;   // sticks, network, discs have none
-        var (off, largest) = Settings(root);
+        if (!known.TryGetValue(root, out var settings)) known[root] = settings = Win.GetDriveType(root) != 3 ? (true, 0) : Settings(root);   // sticks, network, discs have none
+        var (off, largest) = settings;
         if (off) return false;
         long size = 0;
         var folders = new Stack<string>();
@@ -75,25 +78,7 @@ internal sealed unsafe partial class RecycleBin : ITrash
         var before = Disk.Need(path);
         var began = DateTime.UtcNow.AddSeconds(-2);
         var sink = new Sink(path);
-        int failed = OnShellThread(() =>
-        {
-            var operation = (IFileOperation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("3ad05575-8857-4850-9277-11b85bdb8e09"))!)!;
-            object? item = null;
-            try
-            {
-                // No windows, no sounds, no questions; to the bin; and not also the "page_files" folder that belongs to a "page.htm".
-                operation.SetOperationFlags(0x4 | 0x10 | 0x200 | 0x400 | 0x40 | 0x2000 | 0x80000 | 0x100000);
-                var kind = typeof(IShellItem).GUID;
-                int result = SHCreateItemFromParsingName(path, 0, kind, out nint pointer);
-                if (result < 0) return result;
-                item = Marshal.GetObjectForIUnknown(pointer);
-                Marshal.Release(pointer);
-                operation.DeleteItem((IShellItem)item, sink);
-                return operation.PerformOperations();
-            }
-            catch (COMException e) { return e.HResult; }
-            finally { if (item != null) Marshal.FinalReleaseComObject(item); Marshal.FinalReleaseComObject(operation); }
-        });
+        int failed = OnShellThread(() => Delete([sink]));
         if (sink.NewPath != null && Disk.Look(path) is not { } still) return new TrashedItem(sink.NewPath, path, DateTime.UtcNow, before.Entry);
         if (sink.Refused) return null;
         // It is gone, and the shell did not say where to: the bin itself knows.
@@ -105,6 +90,79 @@ internal sealed unsafe partial class RecycleBin : ITrash
         if ((code & 0xFFFF0000) == 0x80070000) throw WindowsDisk.Error(code & 0xFFFF, path, true);
         return null;
     }
+
+    /// <summary>One job of the shell for all of them, on its thread. Below zero: what went wrong with the whole of it.</summary>
+    private static int Delete(IReadOnlyList<Sink> sinks)
+    {
+        var operation = (IFileOperation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("3ad05575-8857-4850-9277-11b85bdb8e09"))!)!;
+        var items = new List<object>();
+        bool isEmpty = true;
+        try
+        {
+            // No windows, no sounds, no questions; to the bin; and not also the "page_files" folder that belongs to a "page.htm".
+            operation.SetOperationFlags(0x4 | 0x10 | 0x200 | 0x400 | 0x40 | 0x2000 | 0x80000 | 0x100000);
+            var kind = typeof(IShellItem).GUID;
+            // The shell takes 5 ms and more to understand a whole path, and 0.2 ms for a name in a folder that it has already.
+            var folders = new Dictionary<string, (nint Item, int Result)>();
+            foreach (var sink in sinks)
+            {
+                string parent = Paths.Parent(sink.Path)!;
+                if (!folders.TryGetValue(parent, out var folder))
+                {
+                    folder.Result = SHCreateItemFromParsingName(parent, 0, kind, out folder.Item);
+                    folders[parent] = folder;
+                    if (folder.Result >= 0) { items.Add(Marshal.GetObjectForIUnknown(folder.Item)); Marshal.Release(folder.Item); }
+                }
+                nint pointer = 0;
+                int result = folder.Result < 0 ? folder.Result : SHCreateItemFromRelativeName(folder.Item, Paths.Name(sink.Path), 0, kind, out pointer);
+                if (result < 0) { sink.Result = result; continue; }
+                object item = Marshal.GetObjectForIUnknown(pointer);
+                Marshal.Release(pointer);
+                items.Add(item);
+                isEmpty = false;
+                operation.DeleteItem((IShellItem)item, sink);
+            }
+            return isEmpty ? sinks[0].Result : operation.PerformOperations();
+        }
+        catch (COMException e) { return e.HResult; }
+        finally { foreach (object item in items) Marshal.FinalReleaseComObject(item); Marshal.FinalReleaseComObject(operation); }
+    }
+
+    /// <summary>
+    /// A job of the shell costs far more than a file in it (30 ms and more), so many go into one. The shell stops all of it at the first one that
+    /// does not go: that one is left out, and the rest gets a new job.
+    /// </summary>
+    public void PutAll(IReadOnlyList<string> paths, Func<int, bool> ready, Action<int, TrashedItem> went)
+    {
+        const int most = 500;
+        var known = new Dictionary<string, (bool, long)>();
+        for (int start = 0, inVain = 0; start < paths.Count && inVain < 5; start += most)
+        {
+            var left = new List<int>();
+            for (int n = start; n < Math.Min(start + most, paths.Count); n++)
+                try { if (Works(paths[n], known)) left.Add(n); } catch (DiskException) { }
+            while (left.Count > 0 && inVain < 5)
+            {
+                var began = DateTime.UtcNow.AddSeconds(-2);
+                var sinks = left.Select(n => new Sink(paths[n]) { Ready = () => ready(n), Went = item => went(n, item) }).ToList();
+                OnShellThread(() => Delete(sinks));
+                // Gone, but the shell has not said so, or not where to: the bin itself knows.
+                IReadOnlyList<TrashedItem>? bin = null;
+                foreach (var sink in sinks)
+                    if (sink is { IsTold: false, Before: { } before } && IsGone(sink.Path))
+                    {
+                        if (sink.NewPath != null) sink.Tell(new TrashedItem(sink.NewPath, sink.Path, DateTime.UtcNow, before.Entry));
+                        else if ((bin ??= List()).Where(t => t.From == sink.Path && t.DeletedUtc >= began).MaxBy(t => t.DeletedUtc) is { } found) sink.Tell(found);
+                    }
+                foreach (var sink in sinks) sink.Error?.Throw();
+                int stopper = sinks.FindIndex(s => !s.IsTold);
+                inVain = sinks.Any(s => s.IsTold) ? 0 : inVain + 1;
+                left = [.. left.Where((_, i) => !sinks[i].IsTold && i != stopper)];
+            }
+        }
+    }
+
+    private static bool IsGone(string path) { try { return Disk.Look(path) == null; } catch (DiskException) { return false; } }
 
     /// <summary>The shell wants a thread of its own kind.</summary>
     internal static T OnShellThread<T>(Func<T> work)
@@ -180,30 +238,62 @@ internal sealed unsafe partial class RecycleBin : ITrash
     }
 
     [LibraryImport("shell32", StringMarshalling = StringMarshalling.Utf16)] private static partial int SHCreateItemFromParsingName(string path, nint context, in Guid kind, out nint item);
+    [LibraryImport("shell32", StringMarshalling = StringMarshalling.Utf16)] private static partial int SHCreateItemFromRelativeName(nint folder, string name, nint context, in Guid kind, out nint item);
     [LibraryImport("shell32", StringMarshalling = StringMarshalling.Utf16, EntryPoint = "SHEmptyRecycleBinW")] private static partial int SHEmptyRecycleBin(nint window, string? root, uint flags);
 
     /// <summary>Windows tells what it is about to do, and may be stopped.</summary>
     private sealed class Sink(string path) : IFileOperationProgressSink
     {
+        public string Path => path;
         public string? NewPath;
         public bool Refused;
         public int Result;
         private const int Stop = unchecked((int)0x80004004);
 
+        // The rest is for one of many.
+        public Func<bool>? Ready;
+        public Action<TrashedItem>? Went;
+        public bool IsTold { get; private set; }
+        /// <summary>As it was when it was about to go. null: it has not come so far.</summary>
+        public Info? Before { get; private set; }
+        /// <summary>No exception may go through the shell.</summary>
+        public System.Runtime.ExceptionServices.ExceptionDispatchInfo? Error { get; private set; }
+
         public int PreDeleteItem(uint flags, IShellItem item)
         {
             // 0x80: it is going to be recycled. And it must be the very file that was meant.
             string? about = PathOf(item);
-            if ((flags & 0x80) != 0 && (about == null || about.Equals(path, StringComparison.OrdinalIgnoreCase) || about.StartsWith(path + "\\", StringComparison.OrdinalIgnoreCase))) return 0;
+            if ((flags & 0x80) != 0 && (about == null || about.Equals(path, StringComparison.OrdinalIgnoreCase) || about.StartsWith(path + "\\", StringComparison.OrdinalIgnoreCase)) && MayGo()) return 0;
             Refused = true;
             return Stop;
+        }
+
+        private bool MayGo()
+        {
+            if (Ready == null || Before != null) return true;
+            try
+            {
+                if (!Ready()) return false;
+                Before = Disk.Need(path);
+                return true;
+            }
+            catch (DiskException) { return false; }
+            catch (Exception e) { Error = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e); return false; }
         }
 
         public int PostDeleteItem(uint flags, IShellItem item, int result, IShellItem? newItem)
         {
             if (result < 0) Result = result;
             else if (newItem != null && (PathOf(item) is not { } about || about.Equals(path, StringComparison.OrdinalIgnoreCase))) NewPath = PathOf(newItem);
-            return 0;
+            if (NewPath != null && Before is { } before && IsGone(path)) Tell(new TrashedItem(NewPath, path, DateTime.UtcNow, before.Entry));
+            return Error == null ? 0 : Stop;
+        }
+
+        public void Tell(TrashedItem gone)
+        {
+            if (IsTold || Went == null) return;
+            IsTold = true;
+            try { Went(gone); } catch (Exception e) { Error = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e); }
         }
 
         private static string? PathOf(IShellItem item)
@@ -310,6 +400,27 @@ internal sealed class WindowsShortcuts : IShortcuts
             });
         }
         catch (Exception e) when (e is COMException or ArgumentException or UnauthorizedAccessException) { throw new IOException(e.Message, e); }
+    }
+
+    /// <summary>What is written in it. Nothing is looked for when it is not there anymore: that can take a minute.</summary>
+    internal static unsafe string? Read(string path)
+    {
+        try
+        {
+            return RecycleBin.OnShellThread(() =>
+            {
+                object link = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"))!)!;
+                try
+                {
+                    ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(path, 0);
+                    char* text = stackalloc char[1024];
+                    ((IShellLink)link).GetPath((nint)text, 1024, 0, 0);
+                    return new string(text) is { Length: > 0 } target ? target : null;
+                }
+                finally { Marshal.FinalReleaseComObject(link); }
+            });
+        }
+        catch (Exception e) when (e is COMException or ArgumentException or UnauthorizedAccessException or IOException) { return null; }
     }
 
     [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

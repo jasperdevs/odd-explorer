@@ -30,7 +30,7 @@ internal sealed partial class ItemsView
         protected override string GetClassNameCore() => nameof(ItemsView);
         // The element has the name of what is chosen, for the systems that only read that.
         protected override string GetNameCore() => Words.T("Files");
-        protected override List<AutomationPeer> GetChildrenCore() => [.. view._cells.OrderBy(pair => pair.Key).Select(pair => CreatePeerForElement(pair.Value)).Where(peer => peer is not null)];
+        protected override List<AutomationPeer> GetChildrenCore() => [.. view._header.IsVisible ? [CreatePeerForElement(view._header)] : Array.Empty<AutomationPeer>(), .. view._cells.OrderBy(pair => pair.Key).Select(pair => CreatePeerForElement(pair.Value)).Where(peer => peer is not null)];
         public override object GetPattern(PatternInterface pattern) => pattern == PatternInterface.Selection ? this : base.GetPattern(pattern);
         public bool CanSelectMultiple => true;
         public bool IsSelectionRequired => false;

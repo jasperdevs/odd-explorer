@@ -8,6 +8,9 @@ public sealed class ExplorerSettings
     public bool FoldersFirst { get; set; } = !OperatingSystem.IsMacOS();
     public bool ShowSidebar { get; set; } = true;
     public int SidebarWidth { get; set; } = 220;
+
+    /// <summary>The folder that is open is always shown among the folders of the sidebar.</summary>
+    public bool TreeFollows { get; set; }
     public bool ShowPreview { get; set; }
     public int PreviewWidth { get; set; } = 280;
 
@@ -16,6 +19,12 @@ public sealed class ExplorerSettings
     public bool AskBeforeDelete { get; set; }
     public bool CheckCopies { get; set; } = true;
     public bool ShowFolderSizes { get; set; } = true;
+    public bool SmallRows { get; set; }
+    public bool ShowCheckBoxes { get; set; }
+    public bool OpenWithOneClick { get; set; }
+
+    /// <summary>A double click beside the files goes to the folder above.</summary>
+    public bool UpWithDoubleClick { get; set; }
 
     /// <summary>How a folder looks that nobody changed.</summary>
     public ViewSettings Standard { get; set; } = new();

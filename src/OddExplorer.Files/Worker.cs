@@ -226,10 +226,18 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             job.SetState(JobState.Running);
         }
         Choice? forAll = null;
+        var gone = new HashSet<int>();
+        if (!forever)
+        {
+            _rest = items.Where((_, n) => !gone.Contains(n));
+            PutTogether([.. items.Select(i => i.Source)], n => _disk.Look(items[n].Source) != null, n => gone.Add(n));
+        }
         for (int i = 0; i < items.Count; i++)
         {
+            if (gone.Contains(i)) continue;
             var item = items[i];
-            _rest = items.Skip(i);
+            int from = i;
+            _rest = items.Where((_, n) => n >= from && !gone.Contains(n));
             job.Check();
             job.CurrentPath = item.Source;
             try
@@ -251,7 +259,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
                 var choice = forAll ?? Choice.Skip;
                 if (forAll == null || works)
                 {
-                    int more = items.Skip(i + 1).Count(o => !Works(o.Source));
+                    int more = items.Where((o, n) => n > from && !gone.Contains(n) && !Works(o.Source)).Count();
                     var reply = job.Ask(new Question(QuestionKind.CannotTrash, info.Entry, item.Source, null, null, null, more));
                     choice = reply.Choice == Choice.Continue ? Choice.Continue : Choice.Skip;
                     if (reply.ForAll && !works) forAll = choice;
@@ -267,6 +275,29 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             catch (IOException e) { Fail(e, item.Source, item); }
         }
         _rest = [];
+    }
+
+    /// <summary>To the trash, as many as go without a word. All others are still there, and are asked about or told one by one.</summary>
+    private void PutTogether(IReadOnlyList<string> paths, Func<int, bool> isRight, Action<int> gone)
+    {
+        if (paths.Count < 2) return;
+        try
+        {
+            _trash.PutAll(paths, n =>
+            {
+                job.Check();
+                try { if (!isRight(n)) return false; } catch (DiskException) { return false; }
+                job.CurrentPath = paths[n];
+                journal.AboutToTrash(paths[n]);
+                return true;
+            }, (n, item) =>
+            {
+                Record(Done.Trashed(paths[n], item));
+                gone(n);
+                job.Progress(1, 0);
+            });
+        }
+        catch (IOException) { }
     }
 
     private bool Works(string path) { try { return _trash.Works(path); } catch (IOException) { return false; } }
@@ -597,9 +628,18 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
 
         job.Items = step.Actions.Count;
         job.SetState(JobState.Running);
+        int tried = step.Actions.Count;
         for (int i = step.Actions.Count - 1; i >= 0; i--)
         {
             job.Check();
+            if (i < tried && step.Actions[i].What is Did.Made or Did.Restored)
+            {
+                int top = i;
+                for (tried = i; tried > 0 && step.Actions[tried - 1].What is Did.Made or Did.Restored;) tried--;
+                var row = Enumerable.Range(tried, top - tried + 1).Reverse().Select(n => step.Actions[n]).Select(a => a.What == Did.Made ? a : a with { Path = a.Other! }).ToList();
+                PutTogether([.. row.Select(a => a.Path)], n => MadeTrouble(row[n]) == null, n => { Undone.Add(top - n); journal.Undid(top - n); });
+            }
+            if (Undone.Contains(i)) continue;
             var done = step.Actions[i];
             if (lost.Contains(i)) { Lost.Add(i); Undone.Add(i); journal.Undid(i); continue; }   // said above, once
             job.CurrentPath = done.Path;

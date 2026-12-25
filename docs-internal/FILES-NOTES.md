@@ -76,7 +76,10 @@ The window and the commands may run at once. The files in the journal folder are
 - When an app dies, any other one sorts out what it left: within about 2 s when it is running, or at its start. Order: the diary first
   (`Recover`), then the claims (`FreeClaims`). New steps are written before old files go: cut in between there is one too many, and the token tells.
 - The system closes the files of a killed app a moment later. Who starts just then looks again for up to 0.25 s, only when another app is at work.
-- The newest is taken back first, whoever has it: an older step waits until all newer claimed ones are done (`WaitForNewer`).
+- The newest is taken back first, whoever has it: an older step waits until all newer claimed ones are done (`WaitForNewer`). There is one order
+  for all apps, so nobody waits in a circle.
+- A claimed file that cannot be deleted or given back, because a scanner has it open for longer than 0.1 s, is tried again until it works
+  (`Shelf.PayDebts`). Before that, other apps waited for it until this one was closed.
 
 ## A stick that somebody has prepared
 
@@ -112,6 +115,11 @@ xunit.v3, an executable. The usual run takes about a minute. `StepTests` do each
 step fails, is the last one before the app is killed (before and after the step), or loses the drive. `RandomTests` do random work with
 random faults: every file has its own content, and none may be gone unless a question said so. `KillTests` really kill a child process,
 also one that undoes while a window does the same. `SharedTests` have two apps in one folder, and let one die at any step.
+
+The tests run at low priority. When other programs use the whole processor, their threads are ready to run but wait seconds for a turn, and the
+whole run takes 5 to 10 minutes instead of 1 to 2. That is no hang. So limits are in `Fair` seconds, which only count while our threads get
+their turn, and a job that takes too long tells its last steps (`FaultDisk.Trail`). To tell the two apart from outside, look at the threads of the
+process: `Ready` is waiting for the processor, `Wait` is waiting for something else.
 
 | Variable | |
 |---|---|

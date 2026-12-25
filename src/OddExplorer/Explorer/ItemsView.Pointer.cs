@@ -16,10 +16,23 @@ internal enum DropWish { Copy, Move, Link, Ask }
 internal sealed partial class ItemsView
 {
     private Point? _pressedAt;
-    private bool _chooseOnRelease, _dragsBand, _rightDrag;
+    private bool _chooseOnRelease, _renameOnRelease, _dragsBand, _bandAdds, _rightDrag;
+    private int _pressedRow = -1;
     private HashSet<Item> _beforeBand = [];
     private readonly DispatcherTimer _scrollOn = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(30) };
     private double _scrollBy;
+    private readonly DispatcherTimer _renames = new();
+    private long _focusedAt;
+    private int _wheel;
+
+    /// <summary>As someone chose it in the settings.</summary>
+    public bool OpensWithOneClick { get; set; }
+
+    /// <summary>A second, slower click on the name of a chosen file: it gets another name.</summary>
+    public event Action? RenameRequested;
+
+    /// <summary>A double click where there is no file.</summary>
+    public event Action? EmptyDoubleClicked;
 
     /// <summary>What this app drags now. Files of its own know that they are not coming from somewhere else.</summary>
     public static IReadOnlyList<string>? Dragged { get; private set; }
@@ -49,20 +62,72 @@ internal sealed partial class ItemsView
         };
         _canvas.LostMouseCapture += (_, _) => EndBand();
         _scrollOn.Tick += (_, _) => _scroller.ScrollToVerticalOffset(_scroller.VerticalOffset + _scrollBy);
-        Unloaded += (_, _) => _scrollOn.Stop();
+        Unloaded += (_, _) => { _scrollOn.Stop(); _renames.Stop(); };
+        _renames.Tick += (_, _) =>
+        {
+            _renames.Stop();
+            if (IsKeyboardFocusWithin && !IsRenaming)
+                RenameRequested?.Invoke();
+        };
+        GotKeyboardFocus += (_, _) => _focusedAt = _focusedAt == 0 ? Environment.TickCount64 : _focusedAt;
+        LostKeyboardFocus += (_, _) => { if (!IsKeyboardFocusWithin) { _focusedAt = 0; _renames.Stop(); } };
+        PreviewMouseWheel += (_, e) =>
+        {
+            _renames.Stop();
+            if (Keyboard.Modifiers != ModifierKeys.Control)
+                return;
+            e.Handled = true;
+            // A touchpad sends many small steps.
+            _wheel = Math.Sign(_wheel) == -Math.Sign(e.Delta) ? e.Delta : _wheel + e.Delta;
+            for (; Math.Abs(_wheel) >= 120; _wheel -= Math.Sign(_wheel) * 120)
+                Resize(Math.Sign(_wheel));
+        };
+    }
+
+    /// <summary>Larger or smaller, in the steps that there are: rows, a list, and four sizes of pictures.</summary>
+    public void Resize(int by)
+    {
+        if (_view.Resized(by) is { } other)
+            ViewChanged?.Invoke(other);
     }
 
     private void Pressed(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
         _byKeyboard = false;
+        _renames.Stop();
+        // A click that brings the window to the front is no wish for another name.
+        bool wasHere = _focusedAt > 0 && Environment.TickCount64 - _focusedAt > 300 && !IsRenaming;
         EndRename(true);
         Focus();
         var at = e.GetPosition(_canvas);
         int row = RowAt(at);
         var held = Keyboard.Modifiers;
         bool shift = (held & ModifierKeys.Shift) != 0, control = (held & ModifierKeys.Control) != 0;
-        if (e.ClickCount == 2 && row >= 0 && !shift)
+        _renameOnRelease = false;
+        if (row < 0 && HeadingAt(at) is { } heading)
+        {
+            // The arrow and a double click close a group and open it, a click on its name chooses everything in it.
+            if (heading.OnArrow || e.ClickCount == 2 || heading.Group.IsClosed)
+                Fold(heading.Group);
+            else
+                Select(GroupItems(heading.Group), scroll: false);
+            return;
+        }
+
+        if (e.ClickCount == 2 && row < 0 && !shift && !control)
+        {
+            EmptyDoubleClicked?.Invoke();
+            return;
+        }
+
+        if (row >= 0 && _cells.TryGetValue(row, out var boxed) && boxed.IsOnBox(e.GetPosition(boxed)))
+        {
+            Choose(row, shift, add: true, scroll: false);
+            return;
+        }
+
+        if (e.ClickCount == 2 && row >= 0 && !shift && !OpensWithOneClick)
         {
             _pressedAt = null;
             _canvas.ReleaseMouseCapture();
@@ -84,12 +149,15 @@ internal sealed partial class ItemsView
         else if (_chosen.Contains(_shown.Items[row]) && !shift)
         {
             _chooseOnRelease = true; // it may be the start of dragging all of them
+            _renameOnRelease = wasHere && !control && _chosen.Count == 1 && e.ClickCount == 1 && _cells.TryGetValue(row, out var named) && named.IsOnName(e.GetPosition(named));
         }
         else
         {
             Choose(row, shift, control, scroll: false);
         }
 
+        _pressedRow = _dragsBand || shift || control ? -1 : row;
+        _bandAdds = shift;
         _beforeBand = shift || control ? [.. _chosen] : [];
         _canvas.CaptureMouse();
     }
@@ -111,7 +179,8 @@ internal sealed partial class ItemsView
         }
 
         _pressedAt = null;
-        _chooseOnRelease = false;
+        _chooseOnRelease = _renameOnRelease = false;
+        _pressedRow = -1;
         _canvas.ReleaseMouseCapture();
         Drag(right);
     }
@@ -127,7 +196,11 @@ internal sealed partial class ItemsView
         ScrollWhileOutside(to.Y < top ? to.Y - top : to.Y > bottom ? to.Y - bottom : 0);
 
         var inside = RowsBetween(frame.Top, frame.Bottom).Where(row => RectOf(row).IntersectsWith(frame)).Select(row => _shown.Items[row]).ToHashSet();
-        inside.SymmetricExceptWith(_beforeBand); // with Ctrl held it turns around what was chosen before
+        // With Shift it adds to what was chosen before, with Ctrl it turns that around.
+        if (_bandAdds)
+            inside.UnionWith(_beforeBand);
+        else
+            inside.SymmetricExceptWith(_beforeBand);
         if (inside.SetEquals(_chosen))
             return;
         _chosen.Clear();
@@ -157,18 +230,30 @@ internal sealed partial class ItemsView
     {
         bool wasBand = _band.Visibility == Visibility.Visible;
         int row = RowAt(e.GetPosition(_canvas));
-        bool choose = _chooseOnRelease && !wasBand && row >= 0;
-        _chooseOnRelease = false;
+        bool choose = _chooseOnRelease && !wasBand && row >= 0, rename = _renameOnRelease && !wasBand, open = OpensWithOneClick && !wasBand && row >= 0 && row == _pressedRow;
+        _chooseOnRelease = _renameOnRelease = false;
+        _pressedRow = -1;
         EndBand();
         _canvas.ReleaseMouseCapture();
         if (choose)
             Choose(row, false, (Keyboard.Modifiers & ModifierKeys.Control) != 0, scroll: false);
+        if (open)
+        {
+            OpenRequested?.Invoke([_shown.Items[row]], false);
+        }
+        else if (rename)
+        {
+            // Only now is it sure that no double click comes.
+            _renames.Interval = TimeSpan.FromMilliseconds(System.Windows.Forms.SystemInformation.DoubleClickTime + 50);
+            _renames.Start();
+        }
     }
 
     private void RightPressed(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
         _byKeyboard = false;
+        _renames.Stop();
         EndRename(true);
         Focus();
         int row = RowAt(e.GetPosition(_canvas));
@@ -247,7 +332,7 @@ internal sealed partial class ItemsView
         {
             var target = _dropAt;
             DropTarget(null);
-            if (FilesIn(e) is not { } files || Possible(e, Wish(target, files)) is not { } wish)
+            if (HeldIn(e) is not { } files || Possible(e, Wish(target, files)) is not { } wish)
             {
                 e.Effects = DragDropEffects.None;
                 return;
@@ -268,7 +353,7 @@ internal sealed partial class ItemsView
     private void Over(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (FilesIn(e) is not { } files)
+        if (HeldIn(e) is not { } files)
         {
             e.Effects = DragDropEffects.None;
             return;
@@ -296,9 +381,14 @@ internal sealed partial class ItemsView
         return alt || control && shift ? DropWish.Link : control ? DropWish.Copy : shift ? DropWish.Move : null;
     }
 
-    internal static DropWish? Possible(DragEventArgs e, DropWish? wish) => wish is { } sure ? Drops.Possible(sure, e.AllowedEffects, ours: Dragged is not null && !IsLent) : null;
+    internal static DropWish? Possible(DragEventArgs e, DropWish? wish) => wish is not { } sure ? null : Drops.Possible(sure, e.AllowedEffects, ours: Dragged is not null && !IsLent)
+        // Some browsers let an address only be linked to, and a link file is just that.
+        ?? ((e.AllowedEffects & DragDropEffects.Link) != 0 && HeldIn(e) is Loose ? DropWish.Link : null);
 
     internal static IReadOnlyList<string>? FilesIn(DragEventArgs e) => Dragged ?? (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) && e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] { Length: > 0 } files ? files : null);
+
+    /// <summary>Files, or something another program would make files of: see Loose.</summary>
+    internal static IReadOnlyList<string>? HeldIn(DragEventArgs e) => FilesIn(e) ?? Loose.In(e.Data);
 
     private void DropTarget(Item? item)
     {

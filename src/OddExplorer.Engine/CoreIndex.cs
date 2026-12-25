@@ -117,6 +117,100 @@ internal sealed class CoreIndex : IDisposable
             null, progress, cancel);
     }
 
+    /// <summary>
+    /// What was opened before, for ranking: every path with its points, or without points when it was only chosen
+    /// for some typed text. The whole list, given anew whenever it changes, with a number that a search names.
+    /// </summary>
+    public void Usage(long version, IReadOnlyCollection<(string Path, int? Points)> paths) =>
+        Border.Run("index_usage", new Question().Kept(_kept).Number(version)
+            .List(paths, static (ask, one) => Named(ask, one.Path).Yes(one.Points.HasValue).Number(one.Points ?? 0)));
+
+    /// <summary>What a search found: how many, the numbers of the best, and rows for the part that was asked for.</summary>
+    public sealed record Found(int Total, int Exact, bool UsedTypos, long Epoch, int[] Best, SearchRow[] Rows);
+
+    /// <summary>The words of a query that are looked for in names, as bytes: what is marked in a row.</summary>
+    internal static byte[][] Needles(ParsedQuery query)
+    {
+        var needles = new List<byte[]>();
+        foreach (QueryTerm term in query.TermList)
+        {
+            if (term.Negated || term.Kind is TermKind.Path or TermKind.Wildcard) continue;
+            byte[] folded = Folding.FoldToBytes(term.Text);
+            if (folded.Length > 0) needles.Add(folded);
+        }
+        return [.. needles];
+    }
+
+    /// <summary>
+    /// Searches. `keep` is how many of the best are kept and given by number; rows come for `options.First` and
+    /// `options.Count` of them. `contentPaths` are the files that hold the text asked for inside files, null when
+    /// none was asked for. `usage` names the list given to Usage (-1: none), `chosen` says which paths of that list
+    /// were picked for this text, and for how many points.
+    /// </summary>
+    public Found Search(ParsedQuery query, SearchOptions options, int threads, DateTime utcNow, IReadOnlyList<string>? contentPaths = null,
+        bool impossible = false, int keep = 1000, long usage = -1, IReadOnlyCollection<(int At, int Points)>? chosen = null,
+        CancellationToken cancel = default)
+    {
+        static void Maybe(Question ask, long? number) => ask.Yes(number.HasValue).Number(number ?? 0);
+        // The search asks which kind an extension is only when kinds are asked for.
+        IReadOnlyCollection<KeyValuePair<string, FileKind>> kinds = query.KindList.Count > 0 ? Kinds.All : [];
+        List<string> pathTexts = [.. query.PathList.Select(static text => text.Trim())];
+        Question ask = new Question().Kept(_kept)
+            .List(query.TermList, static (ask, term) =>
+                Named(ask, term.Kind == TermKind.Path ? term.Text.Trim() : term.Text).Count((int)term.Kind).Yes(term.Negated))
+            .List(query.KindList, static (ask, kind) => ask.Count((int)kind))
+            .List(kinds, static (ask, one) => ask.Text(one.Key).Count((int)one.Value))
+            .List(query.ExtensionList, static (ask, extension) => ask.Text(extension));
+        Maybe(ask, query.MinSize);
+        Maybe(ask, query.MaxSize);
+        Maybe(ask, query.ModifiedFromUtc?.Ticks);
+        Maybe(ask, query.ModifiedBeforeUtc?.Ticks);
+        ask.List([.. query.InList.Select(static folder => folder.Trim())], Text).List(pathTexts, Text)
+            .Yes(contentPaths is not null).List(contentPaths ?? [], Text)
+            .Yes(impossible || query.Impossible).Yes(query.IsEmpty)
+            .Count((int)options.Sort).Yes(options.Descending).Yes(options.Typos).Number(threads).Number(utcNow.Ticks)
+            .Number(keep).Number(Math.Max(0, options.First)).Number(Math.Max(0, options.Count))
+            .Number(usage).List(chosen ?? [], static (ask, one) => ask.Number(one.At).Number(one.Points));
+        byte[][] needles = Needles(query);
+        return Border.Run("index_search", ask, (ref Answer answer) =>
+        {
+            int total = (int)answer.Number(), exact = (int)answer.Number();
+            bool typos = answer.Yes();
+            long epoch = answer.Number();
+            int[] best = MemoryMarshal.Cast<byte, int>(answer.Bytes()).ToArray();
+            return new Found(total, exact, typos, epoch, best, Read(ref answer, needles));
+        }, null, null, cancel);
+    }
+
+    /// <summary>
+    /// Rows for entries by their numbers, as they are now. An entry that is gone, and every number after the entries
+    /// got new ones (another epoch), gives the row that says "gone".
+    /// </summary>
+    public SearchRow[] Show(long epoch, ReadOnlySpan<int> ids, byte[][]? needles = null) =>
+        Border.Run("index_show", new Question().Kept(_kept).Number(epoch).Bytes(MemoryMarshal.AsBytes(ids)),
+            (ref Answer answer) => Read(ref answer, needles ?? []));
+
+    private static SearchRow[] Read(ref Answer answer, byte[][] needles) => answer.List((ref Answer one) =>
+    {
+        if (!one.Yes()) return SearchRow.GoneRow;
+        string folder = new(MemoryMarshal.Cast<byte, char>(one.Bytes()));
+        string name = new(MemoryMarshal.Cast<byte, char>(one.Bytes()));
+        long size = one.Number(), ticks = one.Number();
+        var flags = (EntryFlags)one.Count();
+        if (one.Yes()) flags |= EntryFlags.Offline;
+        string extension = one.Text();
+        return new SearchRow
+        {
+            Name = name,
+            Folder = folder,
+            Size = size,
+            ModifiedUtc = ticks > 0 && ticks <= DateTime.MaxValue.Ticks ? new DateTime(ticks, DateTimeKind.Utc) : default,
+            Kind = (flags & EntryFlags.Folder) != 0 ? (extension == "app" ? FileKind.App : FileKind.Folder) : Kinds.OfExtension(extension),
+            Flags = flags,
+            NameMatches = needles.Length > 0 ? RowBuilder.Highlights(name, needles) : [],
+        };
+    });
+
     /// <summary>Writes the index into a file, with what the app wants back when it loads it. Gives the bytes written.</summary>
     public long Save(string path, ReadOnlySpan<byte> meta) =>
         Border.Run("index_save", new Question().Kept(_kept).Path(path).Bytes(meta).Number(DateTime.UtcNow.Ticks), static (ref Answer answer) => answer.Number());

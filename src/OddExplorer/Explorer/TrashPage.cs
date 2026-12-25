@@ -18,6 +18,8 @@ internal static class TrashPage
             items.Add(new Arranger.Copy(item, entry, item.Size));
         }
 
+        if (ItemFacts.Has(view.Sort))
+            return Arranger.ByFacts([.. items.Select(one => one.Item)], view, CancellationToken.None).GetAwaiter().GetResult()!;
         return Arranger.Arrange(items, view, showHidden: true, foldersFirst: false, now);
     }
 }

@@ -89,13 +89,34 @@ public class WindowTests
     });
 
     [Fact]
-    public void SetupEndsWithGetStarted() => AppThread.Run(() =>
+    public void TheFirstStartHasTwoPages() => AppThread.Run(() =>
     {
         AppThread.UseLook(AppThread.Looks[0], dark: true);
         using var files = new MadeUpFiles();
-        var window = (SetupWizard)Rooms.Open("SetupDone", files);
-        AppThread.Settle();
-        Assert.Equal("Get started", window.NextBtn.Content);
+        var window = (SetupWizard)Rooms.Open("Setup", files);
+        int read = 0;
+        window.FilesChosen += () => read++;
+        Assert.Equal("Next", window.NextBtn.Content);
+        window.NextBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal((1, "Start"), (read, window.NextBtn.Content));
+        Assert.StartsWith("Press ", window.TryText.Text);
+        window.ShowHotkeyProblem(true);
+        Assert.Equal("Another app has these keys", window.TryText.Text);
+        window.ShowHotkeyProblem(false);
+        window.Tried();
+        Assert.Equal("That was it", window.TryText.Text);
+        window.NextBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.True(files.Service.Settings is { HasSetUp: true, StartWithSystem: true });
+    });
+
+    [Fact]
+    public void ClosingTheFirstStartChangesNothingInTheSystem() => AppThread.Run(() =>
+    {
+        AppThread.UseLook(AppThread.Looks[0], dark: true);
+        using var files = new MadeUpFiles();
+        var window = Rooms.Open("Setup", files);
+        window.Show();
         window.Close();
+        Assert.Equal((true, false), (files.Service.Settings.HasSetUp, files.Service.Settings.StartWithSystem));
     });
 }

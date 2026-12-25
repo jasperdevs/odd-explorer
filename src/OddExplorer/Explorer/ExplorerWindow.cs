@@ -47,7 +47,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     private double _before;
     private Tab _tab = null!;
     private QuickPreview? _quick;
-    private bool _showsSearch, _asking;
+    private bool _showsSearch, _asking, _byMouse;
 
     public ExplorerWindow(Workspace space, IReadOnlyList<Location>? start = null)
     {
@@ -70,10 +70,12 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         _back = SearchWindow.IconButton("\uE72B", "Back", () => Active.Back(), OperatingSystem.IsMacOS() ? "Ctrl+[" : "Alt+Left");
         _forward = SearchWindow.IconButton("\uE72A", "Forward", () => Active.Forward(), OperatingSystem.IsMacOS() ? "Ctrl+]" : "Alt+Right");
         _up = SearchWindow.IconButton("\uE74A", "Up", () => Active.Up(), OperatingSystem.IsMacOS() ? "Ctrl+Up" : "Alt+Up");
+        ShowsPast(_back, forward: false);
+        ShowsPast(_forward, forward: true);
         _clearSearch = SearchWindow.IconButton(Icons.Close, "Clear", () => { LeaveSearch(); Active.FocusItems(); });
         _viewButton = SearchWindow.IconButton("\uE8FD", "View", ShowViewMenu);
         _sortButton = SearchWindow.IconButton(Icons.Sort, "Sort", () => Below(_sortButton!, SortMenu(Active), GroupMenu(Active)));
-        _split = SearchWindow.IconButton("\uE746", "Two sides", ToggleSplit, OperatingSystem.IsMacOS() ? "Ctrl+Shift+D" : "F9");
+        _split = SearchWindow.IconButton("\uE746", "Two sides", ToggleSplit, "F9");
         _details = SearchWindow.IconButton("\uE90D", "Preview", ToggleDetails, OperatingSystem.IsMacOS() ? "Ctrl+Shift+P" : "Alt+P");
         _undoLast = new Button { Content = Words.T("Undo"), Appearance = ControlAppearance.Transparent, BorderThickness = new Thickness(0), Height = 22, MinWidth = 0, Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(4, 0, 0, 0), FontSize = Sizes.SmallText, FontWeight = FontWeights.SemiBold, Visibility = Visibility.Collapsed };
         _undoLast.Click += (_, _) => _commands.Undo();
@@ -88,7 +90,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         _sidebar = new Sidebar(space);
         _sidebarSplitter = new Splitter("Width of the places", () => _before = settings.SidebarWidth, (by, done) => { settings.SidebarWidth = (int)Math.Clamp(_before + by, 140, 420); LayOutMiddle(); if (done) space.Settings.Save(); });
         _detailsSplitter = new Splitter("Width of the preview", () => _before = settings.PreviewWidth, (by, done) => { settings.PreviewWidth = (int)Math.Clamp(_before - by, 200, 640); LayOutMiddle(); if (done) space.Settings.Save(); });
-        _jobs = new JobsPanel(space.Jobs);
+        _jobs = new JobsPanel(space.Jobs, space.Arrivals);
         _jobs.Asked += Ask;
 
         var rows = new Grid();
@@ -119,9 +121,11 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             _tabs.Add(NewTab(Location.FromSaved(saved.Left), saved.Right is { } right ? Location.FromSaved(right) : null));
         Choose(start is { Count: > 0 } ? 0 : Math.Clamp(settings.CurrentTab, 0, _tabs.Count - 1));
 
+        PreviewKeyDown += (_, _) => _byMouse = false;
         PreviewKeyDown += Pressed;
         PreviewMouseDown += (_, e) =>
         {
+            _byMouse = true;
             // The buttons on the side of the mouse.
             if (e.ChangedButton is System.Windows.Input.MouseButton.XButton1 or System.Windows.Input.MouseButton.XButton2)
             {
@@ -151,6 +155,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             _unsay.Stop();
             _jobs.Close();
             _detailsPane.Close();
+            _sidebar.Close();
             foreach (var tab in _tabs)
                 tab.Close();
         };
@@ -159,6 +164,41 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         {
             Grid.SetRow(part, row);
             rows.Children.Add(part);
+        }
+    }
+
+    /// <summary>Opens it with everything in it: the places and the files. When those need longer, it does not wait for them.</summary>
+    public void ShowWhenFilled()
+    {
+        var pane = Active;
+        var late = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        late.Tick += (_, _) => Open();
+        _sidebar.DrivesRead += Look;
+        pane.StateChanged += Look;
+        Closed += (_, _) => Stop();
+        late.Start();
+        Look();
+
+        void Look()
+        {
+            if (_sidebar.IsBuilt && !pane.IsLate)
+                Open();
+        }
+
+        void Stop()
+        {
+            late.Stop();
+            _sidebar.DrivesRead -= Look;
+            pane.StateChanged -= Look;
+        }
+
+        void Open()
+        {
+            if (!late.IsEnabled)
+                return;
+            Stop();
+            Show();
+            Activate();
         }
     }
 
@@ -172,11 +212,13 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     internal TextBox SearchBox => _search;
     internal Commands Commands => _commands;
     internal JobsPanel Jobs => _jobs;
+    internal Sidebar Sidebar => _sidebar;
     internal QuickPreview? Quick => _quick;
     internal string Said => _said.Text;
 
     public event Action? SettingsRequested;
-    public event Action? NewWindowRequested;
+    /// <summary>With one folder or two beside each other, and where on the screen when it was pulled there.</summary>
+    public event Action<Location, Location?, System.Windows.Point?>? NewWindowRequested;
     public event Action<SpacePage>? SpaceRequested;
 
     private void Scale(double scale)
@@ -300,6 +342,8 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     {
         _strip.Chosen += Choose;
         _strip.Closed += CloseTab;
+        _strip.FolderOf = index => index < _tabs.Count ? _tabs[index].Active.Folder : null;
+        _strip.Dropped += (index, folder, files, wish) => LetGo(_tabs[index].Active, folder, files, wish);
         _strip.Added += () => AddTab(Location.Home);
         _strip.Moved += (from, to) =>
         {
@@ -314,16 +358,25 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             Below(from,
                 ItemMenu.Entry("New tab", () => AddTab(Location.Home), "Ctrl+T"),
                 ItemMenu.Entry("Duplicate tab", () => AddTab(tab.Active.Place)),
+                ItemMenu.Entry("Move to a new window", () => MoveToWindow(tab, null), isEnabled: _tabs.Count > 1),
                 ItemMenu.Entry("Open a closed tab again", ReopenTab, "Ctrl+Shift+T", _closedTabs.Count > 0),
                 new Separator(),
                 ItemMenu.Entry("Close tab", () => CloseTab(_tabs.IndexOf(tab)), "Ctrl+W"),
                 ItemMenu.Entry("Close the other tabs", () => { foreach (var other in _tabs.Where(one => one != tab).ToList()) CloseTab(_tabs.IndexOf(other)); }, isEnabled: _tabs.Count > 1));
+        };
+        _strip.TornOff += index =>
+        {
+            // Under the mouse, so that it looks as if the tab was let go there.
+            var at = PointToScreen(System.Windows.Input.Mouse.GetPosition(this));
+            var scale = System.Windows.Media.VisualTreeHelper.GetDpi(this);
+            MoveToWindow(_tabs[index], new System.Windows.Point(at.X / scale.DpiScaleX - 120, at.Y / scale.DpiScaleY - 20));
         };
         _sidebar.Requested += place => { Active.Go(place); Active.FocusItems(); };
         _sidebar.ElsewhereRequested += place => AddTab(place, inBack: true);
         _sidebar.Dropped += (folder, files, wish) => LetGo(Active, folder, files, wish);
         _sidebar.Trashed += files => Follow(Space.Jobs.Delete(files));
         _sidebar.FavoriteChanged += SetFavorite;
+        _sidebar.EmptyRequested += EmptyTrash;
         _sidebar.Said += sentence => Say(sentence);
         _sidebar.DrivesRead += PlaceChanged;
         _address.Requested += place => { Active.Go(place); Active.FocusItems(); };
@@ -374,6 +427,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         pane.ElsewhereRequested += place => AddTab(place, inBack: true);
         pane.MenuRequested += beside => _menu.Open(pane, beside);
         pane.PreviewRequested += ShowQuickPreview;
+        pane.RenameRequested += _commands.Rename;
         pane.Dropped += (folder, files, wish) => LetGo(pane, folder, files, wish);
         pane.Renamed += (items, item, name) => _commands.RenameTo(pane, items, item, name);
         pane.Failed += sentence => Say(sentence);
@@ -397,7 +451,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         menu.Items.Add(ItemMenu.Entry("Link here", () => _commands.Drop(pane, folder, files, DropWish.Link)));
         menu.Items.Add(new Separator());
         menu.Items.Add(ItemMenu.Entry("Cancel"));
-        menu.PlacementTarget = pane;
+        menu.PlacementTarget = pane.IsLoaded ? pane : Active; // the one of a tab behind this one is not in the window
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
         menu.IsOpen = true;
     }
@@ -454,6 +508,40 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         else
             ShowTabs();
         tab.Close();
+    }
+
+    internal void MoveToWindow(Tab tab, System.Windows.Point? at)
+    {
+        if (_tabs.Count < 2)
+            return;
+        var saved = tab.Saved;
+        CloseTab(_tabs.IndexOf(tab));
+        _closedTabs.RemoveAt(_closedTabs.Count - 1); // it is still open, only somewhere else
+        NewWindowRequested?.Invoke(Location.FromSaved(saved.Left), saved.Right is { } right ? Location.FromSaved(right) : null, at);
+    }
+
+    public void OpenElsewhere(Location place) => NewWindowRequested?.Invoke(place, null, null);
+
+    /// <summary>As in Explorer: another window of the same folder.</summary>
+    private void NewWindow() => OpenElsewhere(Active.Place.Kind == PageKind.Search ? Location.Home : Active.Place);
+
+    /// <summary>The places before, with the right button or when Back is held for a moment.</summary>
+    private void ShowsPast(Button button, bool forward)
+    {
+        var held = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        held.Tick += (_, _) => { held.Stop(); if (button.IsMouseOver) Open(); };
+        button.PreviewMouseLeftButtonDown += (_, _) => held.Start();
+        button.PreviewMouseLeftButtonUp += (_, _) => held.Stop();
+        button.MouseLeave += (_, _) => held.Stop();
+        button.MouseRightButtonUp += (_, e) => { e.Handled = true; Open(); };
+
+        void Open()
+        {
+            var pane = Active;
+            var places = pane.Past(forward);
+            if (places.Count > 0)
+                Below(button, [.. places.Take(20).Select(one => ItemMenu.Named(one.Place.Title, () => pane.Step(one.Steps)))]);
+        }
     }
 
     internal void ReopenTab()
@@ -525,6 +613,33 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             _filters.Show(place.Filters ?? new Filters(), place.Path);
         ShowButtons();
         ShowStatus();
+        AskForRoom();
+    }
+
+    private string _room = "", _roomOf = "";
+    private long _roomAsked;
+
+    /// <summary>How much is free on the drive of this folder. Read beside the window: the drive may sleep, or be in another house.</summary>
+    private void AskForRoom()
+    {
+        if (Active.Folder is not { } folder)
+        {
+            (_room, _roomOf) = ("", "");
+            return;
+        }
+
+        if (!Finder.Same(_roomOf, folder) && !(_roomOf.Length > 0 && Commands.IsSameDrive(_roomOf, folder)))
+            _room = "";
+        else if (Environment.TickCount64 - _roomAsked < 3000)
+            return;
+        (_roomOf, _roomAsked) = (folder, Environment.TickCount64);
+        Task.Run(() => Places.FreeAt(folder)).ContinueWith(free => Dispatcher.BeginInvoke(() =>
+        {
+            if (_roomOf != folder || !free.IsCompletedSuccessfully)
+                return;
+            _room = free.Result is { } bytes ? Words.T("{0} free", Words.Size(bytes)) : "";
+            ShowStatus();
+        }), TaskScheduler.Default);
     }
 
     private void ShowButtons()
@@ -558,7 +673,9 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         if (pane.Place.Kind == PageKind.Search)
             parts.Add(pane.FoundText);
         else if (pane.Place.Kind != PageKind.Home)
-            parts.Add(Words.Count(count, "One item", "{0} items"));
+            parts.Add(pane.CanNarrow && pane.Model.Filter.Length > 0 ? Words.T("{0} of {1} items", Words.Number(count), Words.Number(pane.Model.Unfiltered)) : Words.Count(pane.CanNarrow ? Math.Max(count, pane.Model.Unfiltered) : count, "One item", "{0} items"));
+        if (pane.FactsRead is { } read)
+            parts.Add(Words.T("Reading the files to sort them: {0} %", read));
         if (chosen.Count > 0)
         {
             long size = chosen.Where(item => item.Size > 0).Sum(item => item.Size);
@@ -568,6 +685,9 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         {
             parts.Add(Words.T("{0} hidden", Words.Number(pane.Model.Hidden)));
         }
+
+        if (chosen.Count == 0 && pane.Folder is not null && _room.Length > 0)
+            parts.Add(_room);
 
         var engine = Space.Finder.Engine.Status;
         if (engine.State is EngineState.Scanning)
@@ -589,23 +709,34 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         _unsay.Start();
     }
 
+    /// <summary>For tests: nobody is there to click.</summary>
+    internal bool? SaysYes { get; set; }
+
     public bool Ask(string title, string message, string answer, bool danger)
     {
+        if (SaysYes is { } said)
+            return said;
         bool sure = ThemedConfirmDialog.Confirm(this, title, message, answer, "Cancel", danger);
         Activate();
         Active.FocusItems();
         return sure;
     }
 
-    public void Follow(Job job)
+    public void Follow(Job job) => Follow(job, null);
+
+    public void Follow(Job job, Func<string>? done)
     {
         _jobs.Update();
         job.Completion.ContinueWith(_ => Dispatcher.BeginInvoke(() =>
         {
+            _roomAsked = 0;
+            AskForRoom();
             if (job.Problems.FirstOrDefault(problem => !problem.IsNote) is { } problem && job.Items <= 1)
                 Say($"{Path.GetFileName(problem.Path)}: {JobsPanel.Why(problem)}");
             else if (job.Kind is JobKind.Undo or JobKind.Redo && job.TakenBack is null && job.State != JobState.Canceled)
                 Say(Words.T("Nothing was changed")); // everything was skipped, and it can be tried again
+            else if (job.State is JobState.Done or JobState.DoneWithProblems && done is not null)
+                Say(job.Results.Count > 0 ? done() : "", canUndo: job.Results.Count > 0);
             else if (job.State is JobState.Done or JobState.DoneWithProblems)
                 Say(JobsPanel.Done(job), canUndo: job.Kind is not (JobKind.Undo or JobKind.DeleteForever or JobKind.New), CopyAsCommand.Of(job.Kind, job.Sources, job.ToFolder));
             else if (job.State == JobState.Canceled)
@@ -688,6 +819,9 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
 
     private void Below(UIElement from, params object[] items)
     {
+        // The keyboard comes back to what had it. After a click with the mouse that is the files, not the button.
+        if (_byMouse)
+            Active.FocusItems();
         var menu = ItemMenu.New();
         foreach (object item in items)
             menu.Items.Add(item);
@@ -704,7 +838,12 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         return item;
     }
 
-    private static string? ViewKey(int number) => OperatingSystem.IsWindows() ? $"Ctrl+Shift+{number}" : $"Ctrl+{number}";
+    /// <summary>The number that this view has in the explorer of the system: 6 in Windows, 2 in Finder.</summary>
+    private static string? ViewKey(ViewKind view, int size = 0)
+    {
+        var found = Array.FindIndex(ViewKeys, one => one.View == view && (one.Size == size || one.Size == 0 || size == 0));
+        return found < 0 ? null : OperatingSystem.IsWindows() ? $"Ctrl+Shift+{found + 1}" : $"Ctrl+{found + 1}";
+    }
 
     private void ShowViewMenu()
     {
@@ -712,24 +851,27 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         var view = pane.View;
         var items = new List<object>
         {
-            Choice("Details", view.View == ViewKind.Details, () => pane.Use(view with { View = ViewKind.Details }), ViewKey(1)),
-            Choice("List", view.View == ViewKind.List, () => pane.Use(view with { View = ViewKind.List }), ViewKey(2)),
-            Choice("Grid", view.View == ViewKind.Grid, () => pane.Use(view with { View = ViewKind.Grid }), ViewKey(3))
+            Choice("Details", view.View == ViewKind.Details, () => pane.Use(view with { View = ViewKind.Details }), ViewKey(ViewKind.Details)),
+            Choice("List", view.View == ViewKind.List, () => pane.Use(view with { View = ViewKind.List }), ViewKey(ViewKind.List)),
+            Choice("Grid", view.View == ViewKind.Grid, () => pane.Use(view with { View = ViewKind.Grid }), OperatingSystem.IsWindows() ? null : ViewKey(ViewKind.Grid))
         };
         if (pane.Place.Kind == PageKind.Folder)
-            items.Add(Choice("Columns", view.View == ViewKind.Columns, () => pane.Use(view with { View = ViewKind.Columns }), ViewKey(4)));
+            items.Add(Choice("Columns", view.View == ViewKind.Columns, () => pane.Use(view with { View = ViewKind.Columns }), ViewKey(ViewKind.Columns)));
         if (view.View == ViewKind.Grid)
         {
             items.Add(new Separator());
             foreach (var (size, name) in ViewSettings.GridSizes.Zip(["Small pictures", "Medium pictures", "Large pictures", "Very large pictures"]))
-                items.Add(Choice(name, view.GridSize == size, () => pane.Use(view with { GridSize = size })));
+                items.Add(Choice(name, view.GridSize == size, () => pane.Use(view with { GridSize = size }), OperatingSystem.IsWindows() ? ViewKey(ViewKind.Grid, size) : null));
         }
 
         items.Add(new Separator());
+        if (pane.CanNarrow)
+            items.Add(ItemMenu.Entry("Filter this folder", pane.Narrow, "Ctrl+Shift+F"));
         var settings = Space.Explorer;
         items.Add(Choice("Hidden files", settings.ShowHidden, ToggleHidden, OperatingSystem.IsMacOS() ? "Ctrl+Shift+." : "Ctrl+H"));
         items.Add(Choice("File extensions", settings.ShowExtensions, () => { settings.ShowExtensions = !settings.ShowExtensions; Space.Changed(); }));
         items.Add(Choice("Folders first", settings.FoldersFirst, () => { settings.FoldersFirst = !settings.FoldersFirst; Space.Changed(); }));
+        items.Add(Choice("Small rows", settings.SmallRows, () => { settings.SmallRows = !settings.SmallRows; Space.Changed(); }));
         items.Add(Choice("Places on the left", settings.ShowSidebar, () => { settings.ShowSidebar = !settings.ShowSidebar; Space.Changed(); }));
         if (pane.Place.Kind == PageKind.Folder)
         {
@@ -754,7 +896,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     {
         var view = pane.View;
         var menu = ItemMenu.Entry("Sort by", glyph: Icons.Sort);
-        foreach (var key in (SortKey[])[SortKey.Name, SortKey.Modified, SortKey.Kind, SortKey.Size, SortKey.Created])
+        foreach (var key in (SortKey[])[SortKey.Name, SortKey.Modified, SortKey.Kind, SortKey.Size, SortKey.Created, .. view.Columns.Where(ItemFacts.Has)])
             menu.Items.Add(Choice(ColumnHeader.Title(key), view.Sort == key, () => pane.Use(view.SortBy(key))));
         menu.Items.Add(new Separator());
         menu.Items.Add(Choice("Turned around", view.Descending, () => pane.Use(view with { Descending = !view.Descending })));
@@ -767,6 +909,13 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         var menu = ItemMenu.Entry("Group by", glyph: "\uF168");
         foreach (var (key, name) in ((GroupKey, string)[])[(GroupKey.None, "Nothing"), (GroupKey.Name, "Name"), (GroupKey.Modified, "Changed"), (GroupKey.Kind, "Kind"), (GroupKey.Size, "Size")])
             menu.Items.Add(Choice(name, view.Group == key, () => pane.Use(view with { Group = key })));
+        if (pane.Items.HasGroups && pane.Place.Kind != PageKind.Home)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(ItemMenu.Entry("Close all groups", () => pane.Items.FoldAll(true)));
+            menu.Items.Add(ItemMenu.Entry("Open all groups", () => pane.Items.FoldAll(false)));
+        }
+
         menu.IsEnabled = view.View != ViewKind.Columns;
         return menu;
     }
@@ -777,24 +926,24 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         var redo = Space.Jobs.NextRedo;
         Below(from,
             ItemMenu.Entry("New folder", () => _commands.NewFolder(), "Ctrl+Shift+N", _commands.CanPutHere),
-            ItemMenu.Entry("New text file", _commands.NewFile, isEnabled: _commands.CanPutHere),
+            ItemMenu.NewMenu(_commands),
             new Separator(),
             ItemMenu.Entry("Undo", _commands.Undo, "Ctrl+Z", undo is not null),
             ItemMenu.Entry("Do it again", _commands.Redo, OperatingSystem.IsWindows() ? "Ctrl+Y" : "Ctrl+Shift+Z", redo is not null),
             new Separator(),
             ItemMenu.Entry("Select all", () => Active.Items.SelectAll(), "Ctrl+A"),
-            ItemMenu.Entry("Turn the selection around", () => Active.Items.Invert()),
+            ItemMenu.Entry("Turn the selection around", () => Active.Items.Invert(), "Ctrl+Shift+A"),
             new Separator(),
             SortMenu(Active),
             GroupMenu(Active),
-            ItemMenu.Entry(HasTwoSides ? "One side" : "Two sides", ToggleSplit, OperatingSystem.IsMacOS() ? "Ctrl+Shift+D" : "F9"),
+            ItemMenu.Entry(HasTwoSides ? "One side" : "Two sides", ToggleSplit, "F9"),
             Choice("Preview", Space.Explorer.ShowPreview, ToggleDetails, OperatingSystem.IsMacOS() ? "Ctrl+Shift+P" : "Alt+P"),
             new Separator(),
             ItemMenu.Entry("Large files", () => SpaceRequested?.Invoke(SpacePage.Files)),
             ItemMenu.Entry("Duplicates", () => SpaceRequested?.Invoke(SpacePage.Duplicates)),
             OperatingSystem.IsWindows() ? ItemMenu.Entry("Connect a network drive", () => Shell.SystemWindows.MapNetworkDrive(Handle)) : ItemMenu.Entry("Open in the terminal", _commands.Terminal),
             new Separator(),
-            ItemMenu.Entry("New window", () => NewWindowRequested?.Invoke(), "Ctrl+N"),
+            ItemMenu.Entry("New window", NewWindow, "Ctrl+N"),
             ItemMenu.Entry("Settings", () => SettingsRequested?.Invoke(), "Ctrl+,"));
     }
 
@@ -862,9 +1011,44 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         job.Completion.ContinueWith(_ => Dispatcher.BeginInvoke(pane.Refresh), TaskScheduler.Default);
     }
 
-    public void EmptyTrash(Pane pane)
+    /// <summary>One file and no other. There is no way back, so it is always asked.</summary>
+    public void DeleteTrashed(Pane pane, IReadOnlyList<Item> items)
     {
-        if (!Ask(Words.OnWindows ? "Empty the Recycle Bin?" : "Empty the Trash?", Words.Count(pane.Items.Count, "One file is deleted forever. This can't be undone.", "{0} files and folders are deleted forever. This can't be undone."), "Delete forever", danger: true))
+        var chosen = items.Select(item => item.Trashed).OfType<TrashedItem>().ToList();
+        if (chosen.Count == 0 || !Ask(chosen.Count == 1 ? "Delete this forever?" : "Delete these forever?", (chosen.Count == 1 ? items[0].Name : Words.T("{0} files and folders", Words.Number(chosen.Count))) + "\n\n" + Words.T("This can't be undone."), "Delete forever", danger: true))
+            return;
+        var trash = Space.Trash;
+        Task.Run(() =>
+        {
+            string said = "";
+            foreach (var one in chosen)
+                try
+                {
+                    trash.Remove(one);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    said = ex.Message;
+                }
+
+            Dispatcher.BeginInvoke(() => { Say(said.Length > 0 ? said : Words.Count(chosen.Count, "Deleted one file forever", "Deleted {0} files forever")); pane.Refresh(); });
+        });
+    }
+
+    /// <summary>From the sidebar, where nobody has seen yet what is in it.</summary>
+    private void EmptyTrash() => Task.Run(() => Space.Jobs.InTrash().Count).ContinueWith(found => Dispatcher.BeginInvoke(() =>
+    {
+        if (!found.IsCompletedSuccessfully)
+            Say(found.Exception!.GetBaseException().Message);
+        else if (found.Result == 0)
+            Say(Words.T("It is empty already"));
+        else
+            EmptyTrash(Active, found.Result);
+    }), TaskScheduler.Default);
+
+    public void EmptyTrash(Pane pane, int? known = null)
+    {
+        if (!Ask(Words.OnWindows ? "Empty the Recycle Bin?" : "Empty the Trash?", Words.Count(known ?? pane.Items.Count, "One file is deleted forever. This can't be undone.", "{0} files and folders are deleted forever. This can't be undone."), "Delete forever", danger: true))
             return;
         var trash = Space.Trash;
         Task.Run(() =>
@@ -880,7 +1064,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
                 said = ex.Message;
             }
 
-            Dispatcher.BeginInvoke(() => { Say(said); pane.Refresh(); });
+            Dispatcher.BeginInvoke(() => { Say(said); if (pane.Place.Kind == PageKind.Trash) pane.Refresh(); });
         });
     }
 }

@@ -4,6 +4,7 @@ using Size = System.Windows.Size;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using OddExplorer.Engine;
 using OddExplorer.Services;
 using OddExplorer.Shell;
@@ -38,6 +39,11 @@ internal sealed class FileView : Grid
     private int _at;
     private string? _shown;
 
+    /// <summary>The file before is still seen, because the next one is only being read. Nobody should look at nothing in between.</summary>
+    private bool _isOld;
+    private FileKind _kind;
+    private readonly DispatcherTimer _patience = new() { Interval = TimeSpan.FromMilliseconds(250) };
+
     /// <param name="isLarge">In a window of its own: sharper pictures, larger letters, and videos that play.</param>
     public FileView(bool isLarge)
     {
@@ -56,6 +62,7 @@ internal sealed class FileView : Grid
         _pages.Children.Add(back);
         foreach (UIElement part in (UIElement[])[_icon, _picture, _scroller, _note, _pages])
             Children.Add(part);
+        _patience.Tick += (_, _) => Clear();
         Clear();
     }
 
@@ -63,12 +70,16 @@ internal sealed class FileView : Grid
     public event Action<Size?>? Sized;
     internal bool Moves => _moving is not null;
     internal string Note => _note.Visibility == Visibility.Visible ? _note.Text : "";
-    internal bool HasContent => _picture.Source is not null || _scroller.Visibility == Visibility.Visible || _media is not null;
+    internal bool HasContent => !_isOld && (_picture.Source is not null || _scroller.Visibility == Visibility.Visible || _media is not null);
+    internal bool IsOld => _isOld;
     internal string Text => _text.Text;
     internal int PageCount => _pdf?.Count ?? 0;
 
     private void Clear()
     {
+        _patience.Stop();
+        _isOld = false;
+        _icon.Kind = _kind;
         _moving?.Stop();
         _moving = null;
         _picture.Source = null;
@@ -95,10 +106,21 @@ internal sealed class FileView : Grid
         _shown = key;
         _loading.Cancel();
         var loading = _loading = new CancellationTokenSource();
-        Clear();
+        _kind = item?.Kind ?? FileKind.Other;
+        if (item is null || !HasContent && !_isOld && Note.Length == 0 || _media is not null)
+        {
+            // Nothing to keep, or something that would go on playing.
+            Clear();
+        }
+        else
+        {
+            _isOld = true;
+            _patience.Stop();
+            _patience.Start();
+        }
+
         if (item is null)
             return;
-        _icon.Kind = item.Kind;
         AutomationProperties.SetName(this, item.ShownName);
         var ct = loading.Token;
         if (item.IsFolder && !item.IsOnlineOnly)
@@ -148,21 +170,37 @@ internal sealed class FileView : Grid
                     return;
                 }
 
-                (_pdf, _at) = (pdf, 0);
                 if (pdf.Count > 0)
                 {
-                    await Turn(0);
+                    int width = WidthOfPage;
+                    var first = await Task.Run(() => pdf.Render(0, width, ct), CancellationToken.None);
+                    if (ct.IsCancellationRequested)
+                    {
+                        pdf.Dispose();
+                        return;
+                    }
+
+                    Arrive();
+                    (_pdf, _at) = (pdf, 0);
+                    ShowPlace();
+                    if (ItemPictures.ToPicture(first) is { } page)
+                        Set(page);
                     return;
                 }
+
+                pdf.Dispose();
             }
 
             ct.ThrowIfCancellationRequested();
             if (_isLarge && item.Kind is FileKind.Video or FileKind.Audio && MediaView.CanPlay)
             {
-                _media = new MediaView(path, item.Kind == FileKind.Audio);
+                Arrive();
+                var media = _media = new MediaView(path, item.Kind == FileKind.Audio);
                 bool isSound = item.Kind == FileKind.Audio;
                 if (isSound)
                     Sized?.Invoke(null);
+                else
+                    _ = ShowUntil(media, path, ct);
                 _media.Opened += size => { if (!ct.IsCancellationRequested && size.Width > 0) { double scale = VisualTreeHelper.GetDpi(this).DpiScaleX; Sized?.Invoke(new Size(size.Width / scale, size.Height / scale + MediaView.BarHeight * UiScale.Current)); } };
                 _media.Failed += () => { if (!ct.IsCancellationRequested) { Clear(); _ = ShowThumbnail(path, ct, "This system can't play it here. Opening it uses another app."); } };
                 _icon.Visibility = item.Kind == FileKind.Audio ? Visibility.Visible : Visibility.Collapsed;
@@ -198,8 +236,34 @@ internal sealed class FileView : Grid
         }
     }
 
+    /// <summary>What stood there before goes at the moment when the new one is ready.</summary>
+    private void Arrive()
+    {
+        if (_isOld)
+            Clear();
+    }
+
+    /// <summary>The still picture of a video, until the video itself moves.</summary>
+    private async Task ShowUntil(MediaView media, string path, CancellationToken ct)
+    {
+        bool isOpen = false;
+        media.Opened += _ =>
+        {
+            isOpen = true;
+            if (_media == media)
+                _picture.Visibility = Visibility.Collapsed;
+        };
+        var made = await Task.Run(() => FilePictures.Thumbnail(path, 1024, onlyCached: false, ct), CancellationToken.None);
+        if (!ct.IsCancellationRequested && !isOpen && _media == media && ItemPictures.ToPicture(made) is { } still)
+        {
+            _picture.Source = still;
+            _picture.Visibility = Visibility.Visible;
+        }
+    }
+
     private void ShowText(string text, bool inColumns)
     {
+        Arrive();
         Sized?.Invoke(null);
         _text.Text = text;
         _text.FontFamily = inColumns ? new System.Windows.Media.FontFamily(OperatingSystem.IsWindows() ? "Cascadia Mono, Consolas" : OperatingSystem.IsMacOS() ? "Menlo" : "monospace") : (System.Windows.Media.FontFamily)FindResource("UiFontFamily");
@@ -263,13 +327,14 @@ internal sealed class FileView : Grid
         if (ItemPictures.ToPicture(made) is { } picture)
             Set(picture);
         else
-            Sized?.Invoke(null);
+            ShowNoPicture();
         if (note is not null)
             Say(note);
     }
 
     private void Set(ImageSource picture)
     {
+        Arrive();
         _picture.Source = picture;
         _picture.Visibility = Visibility.Visible;
         _icon.Visibility = Visibility.Collapsed;
@@ -281,16 +346,28 @@ internal sealed class FileView : Grid
         Sized?.Invoke(new Size(pixels.PixelWidth / scale, pixels.PixelHeight / scale));
     }
 
+    private void ShowNoPicture()
+    {
+        Arrive();
+        Sized?.Invoke(null);
+    }
+
+    private int WidthOfPage => (int)Math.Clamp((ActualWidth > 0 ? ActualWidth : 400) * VisualTreeHelper.GetDpi(this).DpiScaleX * UiScale.Current, 200, 2400);
+
+    private void ShowPlace()
+    {
+        _page.Text = Words.T("{0} of {1}", _at + 1, PageCount);
+        _pages.Visibility = PageCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private async Task Turn(int by)
     {
         if (_pdf is not { } pdf)
             return;
         var ct = _loading.Token;
         int at = _at = Math.Clamp(_at + by, 0, pdf.Count - 1);
-        _page.Text = Words.T("{0} of {1}", at + 1, pdf.Count);
-        _pages.Visibility = pdf.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX * UiScale.Current;
-        int width = (int)Math.Clamp((ActualWidth > 0 ? ActualWidth : 400) * scale, 200, 2400);
+        ShowPlace();
+        int width = WidthOfPage;
         var page = await Task.Run(() => pdf.Render(at, width, ct), CancellationToken.None);
         if (!ct.IsCancellationRequested && at == _at && ItemPictures.ToPicture(page) is { } picture)
             Set(picture);
@@ -313,6 +390,7 @@ internal sealed class FileView : Grid
 
     private void Say(string text)
     {
+        Arrive();
         _note.Text = Words.T(text);
         _note.Visibility = Visibility.Visible;
     }

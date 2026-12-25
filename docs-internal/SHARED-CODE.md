@@ -41,13 +41,14 @@ styles in `App.xaml` go the same way.
 | `src/OddExplorer.Desktop/Own/MacIcons.cs` | `UI/MacIcons.cs` | More icons have a counterpart from macOS |
 | `src/OddExplorer.Desktop/Own/MacApp.cs` | none | We are in the Dock, with a menu. OddSnap is only in the menu bar |
 | `src/OddExplorer.Toolkit/Fonts/Icons.ttf` | `Fonts/Icons.ttf` | More icons. Made by `build-icons.py` next to it; an icon that is not in there shows nothing on Linux |
-| `src/OddExplorer.Toolkit/Wpf/DragDrop.cs`, `DragEscape.cs`, `XWindows.cs` | `Wpf/DragDrop.cs` | Escape stops a drag on X. `DoDragDrop` listens with the new `DragEscape`, which reaches into Avalonia 12.2.2 by name; a test fails when an update changes those names |
+| `src/OddExplorer.Toolkit/Wpf/DragDrop.cs`, `DragEscape.cs` | `Wpf/DragDrop.cs` | What is held over a window also answers for the formats of the system (`text/x-moz-url`, `image/png`, `XdndDirectSave0`): its class `Dropped` is different. Escape stops a drag on X: `DoDragDrop` listens with the new `DragEscape` |
 | `src/OddExplorer.Toolkit/Wpf/Surface.cs`, `Hosting.cs` | the same | The layout is done before each picture, and windows are not black where nothing is drawn yet |
+| `src/OddExplorer.Toolkit/Wpf/XWindows.cs` | new | What Avalonia 12.2.2 keeps to itself about windows on X, by name. A test fails when an update changes those names |
 | `src/OddExplorer.Desktop/Own/SystemParts.cs` | `Services/SystemParts.cs` | Only the parts that the shared code asks for |
 | `src/OddExplorer.Desktop/Services/HotkeyService.cs` | `Services/HotkeyService.cs` | One shortcut |
 | `src/OddExplorer/UI/SettingsWindow.xaml`, `.xaml.cs` | the same | Frame, sidebar and cards are theirs. The pages are ours and are built in code |
 | `src/OddExplorer.Desktop/UI/SettingsWindow.Desktop.cs` | the same | Without the parts about their pages |
-| `src/OddExplorer/UI/SetupWizard.xaml`, `.xaml.cs` | the same | The frame is theirs, the three pages are ours |
+| `src/OddExplorer/UI/SetupWizard.xaml`, `.xaml.cs` | the same | The frame is theirs, the two pages are ours, as in "First start" of the design |
 
 ## Where we differ from the design of the family
 
@@ -58,6 +59,13 @@ From `odd-suite/design`, and why. Rules that are missing there are marked, so th
 | Missing: contrast themes | Every surface has the same color there, so what is chosen could not be told apart. It gets an outline of 2 in the highlight color: file, tab, place, filter, switched-on button (`UI/Marks.cs`) |
 | Missing: things chosen in a list | 24 % of the accent, 12 % when the list does not have the keyboard |
 | On a Mac 46 above the first line of the sidebar | The same in Settings. In the main window the sidebar goes from top to bottom, beside the tabs |
+
+## For OddSnap
+
+Found here, and to be fixed there, because the toolkit is theirs:
+
+- On a Linux desktop that does not blend windows (X11 without a compositor) the round corners of menus and lists are black.
+  `HostApp` asks for a see-through window without looking at `Desktop.Current.BlendsWindows`, as `WindowHost` does.
 - On Linux Escape does not stop a drag: letting go of the mouse afterwards still moves the files. Avalonia's X11 drag swallows
   the key. Take `DragEscape.cs`, and the one line in `DragDrop.DoDragDrop`.
 - What is new or moved is drawn once before it has its place, in the corner and on top of each other. `Surface.Post` puts the
@@ -65,7 +73,8 @@ From `odd-suite/design`, and why. Rules that are missing there are marked, so th
   Avalonia always calls before a picture.
 - On X without a compositor a menu opens as a black box, and a window that gets larger has black stripes: the server fills what
   is not drawn yet with the background of the window, and Avalonia sets none. `HostApp.FillEmpty` sets it. Here
-  `Own/EmptyWindows.cs` does it with a connection of its own; in OddSnap it can be a method of `IDesktop`.
+  `Own/EmptyWindows.cs` does it with a connection of its own; in OddSnap it can be a method of `IDesktop`. `SurfaceView.Empty`
+  is the same color for the old picture that Avalonia shows once in a window that has just grown.
 - On X a window sometimes never hears that it is active: dim buttons, and keys do nothing until the first click. It has the
   number of the window that was active last, and Avalonia only tells about another number. `XWindows.IsNew`, called for each
   new `WindowHost`.

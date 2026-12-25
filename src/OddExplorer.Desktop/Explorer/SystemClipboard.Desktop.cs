@@ -59,6 +59,12 @@ internal sealed class SystemClipboard : FileClipboard
         }
     }
 
+    /// <summary>For what is no file: see LooseData. null when another program has it open.</summary>
+    internal static T? Read<T>(Func<IClipboard, Task<T?>> what) where T : class
+    {
+        try { return Try(() => what(Board)); } catch (IOException) { return null; }
+    }
+
     public override void PutText(string text) => FileActions.CopyText(text);
 
     public override void Moved()

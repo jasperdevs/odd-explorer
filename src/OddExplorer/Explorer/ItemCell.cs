@@ -20,7 +20,11 @@ internal abstract partial class ItemCell : Grid
     protected readonly Image Picture = new() { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     protected readonly KindIcon Fallback = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     protected readonly TextBlock NameText = new() { FontSize = Sizes.Text, TextTrimming = TextTrimming.CharacterEllipsis };
-    private bool _isOver, _isChosen;
+    private Border? _box;
+    private TextBlock? _check;
+    private System.Windows.Controls.ToolTip? _tipFrame;
+    private TextBlock? _tip;
+    private bool _isOver, _isChosen, _folders;
     private long _shownVersion = -1;
 
     public Item? Item { get; private set; }
@@ -46,9 +50,8 @@ internal abstract partial class ItemCell : Grid
         {
             _isOver = true;
             PaintBack();
-            // A name that is cut off can be read whole. Measuring it exactly is not worth it: a letter is about half as wide as it is high.
             if (Item is { Note: null } item)
-                ToolTip = item.ShownName.Length * NameText.FontSize * 0.5 > NameText.ActualWidth ? item.ShownName : null;
+                ShowTip(item);
         };
         MouseLeave += (_, _) => { _isOver = false; PaintBack(); };
     }
@@ -64,13 +67,47 @@ internal abstract partial class ItemCell : Grid
         }
 
         bool isOther = Item != item;
-        (Item, _shownVersion) = (item, version);
+        (Item, _shownVersion, _folders) = (item, version, folders);
         ShowName(item, extensions);
         ShowPicture(item, view, isOther);
         ShowRest(item, view, folders);
         ArrangeColumns(columns);
         AutomationProperties.SetName(this, Said(item));
-        ToolTip = item.Label is null && item.Note is null ? null : item.Note;
+        ToolTip = item.Note;
+        if (_isOver && item.Note is null)
+            ShowTip(item); // it changed, or another one scrolled under the pointer
+    }
+
+    /// <summary>What the file is, before someone opens it. What is inside of it is added when it was read: it has its place in a line that is there already.</summary>
+    private void ShowTip(Item item)
+    {
+        if (item.Label is not null)
+        {
+            // A place has nothing to tell but its name. Measuring it exactly is not worth it: a letter is about half as wide as it is high.
+            ToolTip = item.ShownName.Length * NameText.FontSize * 0.5 > NameText.ActualWidth ? item.ShownName : null;
+            return;
+        }
+
+        _tip ??= new TextBlock { MaxWidth = 420, TextWrapping = TextWrapping.Wrap, LineHeight = 18 };
+        LocalizationService.SetSkipContentLocalization(_tip, true);
+        _tip.Text = TipOf(item, _folders);
+        ToolTip = _tipFrame ??= new System.Windows.Controls.ToolTip { Content = _tip };
+        if (ItemFacts.Look(item) is null)
+            ItemFacts.Shared.Ask(item, () => _isOver && Item == item, () => _tip.Text = TipOf(item, _folders));
+    }
+
+    internal static string TipOf(Item item, bool folders)
+    {
+        var facts = item.Facts;
+        string inside = facts is null ? "" : item.Kind == Engine.FileKind.Picture ? ItemFacts.Text(facts, SortKey.Pixels) : ItemFacts.Text(facts, SortKey.Length);
+        return string.Join('\n', new[]
+        {
+            item.ShownName,
+            inside.Length > 0 ? $"{Words.KindOf(item)}, {inside}" : Words.KindOf(item),
+            item.Size < 0 ? "" : Words.Size(item.Size),
+            item.Entry.ModifiedTicksUtc <= 0 ? "" : Words.T(item.Trashed is null ? "Changed: {0}" : "Deleted: {0}", Words.FullDate(item.Modified)),
+            folders ? Words.Place(item.Folder) : ""
+        }.Where(line => line.Length > 0));
     }
 
     public void Leave()
@@ -79,6 +116,7 @@ internal abstract partial class ItemCell : Grid
         Row = -1;
         _isOver = false;
         Picture.Source = null;
+        HidesName = false;
     }
 
     public static string Said(Item item) => string.Join(", ", new[]
@@ -86,12 +124,23 @@ internal abstract partial class ItemCell : Grid
         item.ShownName, Words.Kind(item.Kind), item.IsFolder || item.Size < 0 ? "" : Words.Size(item.Size), item.Entry.ModifiedTicksUtc <= 0 ? "" : Words.Date(item.Modified)
     }.Where(part => part.Length > 0));
 
-    private void ShowName(Item item, bool extensions)
+    /// <summary>While the name is written in a box over it.</summary>
+    public bool HidesName { get => NameText.Opacity == 0; set => NameText.Opacity = value ? 0 : 1; }
+    internal string NameNow => NameText.Text;
+
+    /// <summary>The name it gets in a moment. The next time the file is shown, it has the one from the disk.</summary>
+    public void ShowNext(string name, bool extensions)
     {
-        string name = item.ShownName;
-        if (!extensions && item.Label is null && item.Extension is { Length: > 0 } extension)
+        if (Item is { } item)
+            ShowName(item, extensions, name);
+    }
+
+    private void ShowName(Item item, bool extensions, string? next = null)
+    {
+        string name = next ?? item.ShownName;
+        if (!extensions && item.Label is null && item.Extension is { Length: > 0 } extension && name.Length > extension.Length + 1 && name.EndsWith("." + extension, StringComparison.OrdinalIgnoreCase))
             name = name[..^(extension.Length + 1)];
-        if (item.Matches is not { Count: > 0 } matches)
+        if (next is not null || item.Matches is not { Count: > 0 } matches)
         {
             NameText.Text = name;
             return;
@@ -155,6 +204,36 @@ internal abstract partial class ItemCell : Grid
     /// <summary>Whether a point is on the picture or the letters and not on the empty rest of the row.</summary>
     public abstract bool IsOnContent(Point point);
 
+    /// <summary>On the letters of the name, where a slow second click changes it.</summary>
+    public abstract bool IsOnName(Point point);
+
+    public const double BoxWidth = 26;
+
+    /// <summary>A small box to choose this one beside the others, for who has no free hand for Ctrl.</summary>
+    public bool HasBox { get; set; }
+    public bool IsOnBox(Point point) => HasBox && point.X < 6 + BoxWidth && (this is RowCell || point.Y < 6 + BoxWidth);
+
+    private void PaintBox()
+    {
+        bool shows = HasBox && (_isOver || _isChosen);
+        if (shows && _box is null)
+        {
+            _check = Icons.Of(Icons.Check, 11);
+            _check.HorizontalAlignment = HorizontalAlignment.Center;
+            _check.VerticalAlignment = VerticalAlignment.Center;
+            _check.SetResourceReference(TextBlock.ForegroundProperty, "TextOnAccentFillColorPrimaryBrush");
+            _box = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1), Margin = new Thickness(8, this is RowCell ? 0 : 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = this is RowCell ? VerticalAlignment.Center : VerticalAlignment.Top, Child = _check, IsHitTestVisible = false };
+            Children.Add(_box);
+        }
+
+        if (_box is null)
+            return;
+        _box.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
+        _check!.Visibility = _isChosen ? Visibility.Visible : Visibility.Collapsed;
+        _box.SetResourceReference(Border.BackgroundProperty, _isChosen ? "AccentFillColorDefaultBrush" : "ControlFillColorDefaultBrush");
+        _box.SetResourceReference(Border.BorderBrushProperty, _isChosen ? "AccentFillColorDefaultBrush" : "ControlStrokeColorDefaultBrush");
+    }
+
     public void Paint(bool isChosen, bool isCurrent, bool isActive, bool isDropTarget)
     {
         _isChosen = isChosen;
@@ -164,7 +243,11 @@ internal abstract partial class ItemCell : Grid
         PaintBack();
     }
 
-    private void PaintBack() => _back.Opacity = _isOver && !_isChosen || _back.BorderThickness.Left > 0 ? 1 : 0;
+    private void PaintBack()
+    {
+        _back.Opacity = _isOver && !_isChosen || _back.BorderThickness.Left > 0 ? 1 : 0;
+        PaintBox();
+    }
 
     protected static TextBlock Fact()
     {
@@ -195,7 +278,6 @@ internal sealed class RowCell : ItemCell
             sign.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         foreach (UIElement part in (UIElement[])[_icon, NameText, _more, _cloud])
             _line.Children.Add(part);
-        Canvas.SetLeft(_icon, 8);
         Children.Add(_line);
     }
 
@@ -210,7 +292,7 @@ internal sealed class RowCell : ItemCell
             text.Text = "";
         if (view.View != ViewKind.Details)
             return;
-        foreach (var key in folders ? [SortKey.Folder, .. view.Columns] : view.Columns)
+        foreach (var key in view.Shown(folders))
         {
             if (!_facts.TryGetValue(key, out var text))
             {
@@ -218,25 +300,39 @@ internal sealed class RowCell : ItemCell
                 _line.Children.Add(text);
             }
 
-            text.Text = key switch
-            {
-                SortKey.Modified => item.Entry.ModifiedTicksUtc <= 0 ? "" : Words.Date(item.Modified),
-                SortKey.Created => item.Entry.CreatedTicksUtc <= 0 ? "" : Words.Date(item.Created),
-                SortKey.Size => item.Size < 0 ? "" : Words.Size(item.Size),
-                SortKey.Folder => Words.Place(item.Folder),
-                _ => Words.KindOf(item)
-            };
+            text.Text = TextOf(item, key);
         }
+
+        if (view.Columns.Any(ItemFacts.Has) && ItemFacts.Look(item) is null)
+            ItemFacts.Shared.Ask(item, () => Item == item, () =>
+            {
+                foreach (var (key, text) in _facts)
+                    if (ItemFacts.Has(key) && view.Columns.Contains(key))
+                        text.Text = TextOf(item, key);
+            });
     }
+
+    /// <summary>What a column says. Empty as long as it was not read.</summary>
+    internal static string TextOf(Item item, SortKey key) => key switch
+    {
+        SortKey.Modified => item.Entry.ModifiedTicksUtc <= 0 ? "" : Words.DateAndTime(item.Modified),
+        SortKey.Created => item.Entry.CreatedTicksUtc <= 0 ? "" : Words.DateAndTime(item.Created),
+        SortKey.Size => item.Size < 0 ? "" : Words.Size(item.Size),
+        SortKey.Folder => Words.Place(item.Folder),
+        SortKey.Kind => Words.KindOf(item),
+        _ => ItemFacts.Look(item) is { } facts ? ItemFacts.Text(facts, key) : ""
+    };
 
     public override void ArrangeColumns(IReadOnlyList<ShownColumn> columns)
     {
         double width = double.IsNaN(Width) ? 0 : Width, height = double.IsNaN(Height) ? 32 : Height;
+        double box = HasBox && _kind != ViewKind.Columns ? BoxWidth : 0;
+        Canvas.SetLeft(_icon, 8 + box);
         Canvas.SetTop(_icon, (height - 20) / 2);
         double name = _kind == ViewKind.Details && columns.Count > 0 ? columns[0].Width : width;
         double signs = _cloud.Visibility == Visibility.Visible ? 22 : 0;
-        NameText.Width = Math.Max(0, name - 40 - signs - (_more.Visibility == Visibility.Visible ? 24 : 6));
-        Center(NameText, 38, height, 19);
+        NameText.Width = Math.Max(0, name - 40 - box - signs - (_more.Visibility == Visibility.Visible ? 24 : 6));
+        Center(NameText, 38 + box, height, 19);
         Center(_more, width - 20, height, 10);
         Center(_cloud, name - 26, height, 12);
         if (_kind != ViewKind.Details)
@@ -249,7 +345,7 @@ internal sealed class RowCell : ItemCell
                 continue;
             text.Visibility = Visibility.Visible;
             text.Width = Math.Max(0, column.Width - 16);
-            text.TextAlignment = column.Key == SortKey.Size ? TextAlignment.Right : TextAlignment.Left;
+            text.TextAlignment = ColumnHeader.IsRight(column.Key) ? TextAlignment.Right : TextAlignment.Left;
             Center(text, column.Left + 8, height, 16);
         }
     }
@@ -260,7 +356,9 @@ internal sealed class RowCell : ItemCell
         Canvas.SetTop(part, Math.Round((height - own) / 2));
     }
 
-    public override bool IsOnContent(Point point) => point.X < 40 + Math.Min(NameText.ActualWidth, NameText.DesiredSize.Width) || _kind != ViewKind.Details;
+    private double NameEnd => Canvas.GetLeft(NameText) + 2 + Math.Min(NameText.ActualWidth, NameText.DesiredSize.Width);
+    public override bool IsOnContent(Point point) => point.X < NameEnd || _kind != ViewKind.Details;
+    public override bool IsOnName(Point point) => point.X >= Canvas.GetLeft(NameText) - 2 && point.X < NameEnd;
 }
 
 /// <summary>A picture with its name under it.</summary>
@@ -301,4 +399,5 @@ internal sealed class TileCell : ItemCell
     }
 
     public override bool IsOnContent(Point point) => point.Y > 8 && point.X > 6 && point.X < ActualWidth - 6;
+    public override bool IsOnName(Point point) => IsOnContent(point) && point.Y > 12 + _size;
 }

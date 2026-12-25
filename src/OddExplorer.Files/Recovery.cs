@@ -174,7 +174,7 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines)
         void FindTrashed()
         {
             // Before the new files: what was put away made room for one of them, and Undo goes backwards.
-            var unknown = trashed.Where(p => !inTrash.Contains(p)).ToList();
+            var unknown = trashed.Where(p => !inTrash.Contains(p)).Distinct().ToList();
             if (unknown.Count == 0) return;
             IReadOnlyList<TrashedItem> all = [];
             try { all = trash.List(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }

@@ -8,7 +8,7 @@ internal static class HomePage
 {
     public static readonly ViewSettings View = new() { View = ViewKind.Grid, GridSize = 64, Group = GroupKey.Kind };
 
-    public static Arranged Build()
+    public static Arranged Build(Finder? finder = null)
     {
         var items = new List<Item>();
         var groups = new List<Group>();
@@ -16,6 +16,9 @@ internal static class HomePage
         Add(Words.T("Drives"), KnownPlaces.Current.Drives().Where(drive => drive.Kind != DriveKind.Network).Select(OfDrive));
         Add(Words.T("Cloud"), KnownPlaces.Current.Cloud().Select(place => Of(place.Path, place.Name, null, "\uE753")));
         Add(Words.T("Network"), KnownPlaces.Current.Network().Select(place => Of(place.Path, place.Name, null, "\uE968")));
+        // What a file is called is asked of the list of files, not of the disk: it can be on a drive that sleeps.
+        if (finder is not null)
+            Add(Words.T("Recent files"), finder.Engine.RecentlyOpened(12).Where(row => !row.IsGone && !row.IsFolder).Select(Item.Of));
         return new Arranged([.. items], groups);
 
         void Add(string title, IEnumerable<Item> found)

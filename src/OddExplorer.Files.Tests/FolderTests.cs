@@ -179,11 +179,11 @@ public class WatcherTests
         public Listener Start() { _watcher = new FolderWatcher(path, c => { lock (All) All.Add(c); }); return this; }
         public void Until(Func<List<FolderChanges>, bool> true_, int seconds = 10)
         {
-            var clock = Stopwatch.StartNew();
+            var clock = Fair.Start();
             while (true)
             {
                 lock (All) if (true_(All)) return;
-                if (clock.Elapsed.TotalSeconds > seconds) { lock (All) Assert.Fail("Not told: " + string.Join("\n", All.Select(c => $"{c.ReadAgain} -{string.Join(",", c.Removed)} +{string.Join(",", c.AddedOrChanged.Select(e => e.Name))} ~{string.Join(",", c.Renamed)} {c.FolderIsGone}"))); }
+                if (clock.Seconds > seconds) { lock (All) Assert.Fail("Not told: " + string.Join("\n", All.Select(c => $"{c.ReadAgain} -{string.Join(",", c.Removed)} +{string.Join(",", c.AddedOrChanged.Select(e => e.Name))} ~{string.Join(",", c.Renamed)} {c.FolderIsGone}"))); }
                 Thread.Sleep(10);
             }
         }
@@ -233,6 +233,37 @@ public class WatcherTests
         listener.Until(all => all.Any(c => c.Removed.Contains("new")));
         Directory.Delete(temp.Root, true);
         listener.Until(all => all.Any(c => c.FolderIsGone), 20);
+    }
+
+    /// <summary>A download or a log: it stays open, or is opened for each piece. What is told must follow, and end with the last size while it is still open.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public void A_file_that_grows_is_told_to_its_last_size(bool staysOpen)
+    {
+        using var temp = new Temp();
+        temp.File("log", "start");
+        using var listener = new Listener(temp.Root).Start();
+        long Told(List<FolderChanges> all) => all.SelectMany(c => c.AddedOrChanged).Where(e => e.Name == "log").Select(e => e.Size).LastOrDefault(-1);
+        FileStream Open() => new(temp["log"], FileMode.Append, FileAccess.Write, FileShare.ReadWrite, 1);
+        long size = 5;
+        FileStream? file = null;
+        for (int i = 1; i <= 10; i++)
+        {
+            file ??= Open();
+            file.Write(new byte[1000 * i]);
+            file.Flush();
+            size += 1000 * i;
+            if (!staysOpen) { file.Dispose(); file = null; }
+            Thread.Sleep(250);
+        }
+        listener.Until(all => Told(all) == size, 5);
+        // More than one step on the way was seen, not only the end.
+        lock (listener.All) Assert.True(listener.All.Count > 1);
+        file?.Dispose();
+        listener.Clear();
+        Thread.Sleep(4500);
+        // Nothing happens any more, so nothing new is told: only what closing it changed.
+        lock (listener.All) Assert.All(listener.All, c => Assert.All(c.AddedOrChanged, e => Assert.Equal(size, e.Size)));
+        lock (listener.All) Assert.InRange(listener.All.Count, 0, 2);
     }
 
     [Theory, InlineData(false), InlineData(true)]

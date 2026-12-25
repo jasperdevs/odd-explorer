@@ -98,7 +98,9 @@ internal sealed class Shelf(string folder, Action? before) : IDisposable
     public string Release(string file)
     {
         string free = file[..file.LastIndexOf('@')];
-        return Move(file, free) ? free : file;
+        if (Move(file, free)) return free;
+        _owed[file] = free;
+        return file;
     }
 
     /// <summary>Is the app still running that has this session? Only with the lock, or for a session whose claim was seen.</summary>
@@ -162,8 +164,37 @@ internal sealed class Shelf(string folder, Action? before) : IDisposable
     public bool Delete(string? file)
     {
         if (file == null) return true;
-        try { before?.Invoke(); } catch (IOException) { return false; }
-        return Patiently(() => File.Delete(file)) || !File.Exists(file);
+        bool may = true;
+        try { before?.Invoke(); } catch (IOException) { may = false; }
+        if (may && (Patiently(() => File.Delete(file)) || !File.Exists(file))) return true;
+        _owed[file] = null;
+        return false;
+    }
+
+    /// <summary>
+    /// What could not be deleted, or not be given back (then with its free name), because somebody had it open for too long. As long as we live
+    /// a claim of ours counts, and other apps would wait for it for ever: so it is tried again until it works.
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string?> _owed = new();
+    private int _tries;
+    public bool Owes => !_owed.IsEmpty;
+    /// <summary>Milliseconds until the next try. Longer each time, because it may never work.</summary>
+    public int Patience => Math.Min(100 << Math.Min(_tries, 6), 5000);
+    /// <summary>It is only there because it could not be deleted yet.</summary>
+    public bool IsGoing(string file) => !_owed.IsEmpty && _owed.TryGetValue(file, out string? free) && free == null;
+
+    /// <summary>One try for each, without waiting: others may want the list meanwhile.</summary>
+    public void PayDebts()
+    {
+        foreach (var (file, free) in _owed)
+            try
+            {
+                before?.Invoke();
+                if (free == null) File.Delete(file); else if (File.Exists(file)) File.Move(file, free);
+                _owed.TryRemove(file, out _);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        _tries = _owed.IsEmpty ? 0 : _tries + 1;
     }
 
     /// <summary>Whole or not at all.</summary>
@@ -187,6 +218,7 @@ internal sealed class Shelf(string folder, Action? before) : IDisposable
 
     public void Dispose()
     {
+        PayDebts();
         if (_open == null) return;
         string path = _open.Name;
         // What is still claimed is free from now on.

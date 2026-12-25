@@ -34,6 +34,7 @@ internal sealed class Room : IDisposable
         {
             Trash = new FolderTrash(Path.Combine(Root, "trash")),
             Starts = (_, _) => Assert.Fail("A command started the app."), Opens = _ => Assert.Fail("A command opened a file."), Web = new Nowhere(),
+            Prints = _ => throw new InvalidOperationException("A command printed."), SetsBackground = _ => throw new InvalidOperationException("A command changed the background."),
         };
         // Without folders of its own it would read all drives of this computer.
         Settings($$"""{"HasSetUp":true,"Folders":[{{JsonSerializer.Serialize(Files)}}]}""");

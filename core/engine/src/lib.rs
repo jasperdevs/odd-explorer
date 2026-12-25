@@ -10,9 +10,13 @@ mod kept;
 pub mod list;
 pub mod rules;
 pub mod scan;
+pub mod search;
 pub mod store;
 
-use kept::{index_change, index_close, index_facts, index_load, index_new, index_rows, index_save, index_scan};
+use kept::{
+    index_change, index_close, index_facts, index_load, index_new, index_rows, index_save, index_scan, index_search,
+    index_show, index_usage,
+};
 use list::{LEFT_OUT, Lister, Listing, State};
 use odd_border::{Answer, Ask, Call, Kind, Result, Trouble, engine};
 use rules::{Rules, Units};
@@ -21,7 +25,10 @@ use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-engine! { walk, list, fold, index_new, index_close, index_facts, index_change, index_rows, index_scan, index_save, index_load }
+engine! {
+    walk, list, fold, index_new, index_close, index_facts, index_change, index_rows, index_scan, index_save,
+    index_load, index_usage, index_search, index_show
+}
 
 /// A name or a path, as UTF-16 with the low byte first. Not as `path`, because that would first make a string of
 /// the system's kind out of it, for every single file.

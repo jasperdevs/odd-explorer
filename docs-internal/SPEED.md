@@ -9,6 +9,7 @@ program's own page. What may be shown on the website stands between the two mark
 | OddExplorer 0.1.0 | 1.6 ms |
 
 Measured on December 24, 2026, on an Intel Core Ultra 7 265K with an SSD and Windows 11. 1,000,000 made-up names, 20 texts typed letter by letter, a search after each of the 510 keys: the middle key press. 95 of 100 key presses took under 8 ms. The middle of 5 runs. The computer was busy with other work, and the measurement ran at low priority.
+<!-- /speed -->
 
 | OddExplorer 0.1.0 with 100,000 files in one folder | Time |
 |---|---|
@@ -18,7 +19,6 @@ Measured on December 24, 2026, on an Intel Core Ultra 7 265K with an SSD and Win
 | One step of scrolling | 6 ms |
 
 Measured on December 24, 2026, on the same computer, in the window of the Windows app: 100,000 empty made-up files in one folder. The middle of 5 runs. Other work ran beside it.
-<!-- /speed -->
 
 No other program stands in the table, because none was measured by us yet. See [Beside other programs](#beside-other-programs).
 

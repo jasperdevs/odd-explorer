@@ -14,6 +14,8 @@ internal sealed class Workspace : IDisposable
         jobs ??= new FileJobsOptions { JournalFolder = AppStoragePaths.JournalDirectory };
         Trash = jobs.Trash;
         Jobs = new FileJobs(jobs);
+        Arrivals = new Arrivals(Jobs, Path.Combine(Path.GetDirectoryName(jobs.JournalFolder)!, "arrivals"));
+        Jobs.Ready.ContinueWith(_ => Arrivals.CleanUp(), TaskScheduler.Default);
     }
 
     public SettingsService Settings { get; }
@@ -21,6 +23,7 @@ internal sealed class Workspace : IDisposable
     public Finder Finder { get; }
     public ViewMemory Memory { get; }
     public FileJobs Jobs { get; }
+    public Arrivals Arrivals { get; }
     public ITrash Trash { get; }
 
     /// <summary>A setting that every open folder follows.</summary>
@@ -35,6 +38,7 @@ internal sealed class Workspace : IDisposable
     public void Dispose()
     {
         Memory.Save();
+        Arrivals.Dispose();
         Jobs.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(10));
     }
 }

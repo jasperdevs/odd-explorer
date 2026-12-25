@@ -40,6 +40,9 @@ internal sealed class Item(string folder, Entry entry)
 
     /// <summary>What everything in a folder takes, when the search knows it. Asked for once it can be seen.</summary>
     public long? FolderSize { get; set; }
+
+    /// <summary>What <see cref="ItemFacts"/> found inside. null: nobody asked yet.</summary>
+    public Shell.ColumnFacts? Facts { get; set; }
     public long Size => IsFolder ? FolderSize ?? -1 : Entry.Size;
 
     /// <summary>The letters that the search found.</summary>
@@ -70,12 +73,18 @@ internal sealed class Item(string folder, Entry entry)
 
     public void Update(Entry entry)
     {
+        if ((entry.ModifiedTicksUtc, entry.Size) != (Entry.ModifiedTicksUtc, Entry.Size))
+            Facts = null;
         Entry = entry;
         _path = null;
     }
 }
 
-internal sealed record Group(string Title, int First, int Count);
+/// <param name="All">How many there are. With the group closed none of them is shown.</param>
+internal sealed record Group(string Title, int First, int Count, int All = 0)
+{
+    public bool IsClosed => Count == 0 && All > 0;
+}
 
 /// <summary>What a view shows, in the order it shows it.</summary>
 internal sealed record Arranged(Item[] Items, IReadOnlyList<Group> Groups)

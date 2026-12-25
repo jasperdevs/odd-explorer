@@ -96,7 +96,7 @@ internal sealed class FindCommands(Home home, FileCommands files)
         Examples = ["places", "places --kind drive --json"],
     };
 
-    public Command Eject => new("eject DRIVE", "Makes it safe to take a drive out.", EjectAsync)
+    public Command Eject => new("eject DRIVE", "Makes it safe to take a drive out, or disconnects a network drive.", EjectAsync)
     {
         Options = [Option.Json, Option.Quiet],
         Examples = ["eject E:"],
@@ -567,6 +567,8 @@ internal sealed class FindCommands(Home home, FileCommands files)
             run.Stop.ThrowIfCancellationRequested();
             var row = Row(Path.GetDirectoryName(file) ?? file, Working.Look(file)!.Value);
             var facts = row.IsFolder ? new Dictionary<string, string>() : Shell.FileFacts.Read(file, run.Stop).ToDictionary(fact => fact.Name, fact => fact.Value);
+            if (Files.Shortcuts.TargetOf(file) is { } target)
+                facts["Leads to"] = target;
             string before = first ? "" : Environment.NewLine;
             first = false;
             run.Result(new FactsRow(file, row.Kind, row.IsFolder, row.Size, row.Modified, row.Created, facts), RowJson.Rows.FactsRow, one => before + string.Join(Environment.NewLine,
@@ -613,6 +615,16 @@ internal sealed class FindCommands(Home home, FileCommands files)
     {
         string typed = run.Words[0], path = Path.TrimEndingDirectorySeparator(typed).TrimEnd('\\', '/');
         var drive = Files.Places.Drives().FirstOrDefault(one => one.Path.TrimEnd('\\', '/').Equals(path, StringComparison.OrdinalIgnoreCase) || one.Name.Equals(typed, StringComparison.OrdinalIgnoreCase));
+        // Network drives have no plug: they are only disconnected.
+        if (drive is null or { Kind: DriveKind.Network } && Files.Places.Network().FirstOrDefault(one => one.Path.TrimEnd('\\', '/').Equals(path, StringComparison.OrdinalIgnoreCase) || one.Name.Equals(typed, StringComparison.OrdinalIgnoreCase)) is { } place)
+        {
+            if (Files.Places.Disconnect(place, out string? why))
+                Working.Done(run, place.Path, null);
+            else
+                Working.NotDone(run, place.Path, why is null ? "in-use" : "other", why ?? "Files on it are still open.");
+            return;
+        }
+
         if (drive is null)
             Working.NotDone(run, typed, "not-found", "There is no such drive.");
         else if (!drive.CanEject)

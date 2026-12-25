@@ -11,6 +11,13 @@ modified time, flags, extension number, a location score and the depth. Names li
 Cyrillic letters removed, a zero byte after each name). A hash table of (parent, name) finds an entry by path. There
 is no tree of objects and no string per file: 78 bytes per entry with realistic names.
 
+- Which letter folds to which is one table that is part of the program, written twice by one run of
+  `OddExplorer.Bench fold-table`: `core/engine/src/fold_table.rs` for Rust and `src/OddExplorer.Engine/FoldTable.cs`
+  for C#. Nothing asks the system the app runs on. It did before in C# (`ToLowerInvariant`, `Normalize`), and a Mac
+  with a newer Unicode folded two letters differently than Windows (U+1C89 and U+10D50 got small letters there), so
+  the same index file would have been searched differently from system to system. The table is the one .NET 9.0.23
+  gave on Windows 11. Writing it anew on another system can change it: then the format number of the index file has
+  to go up, because the folded names are in the file.
 - An entry's number stays the same until the index is compacted. A removed entry is only flagged. A rename makes a
   new entry (its children move to it); a move keeps the number. `Compact` squeezes out removed entries when they are
   more than a tenth, renumbers parents first and raises `Epoch`, which old `SearchResults` notice.

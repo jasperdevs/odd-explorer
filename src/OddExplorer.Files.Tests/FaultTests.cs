@@ -182,7 +182,7 @@ public class FaultTests
         var jobs = new FileJobs(new FileJobsOptions { JournalFolder = temp["journal"], Trash = new FreedesktopTrash(Disk.Real, temp["trash"], true) });
         jobs.Ready.Wait();
         temp.File("a", "a"); temp.File("to/a", "old");
-        void Fine(Job job) { Assert.True(job.Completion.Wait(20_000)); Assert.True(job.State == JobState.Done, string.Join("; ", job.Problems)); }
+        void Fine(Job job) { Assert.True(Fair.Wait(job.Completion, 20)); Assert.True(job.State == JobState.Done, string.Join("; ", job.Problems)); }
         Fine(jobs.Copy([temp["a"]], temp["to"], new JobOptions(Choice.Replace)));
         Fine(jobs.Delete([temp["a"]]));
         Fine(jobs.Undo()!);

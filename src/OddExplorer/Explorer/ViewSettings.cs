@@ -1,7 +1,7 @@
 namespace OddExplorer.Explorer;
 
 public enum ViewKind { Details, List, Grid, Columns }
-public enum SortKey { Name, Modified, Size, Kind, Created, Folder }
+public enum SortKey { Name, Modified, Size, Kind, Created, Folder, Taken, Length, Pixels, Artist, Title }
 public enum GroupKey { None, Name, Modified, Size, Kind }
 
 /// <summary>How one folder is shown. Each folder keeps its own, see <see cref="ViewMemory"/>.</summary>
@@ -25,11 +25,23 @@ public sealed record ViewSettings
     public ViewSettings SortBy(SortKey key) => this with
     {
         Sort = key,
-        Descending = key == Sort ? !Descending : key is SortKey.Modified or SortKey.Created or SortKey.Size
+        Descending = key == Sort ? !Descending : key is SortKey.Modified or SortKey.Created or SortKey.Size or SortKey.Taken or SortKey.Length or SortKey.Pixels
     };
+
+    /// <summary>The columns behind the name. In search results the folder is always one of them.</summary>
+    public IReadOnlyList<SortKey> Shown(bool folders) => folders && !Columns.Contains(SortKey.Folder) ? [SortKey.Folder, .. Columns] : Columns;
+
+    /// <summary>A step larger or smaller: rows, a list, and pictures of each size. null at the end, and in columns.</summary>
+    public ViewSettings? Resized(int by)
+    {
+        int at = View switch { ViewKind.Details => 0, ViewKind.List => 1, ViewKind.Grid => 2 + Math.Max(0, Array.IndexOf(GridSizes, GridSize)), _ => -1 };
+        int to = at + Math.Sign(by);
+        return at < 0 || to < 0 || to >= GridSizes.Length + 2 ? null
+            : to < 2 ? this with { View = (ViewKind)to } : this with { View = ViewKind.Grid, GridSize = GridSizes[to - 2] };
+    }
 
     public bool Equals(ViewSettings? other) => other is not null && (View, Sort, Descending, Group, GridSize) == (other.View, other.Sort, other.Descending, other.Group, other.GridSize)
         && Columns.SequenceEqual(other.Columns) && Widths.Count == other.Widths.Count && Widths.All(pair => other.Widths.TryGetValue(pair.Key, out int width) && width == pair.Value);
 
-    public override int GetHashCode() => HashCode.Combine(View, Sort, Descending, Group, GridSize);
+    public override int GetHashCode() => HashCode.Combine(View, Sort, Descending, Group, GridSize, Columns.Aggregate(0, (hash, key) => hash * 31 + (int)key + 1));
 }

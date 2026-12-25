@@ -79,6 +79,11 @@ public class ContentTests(ITestOutputHelper output)
         Assert.Equal("32 × 64", photo["Size"]);
         Assert.Equal("Odd Camera 1", photo["Camera"]);
         Assert.Equal(new DateTime(2024, 5, 6, 7, 8, 9).ToString("g"), photo["Taken"]);
+        // For a column as it is, so that it can be sorted.
+        var facts = FileFacts.ForColumns(files.Jpeg("a.jpg"), true, default);
+        Assert.Equal((new DateTime(2024, 5, 6, 7, 8, 9), 32, 64, 0), (facts.Taken!.Value, facts.Width, facts.Height, facts.Seconds));
+        Assert.Same(ColumnFacts.None, FileFacts.ForColumns(files.Text("a.txt"), false, default));
+        Assert.Same(ColumnFacts.None, FileFacts.ForColumns(Path.Combine(files.Folder, "gone.jpg"), true, default));
     }
 
     [Fact]
@@ -97,6 +102,7 @@ public class ContentTests(ITestOutputHelper output)
         Assert.Equal("1:00", song["Length"]);
         Assert.Equal("Grüß", song["Title"]);
         Assert.Equal("Odd", song["Artist"]);
+        Assert.Equal(new ColumnFacts(null, 60, 0, 0, "Odd", "Grüß"), FileFacts.ForColumns(Path.Combine(files.Folder, "a.mp3"), true, default));
 
         // 3725 seconds, 1920 x 1080 filmed upright.
         byte[] movie = Box("moov", [.. Box("mvhd", [.. new byte[12], .. Big(1000), .. Big(3725000), .. new byte[80]]),

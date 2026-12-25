@@ -426,7 +426,7 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
 
         if (string.IsNullOrWhiteSpace(_shownText) && _shownFilters.IsNone)
         {
-            Say("Type a part of the name", "More than one word is fine, in any order. Small typing mistakes are too.");
+            var examples = new StackPanel();
             foreach (var (typed, means) in (ReadOnlySpan<(string, string)>)[("invoice 2024", "both words"), ("*.pdf", "all PDF files"), ("size:>100mb", "large files"), ("date:today kind:picture", "today's pictures")])
             {
                 var example = new Button { Content = typed, Appearance = ControlAppearance.Transparent, FontSize = Sizes.SmallText, Height = 28, Padding = new Thickness(8, 0, 8, 0), Width = 180, HorizontalContentAlignment = HorizontalAlignment.Left };
@@ -434,8 +434,10 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
                 example.Click += (_, _) => { _box.Text = typed; _box.CaretIndex = typed.Length; _box.Focus(); };
                 var meaning = new TextBlock { Text = Words.T(means), FontSize = Sizes.SmallText, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Width = 160 };
                 meaning.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
-                _empty.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Children = { example, meaning } });
+                examples.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Children = { example, meaning } });
             }
+
+            EmptyPage.Fill(_empty, Words.T("Type a part of the name"), Words.T("More than one word is fine, in any order. Small typing mistakes are too."), examples);
 
             return;
         }
@@ -456,17 +458,7 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
 
         void Say(string title, string about, (string Name, Action Do)? answer = null)
         {
-            var heading = new TextBlock { Text = Words.T(title), FontSize = Sizes.Text, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center };
-            var rest = new TextBlock { Text = Words.T(about), FontSize = Sizes.SmallText, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 16) };
-            heading.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-            rest.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-            _empty.Children.Add(heading);
-            _empty.Children.Add(rest);
-            if (answer is not { } button)
-                return;
-            var click = WindowParts.Answer(button.Name, button.Do);
-            click.HorizontalAlignment = HorizontalAlignment.Center;
-            _empty.Children.Add(click);
+            EmptyPage.Fill(_empty, Words.T(title), Words.T(about), answer is { } button ? WindowParts.Answer(button.Name, button.Do) : null);
         }
     }
 

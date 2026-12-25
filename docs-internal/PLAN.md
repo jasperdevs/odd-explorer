@@ -23,6 +23,12 @@ like OddSnap, never loses a file, only true claims. It never replaces the explor
 
 ## Before the first release
 
+The owner wants more than "finished": as good to use as the best others. What that means is in [COMPARE.md](COMPARE.md): 34 points to build, and what is left out with a reason.
+
+- [ ] The points of COMPARE.md
+- [ ] The real app filmed on Windows and Linux while a mouse and keys use it (`film.yml`), and every flash, jump and dead button fixed
+- [ ] The first start of the family: two pages, and the second one is used, not read
+- [ ] Somebody new does everyday jobs with it and does not get stuck
 - [ ] Every test green on Windows, Linux and macOS
 - [ ] Pictures of every window looked at, light and dark, on all three
 - [ ] Six packages made, and installed, used, updated and removed by `packages.yml`
@@ -32,8 +38,6 @@ like OddSnap, never loses a file, only true claims. It never replaces the explor
 
 ## After it
 
-- A tree of folders, going into archives like into folders, other languages
-- Dropping attachments from Outlook and pictures from a browser, which come without a file
-- "Get Info" of a Mac, deleting a single thing from the bin
+- Other languages
 - A program of its own for the menu entries of others, so that one that crashes does not take the window along
 - Signing, winget, Homebrew, Flathub and the Microsoft Store: these need the owner

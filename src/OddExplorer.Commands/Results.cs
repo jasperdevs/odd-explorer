@@ -61,7 +61,7 @@ public static class JsonFields
     [
         ("search, list, recent", typeof(FileRow)),
         ("search --count", typeof(CountRow)),
-        ("copy, move, duplicate, rename, rename-many, new-folder, new-file, link, delete, put-back, empty-trash, duplicates --delete, eject", typeof(DoneRow)),
+        ("copy, move, duplicate, rename, rename-many, new-folder, new-file, link, delete, rotate, print, background, put-back, empty-trash, duplicates --delete, eject", typeof(DoneRow)),
         ("trash", typeof(TrashRow)),
         ("undo, redo", typeof(StepRow)),
         ("unfinished", typeof(UnfinishedRow)),

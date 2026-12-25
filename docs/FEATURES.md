@@ -27,17 +27,25 @@ setting of the window is not here, and when a command here does not exist.
 | `Sort`, `Sort by`, `Turned around` | `list --sort size --reverse` |
 | `Group by`, `Together` | `list --json` has the kind, the date, and the size, so a script can group by them |
 | `Open OddExplorer`, `New window` | `open`, `open FOLDER --new-window` |
+| `Open in a new window` | `open FOLDER --new-window` |
 | `New tab`, `Open in a new tab` | `open FOLDER` opens a tab in the window that is there |
 | `Close tab`, `Close the other tabs`, `Open a closed tab again`, `Duplicate tab`, `Move to a new window`, `Close this side`, `Open beside`, `Two sides`, `One side` | not here: they only arrange the window |
 | `Back`, `Forward`, `Up`, `Refresh`, `View`, `More` | not needed: each command reads the folder anew, and starts in the one you name |
 | `Select all`, `Turn the selection around` | `*` takes all. `search -word` finds what does not have a word |
 | `Computer`, `Drives`, `Folders`, `Cloud`, `Network` | `places`, `places --kind drive` |
-| `Eject` | `eject DRIVE` |
+| `Eject`, `Disconnect` | `eject DRIVE` |
+| The folders under a place, `Show the open folder` | `list FOLDER` has them. The tree itself is only a look |
+| The columns `Date taken`, `Length`, `Pixels`, `Artist`, `Title`, `Folder` | `facts FILE`, for all files at once `facts *.mp3 --json` |
+| `Fit this column`, `Fit all columns` | not needed: a terminal has no columns that are too narrow |
+| `Filter this folder`, `Show all files again` | `list FOLDER` with `*word*` behind it, as every terminal does |
+| `Close all groups`, `Open all groups` | not here: they only change the look |
+| `Recent files` on the first page | `recent` |
+| `Open file location`, `Show the original` | `facts FILE` says where a link leads |
 | `Connect a network drive` | not here: Windows asks for the name and the password in a window of its own. In a terminal it is `net use` |
 | `Add to favorites`, `Remove from favorites`, `Move up`, `Move down` | `favorites add FOLDER`, `favorites remove FOLDER`, `favorites add FOLDER --at 1` |
 | `Preview`, `Quick preview`, `Full screen` | `facts FILE` has what stands beside the picture, and `text FILE` the words. The picture itself needs a window |
 | `Next page`, `Page before`, `Play or pause`, `Sound` | not here: reading, looking, and listening need a window. `open FILE` does it with the app for it |
-| `Properties` | `facts FILE` |
+| `Properties`, `Get Info` | `facts FILE` |
 | `Open with`, `Choose another app` | `open FILE --with APP` |
 | `Run as administrator` | not here: Windows has to ask on the screen. A terminal that runs as administrator does the same |
 | `Open in the terminal` | not needed: you are in it |
@@ -49,6 +57,9 @@ setting of the window is not here, and when a command here does not exist.
 |---|---|
 | `Copy`, then `Paste`, `Copy here`, `Copy to the other side` | `copy FILE -o FOLDER` |
 | `Cut`, then `Paste`, `Move here`, `Move to the other side` | `move FILE -o FOLDER` |
+| `Paste into this folder` | `copy FILE -o FOLDER` |
+| `Paste`, after a picture, text or an address was copied | not needed: a command writes its text into a file with `>` |
+| Letting go a mail, an attachment, or a picture or address from a browser | not here: only the other app has it, and gives it to a window |
 | `Paste as links`, `Link here` | `link FILE -o FOLDER` |
 | `Duplicate` | `duplicate FILE` |
 | `Copy path` | every command writes full paths. `list` and `search` give them to the next command |
@@ -61,7 +72,7 @@ setting of the window is not here, and when a command here does not exist.
 | `Put the date in front` | `rename-many FILE --date` |
 | The list of the new names, before anything happens | `rename-many FILE --dry-run` |
 | `Delete`, `Delete forever`, and Shift+Delete | `delete FILE`, `delete FILE --forever` |
-| `Replace`, `Skip`, `Keep both`, `Merge`, only if newer | `copy --if-exists replace`, `skip`, `keep-both`, `newer`. `--yes` replaces, and puts folders together. A file, a folder, and a link to a folder never replace each other |
+| `Replace`, `Skip`, `Keep both`, `Merge`, `Only newer` | `copy --if-exists replace`, `skip`, `keep-both`, `newer`. `--yes` replaces, and puts folders together. A file, a folder, and a link to a folder never replace each other |
 | `Download`, for a file that is only online | `copy --yes` |
 | `Leave it there`, when a drive has no Recycle Bin | what `delete` does. Only `delete --forever` deletes it for good |
 | `Pause`, `Go on` | not here: Ctrl+C stops, and `unfinished go-on` does the rest |
@@ -101,9 +112,14 @@ setting of the window is not here, and when a command here does not exist.
 | `Learn what you open` | `settings learn off` |
 | `What it has learned`, `Forget` | `recent --forget` |
 | `Hidden files` | `list --hidden`, `settings hidden-files on` |
+| `Small rows` | `settings small-rows on` |
+| `Check boxes` | `settings check-boxes on` |
+| `Open with one click` | `settings one-click on` |
+| `Go up with a double click` | `settings up-with-double-click on` |
 | `File extensions` | `settings extensions off` |
 | `Folders first` | `settings folders-first off` |
 | `Places on the left` | `settings sidebar off` |
+| `The tree follows the open folder` | `settings tree-follows on` |
 | `Use this view for all folders` | `settings view grid`, `settings sort size`, `settings descending on`, `settings group kind`, `settings picture-size 144`, `settings columns modified,size` |
 | `Views of single folders` | `settings --forget-views` |
 | `Open the tabs of last time` | `settings open-last-tabs off` |

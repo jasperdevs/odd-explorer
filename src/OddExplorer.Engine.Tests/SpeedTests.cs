@@ -5,8 +5,10 @@ namespace OddExplorer.Engine.Tests;
 /// <summary>
 /// The main job, a search after every key, must not get slow unnoticed. The limits leave a lot of room for slow and
 /// busy machines (the measured times are in docs-internal/SPEED.md and are many times lower), so this only
-/// fails when something got really slow.
+/// fails when something got really slow. It runs when no other test does: the others take every processor, and on a
+/// small shared machine that alone made a key press slower than the limit.
 /// </summary>
+[Collection(RunsAlone.Name)]
 public class SpeedTests
 {
     private static readonly string[] s_words =
@@ -66,4 +68,11 @@ public class SpeedTests
         Assert.True(bestMedian < 30, $"A key press took {bestMedian:0.0} ms in the middle. It should stay far under 30 ms.");
         Assert.True(best95 < 200, $"The slow key presses took {best95:0.0} ms. They should stay far under 200 ms.");
     }
+}
+
+/// <summary>For tests that measure time: they run one after the other, when the tests that run side by side are done.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class RunsAlone
+{
+    public const string Name = "alone, because time is measured";
 }

@@ -4,7 +4,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         Title="OddExplorer" WindowStartupLocation="CenterScreen" ResizeMode="NoResize"
-        Width="520" Height="560" Topmost="True"
+        Width="520" Height="560"
         FontFamily="{DynamicResource UiFontFamily}"
         Foreground="{DynamicResource TextFillColorPrimaryBrush}"
         FocusVisualStyle="{x:Null}"
@@ -69,45 +69,41 @@
                    CornerRadius="0" BorderThickness="0"
                    HorizontalAlignment="Right" VerticalAlignment="Top"
                    Panel.ZIndex="10"
-                   ToolTip="Skip setup"
-                   AutomationProperties.Name="Skip setup"
-                   AutomationProperties.HelpText="Skip setup. OddExplorer keeps running next to the clock."
-                   Click="Skip_Click">
+                   ToolTip="Close"
+                   AutomationProperties.Name="Close"
+                   Click="Close_Click">
             <TextBlock Text="&#xE8BB;" Style="{StaticResource OddSnapTitleButtonIcon}"/>
         </ui:Button>
 
         <Grid x:Name="WelcomePage" Grid.Row="0" Margin="32,28,12,0">
-            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,20,0">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,20,0" Focusable="False">
                 <StackPanel>
-                    <Image x:Name="WelcomeLogo" Width="56" Height="48" HorizontalAlignment="Left" Margin="0,0,0,12" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <Image x:Name="WelcomeLogo" Width="56" Height="56" HorizontalAlignment="Left" Margin="0,0,0,12" RenderOptions.BitmapScalingMode="HighQuality"/>
                     <TextBlock Text="Welcome to OddExplorer" Style="{StaticResource WizPageTitle}"/>
-                    <TextBlock Text="All your files in one place, and a search that answers while you type. The shortcut opens the search from everywhere." Style="{StaticResource WizPageSubtitle}"/>
-                    <StackPanel x:Name="OpeningRows"/>
-                    <TextBlock Text="Click the box and press the keys you like better."
-                               FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
+                    <TextBlock Text="All your files in one window, and a search that answers while you type." Style="{StaticResource WizPageSubtitle}"/>
+                    <StackPanel x:Name="WelcomeRows"/>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <Grid x:Name="TryPage" Grid.Row="0" Margin="32,28,12,0" Visibility="Collapsed">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,20,0" Focusable="False">
+                <StackPanel>
+                    <TextBlock Text="Try it" Style="{StaticResource WizPageTitle}"/>
+                    <TextBlock Text="Press the shortcut in any app, type a part of a name, and press Enter." Style="{StaticResource WizPageSubtitle}"/>
+                    <StackPanel x:Name="TryRows"/>
+                    <Border x:Name="TryPlace" Style="{StaticResource WizRow}" MinHeight="132" Margin="0,16,0,0">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="TryText" FontSize="20" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                            <TextBlock x:Name="TryMore" FontSize="14" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Name="WhereText" FontSize="12" TextWrapping="Wrap" Margin="0,16,0,0"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
             </ScrollViewer>
-        </Grid>
-
-        <Grid x:Name="FoldersPage" Grid.Row="0" Margin="32,28,12,0" Visibility="Collapsed">
-            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,20,0">
-                <StackPanel>
-                    <TextBlock Text="Your files" Style="{StaticResource WizPageTitle}"/>
-                    <TextBlock x:Name="FilesText" Style="{StaticResource WizPageSubtitle}"/>
-                    <StackPanel x:Name="FolderRows"/>
-                </StackPanel>
-            </ScrollViewer>
-        </Grid>
-
-        <Grid x:Name="DonePage" Grid.Row="0" Margin="32,36,32,0" Visibility="Collapsed">
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                <TextBlock Text="You're all set!" Style="{StaticResource WizPageTitle}" TextAlignment="Center" HorizontalAlignment="Center"/>
-                <TextBlock x:Name="DoneText" FontSize="14" TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,12,0,0" LineHeight="22"/>
-                <TextBlock Text="Your files are being read now. You can search already." FontSize="14" TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,24,0,0"/>
-            </StackPanel>
         </Grid>
 
         <!-- Footer, like a Windows 11 dialog's button bar. -->
@@ -120,11 +116,8 @@
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Border x:Name="Dot1" Style="{StaticResource WizDot}" Opacity="1"/>
                     <Border x:Name="Dot2" Style="{StaticResource WizDot}"/>
-                    <Border x:Name="Dot3" Style="{StaticResource WizDot}"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal">
-                    <ui:Button x:Name="SkipBtn" Content="Skip setup" MinWidth="96" Height="32" FontSize="14"
-                               Click="Skip_Click" Margin="0,0,8,0"/>
                     <ui:Button x:Name="BackBtn" Content="Back" MinWidth="96" Height="32" FontSize="14"
                                Click="Back_Click" Visibility="Collapsed" Margin="0,0,8,0"/>
                     <ui:Button x:Name="NextBtn" Content="Next" Appearance="Primary" MinWidth="96" Height="32" FontSize="14"

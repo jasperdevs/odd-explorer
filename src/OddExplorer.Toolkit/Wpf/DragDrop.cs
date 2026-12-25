@@ -101,14 +101,17 @@ namespace System.Windows
 
         private sealed class Dropped(IDataTransfer data) : IDataObject
         {
-            public bool GetDataPresent(string format) => GetData(format) is not null;
+            public bool GetDataPresent(string format) => format is DataFormats.FileDrop or DataFormats.Text or DataFormats.UnicodeText or DataFormats.Bitmap ? GetData(format) is not null
+                // Asked with each move of the mouse, and the other program may have to make it first. A list of pages is one of files for Avalonia.
+                : data.Formats.Any(one => one.Identifier == format) || format == "text/uri-list" && data.Formats.Contains(DataFormat.File);
 
             public object? GetData(string format) => format switch
             {
                 DataFormats.FileDrop => data.TryGetFiles()?.Select(file => file.Path.LocalPath).ToArray() is { Length: > 0 } files ? files : null,
                 DataFormats.Text or DataFormats.UnicodeText => data.TryGetText(),
                 DataFormats.Bitmap => data.TryGetBitmap() is { } picture ? Clipboards.FromAvalonia(picture) : null,
-                _ => null
+                // Any other by the name that the system has for it.
+                _ => data.TryGetValue(DataFormat.CreateBytesPlatformFormat(format))
             };
         }
 

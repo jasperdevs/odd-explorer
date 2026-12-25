@@ -119,6 +119,17 @@ internal sealed class FreedesktopTrash : ITrash
         }
     }
 
+    /// <summary>Not faster here. But so the way of many is the same on all systems, and is tried at every step in the tests.</summary>
+    public void PutAll(IReadOnlyList<string> paths, Func<int, bool> ready, Action<int, TrashedItem> went)
+    {
+        for (int n = 0; n < paths.Count; n++)
+        {
+            TrashedItem? item = null;
+            try { if (Works(paths[n]) && ready(n)) item = Put(paths[n]); } catch (DiskException) { }
+            if (item != null) went(n, item);
+        }
+    }
+
     private void Forget(string note) { try { _disk.DeleteFile(note, null); } catch (DiskException) { } }
 
     private static string Note(string item)

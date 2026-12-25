@@ -5,8 +5,8 @@ namespace OddExplorer.Engine.Tests;
 /// <summary>
 /// Names are folded for searching (small letters, accents off) in C# (Text.cs) and in Rust (core/engine/src/fold.rs).
 /// Both have to give the same bytes for everything a name can hold, or a search finds other things than before.
-/// Rust has its table from .NET: when this fails after a new .NET or a change in Text.cs, write the table again
-/// with `OddExplorer.Bench fold-table core/engine/src/fold_table.rs`.
+/// Both have the same table, which is part of the program (written by `OddExplorer.Bench fold-table`), and neither
+/// asks the system it runs on: so this holds on every system, whatever version of Unicode that knows.
 /// </summary>
 [Collection(ReadingFoldersTests.OneWay)]
 public class FoldTests

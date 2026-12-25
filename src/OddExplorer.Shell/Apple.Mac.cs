@@ -24,6 +24,8 @@ internal static unsafe class Apple
     [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern nint Get(nint target, nint selector, nint a, nint b, nint c);
     [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern nint Get(nint target, nint selector, nint a, nint b, nint c, nint d);
     [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern nint Get(nint target, nint selector, nint a, Extent size, double scale, nint kinds);
+    [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern nint Get(nint target, nint selector, Area area, nint view, nint edge);
+    [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern Extent Convert(nint target, nint selector, Extent point, nint view);
     [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern byte GetBool(nint target, nint selector, nint a);
     [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern byte GetBool(nint target, nint selector, nint* a, nint b, nint c);
     [DllImport(Runtime, EntryPoint = "objc_msgSend")] private static extern double GetDouble(nint target, nint selector);
@@ -62,6 +64,9 @@ internal static unsafe class Apple
     internal static nint Send(nint target, string selector, nint a, Extent size, double scale, nint kinds) => Get(target, Selector(selector), a, size, scale, kinds);
     internal static bool Is(nint target, string selector, nint a) => GetBool(target, Selector(selector), a) != 0;
     internal static bool Is(nint target, string selector, nint* a, nint b, nint c) => GetBool(target, Selector(selector), a, b, c) != 0;
+    internal static void Show(nint target, string selector, Area area, nint view, nint edge) => Get(target, Selector(selector), area, view, edge);
+    /// <summary>A place in the window, as the view counts it.</summary>
+    internal static Extent PlaceIn(nint view, Extent point) => Convert(view, Selector("convertPoint:fromView:"), point, 0);
     internal static double Number(nint target, string selector) => GetDouble(target, Selector(selector));
     internal static nint Number(int value) => GetNumber(Class("NSNumber", "Foundation"), Selector("numberWithInt:"), value);
 
@@ -198,6 +203,24 @@ internal static unsafe class Apple
         };
         call((nint)(&block));
     }
+
+    /// <summary>A block that can be called any number of times, also by many at once. It stays for good: nobody tells when the last call was.</summary>
+    internal static nint KeptBlock(Action<nint, nint> work)
+    {
+        var block = (Block*)NativeMemory.AllocZeroed((nuint)sizeof(Block));
+        *block = new Block
+        {
+            Class = NativeLibrary.GetExport(NativeLibrary.Load("/usr/lib/libSystem.B.dylib"), "_NSConcreteGlobalBlock"),
+            Flags = 1 << 28, // global: it is not copied and not counted
+            Invoke = (nint)(delegate* unmanaged<Block*, nint, nint, void>)&AnswerAgain,
+            About = (BlockAbout*)BlockParts.Value.About,
+            Work = GCHandle.ToIntPtr(GCHandle.Alloc(work)),
+        };
+        return (nint)block;
+    }
+
+    [UnmanagedCallersOnly]
+    private static void AnswerAgain(Block* block, nint a, nint b) => Quiet.Try(() => ((Action<nint, nint>)GCHandle.FromIntPtr(block->Work).Target!)(a, b));
 
     [UnmanagedCallersOnly]
     private static void Answer(Block* block, nint a, nint b)

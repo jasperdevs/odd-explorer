@@ -9,7 +9,7 @@ using OddSnap.UI;
 
 namespace OddExplorer.Explorer;
 
-/// <summary>The tabs at the top of the window. They can be put in another order, closed with the middle button, and files can be held over one to open it.</summary>
+/// <summary>The tabs at the top of the window. They can be put in another order, closed with the middle button, and files can be let go on one, or held over it to open it.</summary>
 internal sealed class TabStrip : Grid
 {
     private const double Widest = 220, Narrowest = 60;
@@ -40,6 +40,13 @@ internal sealed class TabStrip : Grid
     public event Action? Added;
     public event Action<int, int>? Moved;
     public event Action<int, UIElement>? MenuRequested;
+
+    /// <summary>A tab was pulled out of the row: it becomes a window of its own.</summary>
+    public event Action<int>? TornOff;
+
+    /// <summary>Where files go that are let go on a tab. Held longer, the tab opens.</summary>
+    public Func<int, string?>? FolderOf { get; set; }
+    public event Action<int, string, IReadOnlyList<string>, DropWish>? Dropped;
 
     public void Show(IReadOnlyList<string> titles, int current)
     {
@@ -111,11 +118,21 @@ internal sealed class TabStrip : Grid
             Closed?.Invoke(index);
         };
         tab.MouseRightButtonUp += (_, e) => { e.Handled = true; MenuRequested?.Invoke(index, tab); };
-        tab.AllowDrop = true;
-        tab.DragEnter += (_, _) => { _springsTo = index; _spring.Stop(); _spring.Start(); };
-        tab.DragOver += (_, e) => { e.Handled = true; e.Effects = System.Windows.DragDropEffects.None; };
-        tab.DragLeave += (_, _) => { _springsTo = -1; _spring.Stop(); };
+        DropTarget.Make(tab, () => FolderOf?.Invoke(index), (files, wish) => Dropped?.Invoke(index, FolderOf!(index)!, files, wish), over =>
+        {
+            _spring.Stop();
+            _springsTo = over && !isCurrent ? index : -1;
+            if (_springsTo >= 0)
+                _spring.Start();
+        });
         return tab;
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        _held = -1;
+        ReleaseMouseCapture();
     }
 
     /// <summary>A held tab goes to where the mouse is, one place at a time.</summary>
@@ -127,6 +144,19 @@ internal sealed class TabStrip : Grid
         if (e.LeftButton != MouseButtonState.Pressed)
         {
             _held = -1;
+            ReleaseMouseCapture();
+            return;
+        }
+
+        var at = e.GetPosition(this);
+        if (!IsMouseCaptured && (Math.Abs(e.GetPosition(_row).X - _heldAt) >= 8 || at.Y < 0 || at.Y > ActualHeight))
+            CaptureMouse(); // so that it is seen when the mouse leaves the row
+        if (_titles.Count > 1 && (at.Y < -40 || at.Y > ActualHeight + 40))
+        {
+            int torn = _held;
+            _held = -1;
+            ReleaseMouseCapture();
+            TornOff?.Invoke(torn);
             return;
         }
 

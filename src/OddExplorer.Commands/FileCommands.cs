@@ -57,8 +57,8 @@ internal sealed class FileCommands(Home home)
 
     public Command NewFile => new("new-file PATH...", "Makes new files, empty or with what comes through a pipe.", run => NewAsync(run, isFolder: false))
     {
-        Options = [new("--from FILE", "what is in it. - reads a pipe"), Option.DryRun, Option.Json, Option.Quiet],
-        Examples = ["new-file notes.txt", "echo Milk | oddexplorer new-file list.txt --from -"],
+        Options = [new("--from FILE", "what is in it. - reads a pipe"), new("--template", "begin with what the apps of this computer have for this kind of file"), Option.DryRun, Option.Json, Option.Quiet],
+        Examples = ["new-file notes.txt", "echo Milk | oddexplorer new-file list.txt --from -", "new-file Letter.docx --template"],
     };
 
     public Command Link => new("link FILE...", "Makes a link to each file in a folder. On Windows it is a shortcut.", LinkAsync)
@@ -315,6 +315,9 @@ internal sealed class FileCommands(Home home)
             content = memory.ToArray();
         }
 
+        IReadOnlyList<Shell.NewFileKind>? kinds = null;
+        if (!isFolder && run.Has("--template"))
+            kinds = run.Has("--from") ? throw new Mistake("--from and --template both say what is in it. Take one of them.") : Shell.NewFiles.Kinds();
         await using var jobs = home.Jobs();
         foreach (string typed in run.Words)
         {
@@ -334,6 +337,17 @@ internal sealed class FileCommands(Home home)
                 var (error, message) = Say.Why(problem, folder);
                 Working.NotDone(run, path, error, message);
                 continue;
+            }
+
+            if (kinds is not null)
+            {
+                if (kinds.FirstOrDefault(kind => kind.Extension.Equals(Path.GetExtension(name), StringComparison.OrdinalIgnoreCase))?.Content() is not { } template)
+                {
+                    Working.NotDone(run, path, "not-found", $"No app has a beginning for {(Path.GetExtension(name) is { Length: > 0 } extension ? extension + " files" : "files without an extension")}.");
+                    continue;
+                }
+
+                content = template;
             }
 
             if (run.Has("--dry-run"))

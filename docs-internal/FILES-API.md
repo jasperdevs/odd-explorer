@@ -62,7 +62,7 @@ class FileJobs(FileJobsOptions options) : IAsyncDisposable       // DisposeAsync
     Job Restore(IReadOnlyList<TrashedItem> items)                // out of the trash to From, whose folder is made again; taken: "Name (2)", see Results. Undo: into the trash again
     IReadOnlyList<TrashedItem> InTrash()                         // like ITrash.List, with From filled in from the undo steps where the system does not tell it (Mac). Reads the disk
     UndoStep? NextUndo, NextRedo;  Job? Undo();  Job? Redo()     // also after a restart; at most 50 steps; one list for all apps and commands with this JournalFolder
-    Task Ready;  IReadOnlyList<InterruptedJob> Interrupted       // what was cut off the last time
+    Task Ready;  IReadOnlyList<InterruptedJob> Interrupted       // what was cut off the last time. Before Ready has ended, NextUndo and NextRedo can say null because nobody has looked yet
 class FileJobsOptions { required string JournalFolder; ITrash Trash = Trash.System; IShortcuts? Shortcuts; bool Verify = true; TimeProvider Clock }
 record UndoStep(JobKind Kind, int Count, string FirstName)
 class InterruptedJob { JobKind Kind; string? ToFolder; DateTime StartedUtc; IReadOnlyList<string> Sources; bool HasFinal; Job Continue(); Job? Undo(); void Forget(); }

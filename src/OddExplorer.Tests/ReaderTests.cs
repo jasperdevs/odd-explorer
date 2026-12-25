@@ -18,7 +18,7 @@ public class ReaderTests
         AppThread.Until(() => window.Active.Items.Cells.Count() == 3, "The folder stayed empty.");
         var list = UIElementAutomationPeer.CreatePeerForElement(window.Active.Items);
         Assert.Equal(AutomationControlType.List, list.GetAutomationControlType());
-        var rows = list.GetChildren();
+        var rows = list.GetChildren().Where(part => part.GetAutomationControlType() == AutomationControlType.ListItem).ToList();
         Assert.Equal(3, rows.Count);
         Assert.StartsWith("Invoice 2026-02 Lindner.txt", rows[0].GetName());
         Assert.Equal((2, 3), (rows[1].GetPositionInSet(), rows[1].GetSizeOfSet()));

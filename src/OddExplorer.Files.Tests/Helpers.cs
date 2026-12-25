@@ -95,6 +95,37 @@ public sealed class Temp : IDisposable
     }
 }
 
+/// <summary>
+/// A clock for "this takes too long". The tests run at low priority, and beside a busy program each of their threads may have to wait for seconds
+/// for its turn, though nothing hangs. So this counts how long a thread of ours got on, not what the clock on the wall says: when it is slow
+/// here, everything is, and something that really hangs is still found.
+/// </summary>
+internal readonly struct Fair
+{
+    private static long _beats;
+    static Fair() => new Thread(() =>
+    {
+        while (true)
+        {
+            long at = Stopwatch.GetTimestamp();
+            Thread.Sleep(10);
+            Interlocked.Add(ref _beats, (long)Math.Min(Stopwatch.GetElapsedTime(at).TotalMilliseconds, 30));
+        }
+    }) { IsBackground = true, Name = "Fair" }.Start();
+
+    private readonly long _since;
+    private Fair(long since) => _since = since;
+    public static Fair Start() => new(Interlocked.Read(ref _beats));
+    public double Seconds => (Interlocked.Read(ref _beats) - _since) / 1000.0;
+
+    public static bool Wait(Task task, double seconds)
+    {
+        var clock = Start();
+        while (!task.Wait(20)) if (clock.Seconds > seconds) return task.IsCompleted;
+        return true;
+    }
+}
+
 /// <summary>Jobs with a trash and a journal of their own, on a disk that can be told to fail.</summary>
 internal sealed class Bench : IDisposable
 {
@@ -132,10 +163,10 @@ internal sealed class Bench : IDisposable
 
     public Job Run(Job job, Func<Question, Choice>? answer = null, bool forAll = false, string? newName = null)
     {
-        var clock = Stopwatch.StartNew();
+        var clock = Fair.Start();
         while (!job.Completion.Wait(1))
         {
-            if (clock.Elapsed.TotalSeconds > 60) throw new TimeoutException($"{job.Kind} is still {job.State}: {job.CurrentPath}");
+            if (clock.Seconds > 60) throw new TimeoutException($"{job.Kind} is still {job.State}: {job.CurrentPath}\n{Disk.Trail()}");
             if (job.Question is not { } question) continue;
             Asked.Enqueue(question);
             if (answer == null) { question.Answer(Choice.Cancel); throw new InvalidOperationException($"Nobody expected a question: {question.Kind} {question.SourcePath} → {question.TargetPath}"); }
@@ -196,8 +227,14 @@ internal sealed class FaultDisk : Disk
     public volatile bool IsCut;
     private sealed class CutException : Exception;
 
+    private readonly ConcurrentQueue<(long At, string What)> _trail = new();
+    /// <summary>The last steps, each with how long it is ago: where a job stands that does not come to an end.</summary>
+    public string Trail() => string.Join("\n", _trail.Select(t => $"  {Stopwatch.GetElapsedTime(t.At).TotalMilliseconds,8:0} ms ago: {t.What}"));
+
     private void Step(string name, string path)
     {
+        _trail.Enqueue((Stopwatch.GetTimestamp(), $"{name} {path} ({Thread.CurrentThread.Name})"));
+        if (_trail.Count > 40) _trail.TryDequeue(out _);
         if (IsCut) throw new CutException();
         if (Interlocked.Increment(ref StepCount) == CutAt) { IsCut = true; if (!CutAfter) throw new CutException(); }
         if (name == "shelf") return;

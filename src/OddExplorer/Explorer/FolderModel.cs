@@ -19,6 +19,8 @@ internal sealed class FolderModel : IDisposable
     private FolderWatcher? _watcher;
     private int _arranging;
     private bool _again, _isNew;
+    private CancellationTokenSource? _facts;
+    private (SortKey Sort, bool Descending) _order;
 
     /// <summary>What happened while the folder was read. The list that is on its way may be older than that.</summary>
     private readonly List<FolderChanges> _meanwhile = [];
@@ -38,6 +40,26 @@ internal sealed class FolderModel : IDisposable
     public ViewSettings View { get; private set; } = new();
     public Arranged Shown { get; private set; } = Arranged.Nothing;
     public int Hidden { get; private set; }
+
+    /// <summary>Only names with these letters are shown, while someone looks for one in this folder. "*" and "?" work too.</summary>
+    public string Filter { get; private set; } = "";
+
+    /// <summary>While it is read what the files are sorted by: how much of it is done, in percent. The order stays until then.</summary>
+    public int? FactsRead { get; private set; }
+
+    /// <summary>What was read is in its order as well. Before that nobody can say that a folder is empty.</summary>
+    public bool IsSettled { get; private set; }
+
+    /// <summary>How many there are without it.</summary>
+    public int Unfiltered { get; private set; }
+
+    public void Narrow(string filter)
+    {
+        if (Filter == filter)
+            return;
+        Filter = filter;
+        Arrange();
+    }
     public Item? Find(string name) => _all.GetValueOrDefault(name);
 
     public void Open(string path, ViewSettings view)
@@ -52,6 +74,8 @@ internal sealed class FolderModel : IDisposable
 
     public void Use(ViewSettings view)
     {
+        if (view.Sort != View.Sort)
+            StopFacts();
         View = view;
         Arrange();
     }
@@ -62,14 +86,19 @@ internal sealed class FolderModel : IDisposable
         var reading = _reading = new CancellationTokenSource();
         var ct = reading.Token;
         string path = Path;
+        var sort = View.Sort;
         _watcher?.Dispose();
         _watcher = null;
         _meanwhile.Clear();
         if (isOther)
         {
+            StopFacts();
+            _order = default;
             _all.Clear();
             Shown = Arranged.Nothing;
+            Filter = "";
             _isNew = true;
+            IsSettled = false;
         }
 
         SetState(FolderState.Loading, null);
@@ -104,6 +133,14 @@ internal sealed class FolderModel : IDisposable
                     }
                 }, ct);
                 Entry[] rest = [.. gathered];
+                // Read before the folder shows, when that is quick, so that nothing changes its place a moment later.
+                if (isOther && ItemFacts.Has(sort))
+                {
+                    using var soon = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    soon.CancelAfter(150);
+                    ItemFacts.ReadAll([.. rest.Select(entry => new Item(path, entry))], soon.Token).Wait(200, CancellationToken.None);
+                }
+
                 var kept = watcher;
                 Post(ct, () => Finish(rest, kept, isOther), otherwise: kept.Dispose);
                 watcher = null;
@@ -119,6 +156,36 @@ internal sealed class FolderModel : IDisposable
                 Post(ct, () => Fail(ex is FolderException known ? known.Reason : FolderProblem.Other));
             }
         }, CancellationToken.None);
+    }
+
+    /// <summary>All of them beside the window. Files that change meanwhile are read after that, because it asks again what is missing.</summary>
+    private async void ReadFacts(Item[] missing)
+    {
+        var stop = _facts = new CancellationTokenSource();
+        var before = missing.Select(item => item.Entry).ToArray();
+        int read = 0;
+        var tell = new DispatcherTimer(DispatcherPriority.Normal, _window) { Interval = TimeSpan.FromMilliseconds(150) };
+        tell.Tick += (_, _) => { FactsRead = (int)(100L * Volatile.Read(ref read) / missing.Length); StateChanged?.Invoke(); };
+        tell.Start();
+        var found = await Task.Run(() => ItemFacts.ReadAll(missing, stop.Token, done => Volatile.Write(ref read, done)));
+        tell.Stop();
+        if (found is null || _facts != stop)
+            return;
+        for (int i = 0; i < missing.Length; i++)
+            if (missing[i].Entry == before[i])
+                missing[i].Facts = found[i];
+        StopFacts();
+        Arrange();
+    }
+
+    private void StopFacts()
+    {
+        _facts?.Cancel();
+        _facts = null;
+        if (FactsRead is null)
+            return;
+        FactsRead = null;
+        StateChanged?.Invoke();
     }
 
     private void Post(CancellationToken ct, Action what, Action? otherwise = null) => _window.BeginInvoke(DispatcherPriority.Normal, () =>
@@ -239,20 +306,31 @@ internal sealed class FolderModel : IDisposable
             {
                 _again = false;
                 // Copied first: files go on changing while they are put in order.
-                Arranger.Copy[] all = [.. _all.Values.Select(item => new Arranger.Copy(item, item.Entry, item.Size))];
-                var (view, hidden, first, path) = (View, _settings.ShowHidden, _settings.FoldersFirst, Path);
+                bool byFacts = ItemFacts.Has(View.Sort), isAll = State != FolderState.Loading;
+                Arranger.Copy[] all = [.. _all.Values.Select(item => new Arranger.Copy(item, item.Entry, item.Size, byFacts ? ItemFacts.Look(item) : null))];
+                var (view, hidden, first, path, filter) = (View, _settings.ShowHidden, _settings.FoldersFirst, Path, Filter);
+                if (byFacts && all.Any(one => one.Facts is null))
+                {
+                    if (_facts is null && State != FolderState.Loading)
+                        ReadFacts([.. all.Where(one => one.Facts is null).Select(one => one.Item)]);
+                    view = view with { Sort = _order.Sort, Descending = _order.Descending };
+                }
+
+                int outOfSight = hidden ? 0 : all.Count(one => one.IsHidden);
                 // Small folders are done sooner than another thread is asked.
-                var shown = all.Length < 500 ? Arranger.Arrange(all, view, hidden, first, DateTime.UtcNow) : await Task.Run(() => Arranger.Arrange(all, view, hidden, first, DateTime.UtcNow));
+                var shown = all.Length < 500 ? Arranger.Arrange(all, view, hidden, first, DateTime.UtcNow, filter) : await Task.Run(() => Arranger.Arrange(all, view, hidden, first, DateTime.UtcNow, filter));
                 if (path != Path)
                 {
                     _again = true;
                     continue;
                 }
 
+                _order = (view.Sort, view.Descending);
                 Shown = shown;
-                Hidden = all.Length - shown.Items.Length;
+                (Hidden, Unfiltered) = (outOfSight, all.Length - outOfSight);
                 bool isNew = _isNew;
                 _isNew = false;
+                IsSettled |= isAll;
                 Changed?.Invoke(isNew);
             }
             while (_again);
@@ -272,6 +350,7 @@ internal sealed class FolderModel : IDisposable
     public void Dispose()
     {
         _reading.Cancel();
+        _facts?.Cancel();
         _watcher?.Dispose();
         _watcher = null;
     }

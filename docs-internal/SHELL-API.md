@@ -83,6 +83,33 @@ public sealed class VideoPlayer : IDisposable                // videos and sound
         // the newest picture, false when there is no newer one. Arrays are exchanged: give the last one back, keep none
 }
 
+// What is dragged or copied without being a file: WindowsLoose.From(pointer) / OnClipboard(), MacLoose.Dragged() / OnClipboard(), new LinuxLoose(has, get)
+public abstract class LooseSource : IDisposable              // made and closed on the window's thread
+{
+    IReadOnlyList<LooseKind> Kinds;  // Files, Picture, Address, Text. Reads nothing
+    bool Begin(LooseFolder folder);  // in the drop. true: Receive runs on another thread. false: Receive has to run right here, before the drop is answered
+    void Receive(LooseFolder folder);                        // throws only when canceled or when the folder can't be written
+    (byte[] Data, string Extension)? Picture();  (string Address, string? Title)? Address();  string? Text();
+}
+public sealed class LooseFolder(string target, CancellationToken cancel, Action? changed)    // hidden, in the target
+{
+    IReadOnlyList<string> Results;   // complete files and folders in it, to be copied to their place
+    IReadOnlyList<LooseProblem> Problems;  int Items, ItemsDone;  long Bytes, BytesDone;  void Delete();
+}
+public static class WebLinks { (string Name, byte[] Content)? Make(string address, string? title); }     // .url, .webloc or .desktop
+
+public static class SystemActions                            // what the system does with files. Can... is quick enough for a menu
+{
+    bool CanShare(files);  Task<bool> ShareAsync(nint window, files);      // Windows 10 2004 and later, macOS. On the window's thread
+    bool CanPrint(files);  bool Print(nint window, files);   // can take long on Windows and Linux. macOS: on the window's thread
+    string? Printer();               // Linux only: it prints without a window of its own, so ask first and name the printer
+    bool CanBeBackground(string file);  bool SetBackground(string file);   // macOS: on the window's thread
+}
+public static class PictureTurner { bool CanTurn(string path); }           // JPEG and PNG, by the name
+public sealed class TurnedPictures(paths of one folder, bool right) : LooseSource;   // then a copy with Choice.Replace, so undo has the old ones
+public static class NewFiles { IReadOnlyList<NewFileKind> Kinds(); }       // not on the window's thread. ShellNew on Windows, templates on Linux, none on macOS
+public sealed record NewFileKind(string Name, string Extension, string? FileName) { byte[]? Content(); }
+
 public static class FileFacts
 {
     IReadOnlyList<string> Names;   // Title, Artist, Album, Author, Size, Length, Pages, Taken, Camera, Company, Version: fixed English keys, to translate

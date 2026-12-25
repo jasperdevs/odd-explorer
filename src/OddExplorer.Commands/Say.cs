@@ -34,6 +34,15 @@ internal static class Say
 
     public const string KindDiffers = "A file, a folder, and a link to a folder don't replace each other.";
 
+    /// <summary>What a picture has that was not turned.</summary>
+    public static (string Error, string Message) Why(Shell.LooseTrouble trouble) => trouble switch
+    {
+        Shell.LooseTrouble.Loses => ("lost-parts", "It can't be turned without losing something of it. It is as it was."),
+        Shell.LooseTrouble.NoRoom => ("no-space", "There is no room for it."),
+        Shell.LooseTrouble.NotWritten => ("not-written", "It could not be written."),
+        _ => ("not-read", "It could not be read."),
+    };
+
     public static (string Error, string Message) Why(Problem problem) => problem.Kind switch
     {
         ProblemKind.Locked => ("in-use", problem.LockedBy is { Length: > 0 } app ? $"{app} has it open." : "Another app has it open."),

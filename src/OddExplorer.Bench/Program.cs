@@ -11,11 +11,12 @@ namespace OddExplorer.Bench;
 /// Measurements of the engine, to repeat on any machine:
 ///   speed names &lt;count&gt; [rounds]            the numbers of docs-internal/SPEED.md without a disk: each one repeated, the middle counts
 ///   speed tree &lt;count&gt; &lt;folder&gt; [rounds]    the numbers of SPEED.md with real made-up files (the tree stays until `clean`)
-///   fold-table core/engine/src/fold_table.rs  writes the table from which Rust folds names exactly as C# does
+///   fold-table &lt;fold_table.rs&gt; &lt;FoldTable.cs&gt;  writes the one table by which Rust and C# fold names (see FoldTable.cs here)
 ///   speed make &lt;count&gt; &lt;folder&gt;            only makes the made-up files, for `speed walk` and core/engine/examples/walks.rs
 ///   speed walk &lt;folder&gt; [rounds]            reading folders in C# beside Rust, in turns, on the tree that `speed tree` made
 ///   speed index &lt;count&gt; [rounds] [file]     the index in C# beside the index in Rust on the same made-up entries (SpeedIndex.cs)
 ///   speed index-tree &lt;folder&gt; [rounds]      the same two on the tree that `speed make` made: reading it all in, and catching up
+///   speed search &lt;count&gt; [rounds]           searching in C# beside searching in Rust on the same made-up names, in turns (SpeedSearch.cs)
 ///   speed serve &lt;folder&gt;                    indexes the tree and answers on the pipe until a file "stop" is in the data folder (compare-everything.ps1)
 ///   names &lt;count&gt;            made-up names straight into the index (no disk): search per typed letter, memory, save, load
 ///   tree &lt;count&gt; &lt;folder&gt;    made-up empty files in a folder under the temp folder: first index, restart, idle CPU, search
@@ -89,6 +90,11 @@ internal static partial class Program
                     SpeedIndex(count, RoundsOf(words, 3), entriesFile);
                     break;
                 }
+                case "speed" when words.Count is 3 or 4 && words[1] == "search" && int.TryParse(words[2], out int count) && count is >= 1000 and <= 20_000_000:
+                    title = $"speed search {count}";
+                    Machine();
+                    SpeedSearch(count, RoundsOf(words, 3));
+                    break;
                 case "speed" when words.Count is 3 or 4 && words[1] == "index-tree":
                     title = "speed index-tree";
                     Machine();
@@ -116,8 +122,9 @@ internal static partial class Program
                     Machine();
                     Scan(SafeFolder(words[1]));
                     break;
-                case "fold-table" when words.Count == 2 && words[1].EndsWith("fold_table.rs", StringComparison.Ordinal):
-                    FoldTable(words[1]);
+                case "fold-table" when words.Count == 3 && words[1].EndsWith("fold_table.rs", StringComparison.Ordinal) &&
+                                       words[2].EndsWith("FoldTable.cs", StringComparison.Ordinal):
+                    FoldTable(words[1], words[2]);
                     return 0;
                 case "clean" when words.Count == 2:
                     Remove(SafeFolder(words[1]));

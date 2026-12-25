@@ -302,6 +302,13 @@ internal sealed class AddressBar : Border
         string typed = text.Trim();
         if (typed.Length == 0)
             return;
+        // A server for the Mac to connect to. Its folders are among the drives after that.
+        if (OperatingSystem.IsMacOS() && typed.Length > 6 && (typed.StartsWith("smb://", StringComparison.OrdinalIgnoreCase) || typed.StartsWith("afp://", StringComparison.OrdinalIgnoreCase)))
+        {
+            Task.Run(() => Shell.SystemWindows.ConnectTo(typed));
+            return;
+        }
+
         // Everything about the disk is asked beside the window: the address may lead to a computer that is off.
         int turn = ++_entered;
         bool isTerminal = folder.Length > 0 && typed.ToLowerInvariant() is "cmd" or "powershell" or "pwsh" or "wt" or "terminal" or "bash";
@@ -373,7 +380,8 @@ internal sealed class AddressBar : Border
 /// <summary>A button or line that stands for a folder and takes files that are let go over it.</summary>
 internal static class DropTarget
 {
-    public static void Make(FrameworkElement part, Func<string?> folder, Action<IReadOnlyList<string>, DropWish> dropped, Action<bool>? hovered = null)
+    /// <param name="instead">Asked first, also when it is let go (the second value): true when this is not meant for the folder.</param>
+    public static void Make(FrameworkElement part, Func<string?> folder, Action<IReadOnlyList<string>, DropWish> dropped, Action<bool>? hovered = null, Func<System.Windows.DragEventArgs, bool, bool>? instead = null)
     {
         part.AllowDrop = true;
         bool isOver = false;
@@ -383,7 +391,13 @@ internal static class DropTarget
         part.Drop += (_, e) =>
         {
             Leave();
-            if (folder() is not { } target || ItemsView.FilesIn(e) is not { } files || ItemsView.Possible(e, Commands.WishFor(target, files, ItemsView.WishOfKeys(), ItemsView.IsLent)) is not { } wish)
+            if (instead?.Invoke(e, true) == true)
+            {
+                e.Handled = true;
+                return;
+            }
+
+            if (folder() is not { } target || ItemsView.HeldIn(e) is not { } files || ItemsView.Possible(e, Commands.WishFor(target, files, ItemsView.WishOfKeys(), ItemsView.IsLent)) is not { } wish)
             {
                 e.Effects = System.Windows.DragDropEffects.None;
                 return;
@@ -397,6 +411,13 @@ internal static class DropTarget
         void Over(object sender, System.Windows.DragEventArgs e)
         {
             e.Handled = true;
+            if (instead?.Invoke(e, false) == true)
+            {
+                if (isOver)
+                    Leave();
+                return;
+            }
+
             if (!isOver)
             {
                 isOver = true;
@@ -404,7 +425,7 @@ internal static class DropTarget
                 hovered?.Invoke(true);
             }
 
-            e.Effects = folder() is { } target && ItemsView.FilesIn(e) is { } files
+            e.Effects = folder() is { } target && ItemsView.HeldIn(e) is { } files
                 ? Drops.Shown(ItemsView.Possible(e, Commands.WishFor(target, files, ItemsView.WishOfKeys(), ItemsView.IsLent)), e.AllowedEffects)
                 : System.Windows.DragDropEffects.None;
         }

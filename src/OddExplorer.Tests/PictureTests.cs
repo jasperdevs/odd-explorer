@@ -1,0 +1,40 @@
+using OddExplorer.UI;
+using Xunit;
+
+namespace OddExplorer.Tests;
+
+/// <summary>Every window opens, light and dark, and can be drawn.</summary>
+public class PictureTests
+{
+    public static TheoryData<string, string, bool> All()
+    {
+        var all = new TheoryData<string, string, bool>();
+        // "1/3" is the second of three parts, to run them side by side.
+        var part = (Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_PART") ?? "0/1").Split('/').Select(int.Parse).ToArray();
+        int count = 0;
+        foreach (string look in AppThread.Looks)
+            foreach (string name in Rooms.All)
+                foreach (bool dark in (bool[])[true, false])
+                    if (count++ % part[1] == part[0])
+                        all.Add(name, look, dark);
+        return all;
+    }
+
+    [Theory]
+    [MemberData(nameof(All))]
+    public void Opens(string name, string look, bool dark) => AppThread.Run(() =>
+    {
+        AppThread.UseLook(look, dark);
+        using var files = new MadeUpFiles();
+        var window = Rooms.Open(name, files);
+        if (window is SearchWindow search && name is not ("SearchEmpty" or "SearchNothing"))
+            AppThread.Until(() => search.List.Count > 0, "No results came.");
+        AppThread.Wait(450); // the preview, and what else comes a little later
+        AppThread.Save(window, $"{look}-{(dark ? "dark" : "light")}-{name}");
+        Assert.True(window.IsVisible);
+        Assert.InRange(window.ActualWidth, 300, 1920);
+        Assert.InRange(window.ActualHeight, 120, 1080);
+        window.Close();
+        AppThread.Settle();
+    });
+}

@@ -1,5 +1,5 @@
-OddSearch is free software under the GNU General Public License, version 3 (LICENSE).
-Its source code is at https://github.com/jasperdevs/odd-search
+OddExplorer is free software under the GNU General Public License, version 3 (LICENSE).
+Its source code is at https://github.com/jasperdevs/odd-explorer
 
 It is made with the software below.
 

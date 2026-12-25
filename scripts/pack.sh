@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Builds OddSearch for Linux or macOS and makes what people download, and the files automatic updates use.
+# Builds OddExplorer for Linux or macOS and makes what people download, and the files automatic updates use.
 #
 #   scripts/pack.sh linux-x64|linux-arm64|osx-arm64|osx-x64 [folder for the result]
 #
 # Linux packages can be made on every system, those for macOS only on a Mac. Needs the .NET SDK and
 # "dotnet tool install -g vpk --version 0.0.1298".
 #
-# Without a certificate a Mac asks people to allow OddSearch in System Settings. To sign, set MAC_SIGN_APP to the name of
+# Without a certificate a Mac asks people to allow OddExplorer in System Settings. To sign, set MAC_SIGN_APP to the name of
 # the "Developer ID Application" certificate and MAC_NOTARY_PROFILE to a notarytool profile, and MAC_KEYCHAIN when they
 # are not in the usual keychain.
 set -euo pipefail
@@ -20,40 +20,40 @@ processor=${rid#*-}
 
 rm -rf "$work"
 mkdir -p "$out"
-dotnet publish src/OddSearch.Desktop -c Release -r "$rid" --self-contained -o "$work/publish"
+dotnet publish src/OddExplorer.Desktop -c Release -r "$rid" --self-contained -o "$work/publish"
 # The command line, next to the app. Both use the same .NET, so it only adds itself.
-dotnet publish src/OddSearch.Cli -c Release -r "$rid" --self-contained -o "$work/publish"
+dotnet publish src/OddExplorer.Cli -c Release -r "$rid" --self-contained -o "$work/publish"
 
-options=(--packId JasperDevs.OddSearch --packVersion "$version" --packTitle OddSearch --packAuthors jasperdevs --mainExe OddSearch
+options=(--packId JasperDevs.OddExplorer --packVersion "$version" --packTitle OddExplorer --packAuthors jasperdevs --mainExe OddExplorer
     --channel "$rid" --runtime "$rid" --releaseNotes CHANGELOG.md --outputDir "$out")
 
 case $rid in
 linux-*)
-    vpk '[linux]' pack "${options[@]}" --packDir "$work/publish" --icon src/OddSearch/Assets/oddsearch.png --categories 'Utility;FileTools'
-    mv "$out"/*.AppImage "$out/App-OddSearch-Linux-$processor.AppImage"
+    vpk '[linux]' pack "${options[@]}" --packDir "$work/publish" --icon src/OddExplorer/Assets/oddexplorer.png --categories 'Utility;FileTools'
+    mv "$out"/*.AppImage "$out/App-OddExplorer-Linux-$processor.AppImage"
     ;;
 osx-*)
-    app=$work/OddSearch.app
+    app=$work/OddExplorer.app
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     cp -R "$work/publish/." "$app/Contents/MacOS/"
     # macOS gives its newest look, Liquid Glass, only to programs that say they were made for it. This number is where
-    # it looks, and the one of .NET is older. The first number is the oldest macOS that OddSearch starts on.
-    vtool -set-build-version macos 12.0 26.0 -replace -output "$app/Contents/MacOS/OddSearch" "$app/Contents/MacOS/OddSearch"
-    cp assets/logo/oddsearch.icns "$app/Contents/Resources/"
+    # it looks, and the one of .NET is older. The first number is the oldest macOS that OddExplorer starts on.
+    vtool -set-build-version macos 12.0 26.0 -replace -output "$app/Contents/MacOS/OddExplorer" "$app/Contents/MacOS/OddExplorer"
+    cp assets/logo/oddexplorer.icns "$app/Contents/Resources/"
     sed "s/@VERSION@/$version/" scripts/Info.plist > "$app/Contents/Info.plist"
     # "-" signs without a certificate, so that the program runs under the same rules everywhere.
-    options+=(--noInst --signAppIdentity "${MAC_SIGN_APP:--}" --signEntitlements scripts/OddSearch.entitlements)
+    options+=(--noInst --signAppIdentity "${MAC_SIGN_APP:--}" --signEntitlements scripts/OddExplorer.entitlements)
     [ -z "${MAC_NOTARY_PROFILE:-}" ] || options+=(--notaryProfile "$MAC_NOTARY_PROFILE")
     [ -z "${MAC_KEYCHAIN:-}" ] || options+=(--keychain "$MAC_KEYCHAIN")
     vpk pack "${options[@]}" --packDir "$app"
 
-    # The download: a disk image with OddSearch and the Applications folder to drag it to.
-    image=$out/App-OddSearch-Mac-$processor.dmg
+    # The download: a disk image with OddExplorer and the Applications folder to drag it to.
+    image=$out/App-OddExplorer-Mac-$processor.dmg
     mkdir "$work/image"
     ditto -x -k "$out"/*-Portable.zip "$work/image"
     rm "$out"/*-Portable.zip
     ln -s /Applications "$work/image/Applications"
-    hdiutil create -volname OddSearch -srcfolder "$work/image" -fs HFS+ -format ULFO -ov "$image"
+    hdiutil create -volname OddExplorer -srcfolder "$work/image" -fs HFS+ -format ULFO -ov "$image"
     if [ -n "${MAC_SIGN_APP:-}" ]; then
         codesign --sign "$MAC_SIGN_APP" --timestamp ${MAC_KEYCHAIN:+--keychain "$MAC_KEYCHAIN"} "$image"
     fi
@@ -64,13 +64,13 @@ osx-*)
     fi
     ;;
 *)
-    echo "OddSearch has no package for $rid here." >&2
+    echo "OddExplorer has no package for $rid here." >&2
     exit 1
     ;;
 esac
 
 # The names of the downloads stay the same in every release, so that links to the newest one work.
-full=OddSearch-Update-$version-$rid-full.nupkg
+full=OddExplorer-Update-$version-$rid-full.nupkg
 before=$(basename "$(ls "$out"/*-full.nupkg | grep -F -- "$version" | head -1)")
 if [ "$before" != "$full" ]; then
     mv "$out/$before" "$out/$full"

@@ -47,8 +47,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $files = Get-ChildItem dist -Include 'App-OddSearch-*', 'OddSearch-Update-*.nupkg', 'releases.*.json' -Recurse
+          $files = Get-ChildItem dist -Include 'App-OddExplorer-*', 'OddExplorer-Update-*.nupkg', 'releases.*.json' -Recurse
           $files | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } | Set-Content dist/SHA256SUMS.txt
-          gh release create '${{ github.ref_name }}' @($files.FullName) dist/SHA256SUMS.txt --title 'OddSearch ${{ github.ref_name }}' --notes-file body.md --verify-tag
+          gh release create '${{ github.ref_name }}' @($files.FullName) dist/SHA256SUMS.txt --title 'OddExplorer ${{ github.ref_name }}' --notes-file body.md --verify-tag
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           scripts/Set-ReleaseLabels.ps1 -Version '${{ needs.version.outputs.version }}' -Repository '${{ github.repository }}'

@@ -1,15 +1,16 @@
 name: Check
 
-# Builds, tests and starts OddSearch on all three systems.
+# Builds, tests and starts OddExplorer on all three systems, and keeps pictures of every window.
 on:
   push:
     branches: [main]
-    paths-ignore: ['site/**', '**.md']
+    paths-ignore: ['site/**', '**.md', '.github/workflows/pages.yml']
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.ref }}-${{ github.workflow }}
   cancel-in-progress: true
 
 jobs:
@@ -17,16 +18,31 @@ jobs:
     name: Windows
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      ODDEXPLORER_TEST_PICTURES: ${{ github.workspace }}/pictures
     steps:
       - uses: actions/checkout@v4
         with: { submodules: true }
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '9.0.x' }
-      - name: Build
-        run: dotnet build src/OddSearch -c Release
+      - name: Look for known holes in what we use
+        shell: bash
+        run: |
+          dotnet restore src/OddExplorer
+          dotnet list src/OddExplorer package --vulnerable --include-transitive | tee holes.txt
+          ! grep -q 'has the following vulnerable' holes.txt
+      - name: Test the engine
+        run: dotnet test src/OddExplorer.Engine.Tests --logger "console;verbosity=normal"
+      - name: Test the app
+        run: dotnet test src/OddExplorer.Tests --logger "console;verbosity=normal"
       - name: Start it
         shell: bash
-        run: tools/start.sh "$(find src/OddSearch/bin/Release -name OddSearch.exe | head -1)"
+        run: |
+          dotnet build src/OddExplorer -c Release
+          tools/start.sh "$(find src/OddExplorer/bin/Release -name OddExplorer.exe | head -1)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: Windows-pictures, path: pictures/, if-no-files-found: ignore }
 
   desktop:
     name: ${{ matrix.name }}
@@ -38,19 +54,30 @@ jobs:
           - { os: macos-15, name: macOS }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      ODDEXPLORER_TEST_PICTURES: ${{ github.workspace }}/pictures
     steps:
       - uses: actions/checkout@v4
         with: { submodules: true }
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '9.0.x' }
-      - name: Build
-        run: dotnet build src/OddSearch.Desktop -c Release
-      - name: Start it on Linux
+      - name: Get what Linux needs
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq xvfb openbox dbus-x11 fonts-cantarell fonts-noto-core
-          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -c 'openbox & sleep 1; tools/start.sh "$(find src/OddSearch.Desktop/bin/Release -name OddSearch -type f | head -1)"'
+          sudo apt-get install -yq xvfb openbox dbus-x11 fonts-cantarell fonts-noto-core fonts-noto-cjk tesseract-ocr
+      - name: Test the engine
+        run: dotnet test src/OddExplorer.Engine.Tests --logger "console;verbosity=normal"
+      - name: Test the app
+        run: dotnet test src/OddExplorer.Desktop.Tests --logger "console;verbosity=normal"
+      - name: Build
+        run: dotnet build src/OddExplorer.Desktop -c Release
+      - name: Start it on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -c 'openbox & sleep 1; tools/start.sh "$(find src/OddExplorer.Desktop/bin/Release -name OddExplorer -type f | head -1)"'
       - name: Start it on macOS
         if: runner.os == 'macOS'
-        run: tools/start.sh "$(find src/OddSearch.Desktop/bin/Release -name OddSearch -type f | head -1)"
+        run: tools/start.sh "$(find src/OddExplorer.Desktop/bin/Release -name OddExplorer -type f | head -1)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: '${{ matrix.name }}-pictures', path: pictures/, if-no-files-found: ignore }

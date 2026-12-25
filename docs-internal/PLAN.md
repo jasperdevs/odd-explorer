@@ -10,7 +10,7 @@ free, open, private, looks like OddSnap, only true claims.
 | Research | Done: [RESEARCH.md](RESEARCH.md) |
 | Skeleton on all three systems | Done. Builds and starts on Windows and Linux in Actions. The Mac job got no machine from GitHub so far |
 | Logo and wordmark | Done: `assets/logo`, drawn by `draw.py` |
-| Engine and command line | In work: `src/OddSearch.Engine`, after [ENGINE-SPEC.md](ENGINE-SPEC.md) |
+| Engine and command line | In work: `src/OddExplorer.Engine`, after [ENGINE-SPEC.md](ENGINE-SPEC.md) |
 | Search, settings, setup, space | Made, tested in memory with pictures. Waits for the last parts of the engine |
 | Packages | Scripts and workflows are written, not run yet |
 | Website | In work: `site` |
@@ -18,7 +18,7 @@ free, open, private, looks like OddSnap, only true claims.
 
 ## Before the first release
 
-- [ ] Engine: inside files, sizes, duplicates, the pipe for `ods`
+- [ ] Engine: inside files, sizes, duplicates, the pipe for `oddex`
 - [ ] Speed on a million made-up files, memory, start, download size
 - [ ] All tests green on the three systems, pictures of every window looked at
 - [ ] All six packages installed, used, updated and removed by `packages.yml`

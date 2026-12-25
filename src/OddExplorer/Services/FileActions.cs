@@ -1,0 +1,99 @@
+using System.Diagnostics;
+using System.IO;
+
+namespace OddExplorer.Services;
+
+/// <summary>
+/// What can be done with a found file. Nothing here writes over another file, and deleting always means the Recycle Bin
+/// or the Trash. What goes wrong comes back as a sentence for the person, in an <see cref="IOException"/>.
+/// </summary>
+internal static partial class FileActions
+{
+    public static void Open(string path)
+    {
+        MustExist(path);
+        using var _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path) ?? "" });
+    }
+
+    public static void ShowInFolder(string path)
+    {
+        MustExist(path);
+        Reveal(path);
+    }
+
+    /// <summary>To the Recycle Bin or the Trash.</summary>
+    public static void Delete(string path)
+    {
+        MustExist(path);
+        Discard(path);
+        if (File.Exists(path) || Directory.Exists(path))
+            throw new IOException(Words.T("{0} was not deleted.", Path.GetFileName(path)));
+    }
+
+    /// <summary>Gives a file or folder another name in the same folder.</summary>
+    /// <returns>The new path.</returns>
+    public static string Rename(string path, string name)
+    {
+        MustExist(path);
+        name = name.Trim();
+        if (WhyNotAName(name) is { } problem)
+            throw new IOException(problem);
+        string target = Path.Combine(Path.GetDirectoryName(path)!, name);
+        if (target == path)
+            return path;
+
+        // Only other capitals: on Windows and macOS that is the same file, which is there and may be renamed.
+        bool sameFile = !OperatingSystem.IsLinux() && string.Equals(target, path, StringComparison.OrdinalIgnoreCase);
+        if (!sameFile && (File.Exists(target) || Directory.Exists(target)))
+            throw new IOException(Words.T("There is already something called {0} in this folder.", name));
+
+        if (!Directory.Exists(path))
+        {
+            File.Move(path, target, overwrite: false);
+        }
+        else if (sameFile)
+        {
+            // .NET does not rename a folder to other capitals in one step.
+            string between = path + "." + Guid.NewGuid().ToString("N")[..8];
+            Directory.Move(path, between);
+            try
+            {
+                Directory.Move(between, target);
+            }
+            catch
+            {
+                Directory.Move(between, path);
+                throw;
+            }
+        }
+        else
+        {
+            Directory.Move(path, target);
+        }
+
+        return target;
+    }
+
+    /// <summary>A sentence that says what is wrong with a name, or null when a file can have it.</summary>
+    internal static string? WhyNotAName(string name)
+    {
+        if (name.Length == 0 || name is "." or "..")
+            return Words.T("Type a name.");
+        if (name.IndexOfAny(['/', '\0']) >= 0 || OperatingSystem.IsWindows() && name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            return Words.T(OperatingSystem.IsWindows() ? "A name can't have any of these: \\ / : * ? \" < > |" : "A name can't have a / in it.");
+        if (System.Text.Encoding.UTF8.GetByteCount(name) > 255)
+            return Words.T("This name is too long.");
+        if (!OperatingSystem.IsWindows())
+            return null;
+        // Windows takes a dot or space at the end away without saying so, and keeps some names for devices.
+        string bare = name.Split('.')[0].TrimEnd().ToUpperInvariant();
+        bool device = bare is "CON" or "PRN" or "AUX" or "NUL" || bare.Length == 4 && bare[..3] is "COM" or "LPT" && char.IsAsciiDigit(bare[3]) && bare[3] != '0';
+        return device ? Words.T("Windows keeps this name for itself.") : name.EndsWith('.') ? Words.T("A name can't end with a dot.") : null;
+    }
+
+    private static void MustExist(string path)
+    {
+        if (!File.Exists(path) && !Directory.Exists(path))
+            throw new IOException(Words.T("{0} is not there anymore.", Path.GetFileName(path)));
+    }
+}

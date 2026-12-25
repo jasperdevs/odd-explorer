@@ -1,4 +1,4 @@
-# Builds OddSearch for Windows and makes what people download, and the files automatic updates use.
+# Builds OddExplorer for Windows and makes what people download, and the files automatic updates use.
 #
 #   scripts/pack.ps1 win-x64|win-arm64 [folder for the result]
 #
@@ -19,20 +19,20 @@ if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
 $Out = (New-Item -ItemType Directory -Path $Out -Force).FullName
 
 # The app, and its command line next to it.
-foreach ($project in 'src/OddSearch', 'src/OddSearch.Cli') {
+foreach ($project in 'src/OddExplorer', 'src/OddExplorer.Cli') {
     dotnet publish $project -c Release -r $Rid --no-self-contained -p:PublishSingleFile=true -o $publish
     if ($LASTEXITCODE -ne 0) { throw "$project was not built ($LASTEXITCODE)." }
 }
 
 $packArgs = @(
   'pack',
-  '--packId', 'JasperDevs.OddSearch',
+  '--packId', 'JasperDevs.OddExplorer',
   '--packVersion', $version,
   '--packDir', $publish,
-  '--mainExe', 'OddSearch.exe',
-  '--packTitle', 'OddSearch',
+  '--mainExe', 'OddExplorer.exe',
+  '--packTitle', 'OddExplorer',
   '--packAuthors', 'jasperdevs',
-  '--icon', 'src/OddSearch/Assets/oddsearch.ico',
+  '--icon', 'src/OddExplorer/Assets/oddexplorer.ico',
   '--channel', $Rid,
   '--runtime', $Rid,
   '--releaseNotes', 'CHANGELOG.md',
@@ -61,11 +61,11 @@ foreach ($pattern in $required) {
 }
 
 # These names stay the same: links to the newest installer or portable copy use them.
-# Installed copies of OddSearch link to the installer by this name (UpdateService.GetInstallerName).
-$setupName = "App-OddSearch-Setup-$processor.exe"
-$portableName = "App-OddSearch-Portable-$processor.zip"
-$fullName = "OddSearch-Update-$version-$Rid-full.nupkg"
-$deltaName = "OddSearch-Update-$version-$Rid-delta.nupkg"
+# Installed copies of OddExplorer link to the installer by this name (UpdateService.GetInstallerName).
+$setupName = "App-OddExplorer-Setup-$processor.exe"
+$portableName = "App-OddExplorer-Portable-$processor.zip"
+$fullName = "OddExplorer-Update-$version-$Rid-full.nupkg"
+$deltaName = "OddExplorer-Update-$version-$Rid-delta.nupkg"
 
 $setup = Get-ChildItem $Out -Filter '*-Setup.exe' | Select-Object -First 1
 $portable = Get-ChildItem $Out -Filter '*-Portable.zip' | Select-Object -First 1

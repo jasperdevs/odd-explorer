@@ -3,8 +3,8 @@
   <PropertyGroup>
     <Version>0.1.0</Version>
     <Authors>jasperdevs</Authors>
-    <Product>OddSearch</Product>
-    <RepositoryUrl>https://github.com/jasperdevs/odd-search</RepositoryUrl>
+    <Product>OddExplorer</Product>
+    <RepositoryUrl>https://github.com/jasperdevs/odd-explorer</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <RestoreDisableParallel>true</RestoreDisableParallel>
     <!-- The look, the toolkit and the systems come from OddSnap, pinned as a submodule. See docs-internal/SHARED-CODE.md. -->

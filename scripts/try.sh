@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts the packaged OddSearch as somebody new would, uses it, and takes pictures of what it shows. For Actions, on a
+# Starts the packaged OddExplorer as somebody new would, uses it, and takes pictures of what it shows. For Actions, on a
 # machine without anybody's files.
 #
 #   scripts/try.sh <program> <folder for the pictures>
@@ -10,24 +10,24 @@ here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$2"
 out=$(realpath "$2")
 if [ "$(uname)" = Darwin ]; then
-    settings="$HOME/Library/Application Support/OddSearch"
+    settings="$HOME/Library/Application Support/OddExplorer"
     look() { sleep "$2"; screencapture -x "$out/$1.png"; }
 else
-    settings=${XDG_CONFIG_HOME:-$HOME/.config}/OddSearch
+    settings=${XDG_CONFIG_HOME:-$HOME/.config}/OddExplorer
     look() { sleep "$2"; import -window root "$out/$1.png"; }
 fi
 if [ -e "$settings/settings.json" ]; then
-    echo "OddSearch is already in use here: $settings" >&2
+    echo "OddExplorer is already in use here: $settings" >&2
     exit 1
 fi
 
 run() { "$program" "$@" >> "$out/app.log" 2>&1 & }
 fail() { echo "$1" >&2; cat "$out/app.log" "$settings"/logs/* >&2 2>/dev/null; exit 1; }
-alive() { pgrep -x OddSearch > /dev/null || fail "OddSearch closed: $1"; }
+alive() { pgrep -x OddExplorer > /dev/null || fail "OddExplorer closed: $1"; }
 quit() {
     "$program" --quit >> "$out/app.log" 2>&1 || true
-    for _ in $(seq 1 20); do pgrep -x OddSearch > /dev/null || return 0; sleep 0.5; done
-    fail "OddSearch did not quit."
+    for _ in $(seq 1 20); do pgrep -x OddExplorer > /dev/null || return 0; sleep 0.5; done
+    fail "OddExplorer did not quit."
 }
 
 run
@@ -47,16 +47,16 @@ alive "while searching"
 run settings
 look 3-settings 4
 alive "in Settings"
-ps -o rss= -p "$(pgrep -x OddSearch | head -1)" | awk '{printf "Memory with two windows open: %d MB\n", $1/1024}'
+ps -o rss= -p "$(pgrep -x OddExplorer | head -1)" | awk '{printf "Memory with two windows open: %d MB\n", $1/1024}'
 
 # The command line that comes with it, asking the app that runs. A new file is found by itself.
-ods=${ODS:-$(dirname "$program")/ods}
-if [ -x "$ods" ]; then
-    "$ods" invoice | tee "$out/found.txt"
-    grep -q 'Invoice 2026-03 Lindner.txt' "$out/found.txt" || fail "ods did not find a file."
+oddex=${ODS:-$(dirname "$program")/oddex}
+if [ -x "$oddex" ]; then
+    "$oddex" invoice | tee "$out/found.txt"
+    grep -q 'Invoice 2026-03 Lindner.txt' "$out/found.txt" || fail "oddex did not find a file."
     echo new > "$HOME/Files/Documents/A brandnew note.txt"
     sleep 3
-    "$ods" brandnew | grep -q 'A brandnew note.txt' || fail "A new file was not found."
+    "$oddex" brandnew | grep -q 'A brandnew note.txt' || fail "A new file was not found."
 fi
 quit
 cp -R "$settings/logs" "$out/logs" 2>/dev/null || true

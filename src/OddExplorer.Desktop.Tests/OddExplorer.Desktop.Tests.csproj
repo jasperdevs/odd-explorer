@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The app as Linux and macOS have it. Runs on every system, without showing a window. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);NU1605</NoWarn>
+    <IsPackable>false</IsPackable>
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.13.0" />
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OddExplorer.Desktop\OddExplorer.Desktop.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(OddSnapSource)OddSnap.Desktop.Tests\QuietDesktop.cs" Link="Shared\QuietDesktop.cs" />
+    <Compile Include="..\OddExplorer.Tests\MadeUpFiles.cs;..\OddExplorer.Tests\Rooms.cs;..\OddExplorer.Tests\FileActionTests.cs;..\OddExplorer.Tests\WindowTests.cs;..\OddExplorer.Tests\PictureTests.cs;..\OddExplorer.Tests\WordsTests.cs;..\OddExplorer.Tests\AwkwardFileTests.cs" Link="Shared\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

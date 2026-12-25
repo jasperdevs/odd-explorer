@@ -1,6 +1,6 @@
-# OddSearch engine: public API
+# OddExplorer engine: public API
 
-Namespace `OddSearch.Engine`, assembly `OddSearch.Engine` (net9.0, no window code). Everything here is thread-safe.
+Namespace `OddExplorer.Engine`, assembly `OddExplorer.Engine` (net9.0, no window code). Everything here is thread-safe.
 Events are raised on background threads: marshal to the UI thread yourself. Nothing throws for bad input, damaged
 files or unreadable folders; the only exceptions are `OperationCanceledException` from a cancelled call,
 `ObjectDisposedException` after `Dispose`, and `ArgumentException` for a null or empty folder argument.
@@ -54,7 +54,7 @@ public sealed class SearchEngine : IDisposable
         IProgress<DuplicateProgress>? progress = null, CancellationToken ct = default);       // never deletes anything
 
     string PipeName { get; }              // depends on the data folder, so tests do not meet the real app
-    void StartPipeServer();               // lets `ods` ask this live index; current user only
+    void StartPipeServer();               // lets `oddex` ask this live index; current user only
     void StopPipeServer();
 }
 ```
@@ -85,7 +85,7 @@ public static class FileText
 
 public static class EngineDefaults
 {
-    static string DataFolder { get; }                 // LocalAppData/OddSearch (or the system's equivalent)
+    static string DataFolder { get; }                 // LocalAppData/OddExplorer (or the system's equivalent)
     static IReadOnlyList<string> Roots();             // Windows: fixed local drives; elsewhere: home and the app folders
     static IReadOnlyList<string> Excludes { get; }    // $RECYCLE.BIN, System Volume Information, /proc, .Trash*, ...
 }
@@ -192,7 +192,7 @@ public sealed record DuplicateGroup(long Size, IReadOnlyList<string> Paths);  //
 ## Example
 
 ```csharp
-using OddSearch.Engine;
+using OddExplorer.Engine;
 
 var engine = SearchEngine.Open(EngineDefaults.DataFolder, new EngineOptions());
 if (engine.Roots.Count == 0)
@@ -202,7 +202,7 @@ engine.StatusChanged += s => ui.Post(() => statusText.Text = s.State == EngineSt
     ? $"{s.Files:N0} files" : $"{s.State}: {s.ScannedEntries:N0} {s.CurrentFolder}");
 engine.IndexChanged += () => ui.Post(RunSearch);        // results may have changed: ask again
 engine.Start();                                         // returns at once, results from the first second on
-engine.StartPipeServer();                               // `ods` now answers from this index
+engine.StartPipeServer();                               // `oddex` now answers from this index
 
 async void RunSearch()                                  // on every key
 {
@@ -227,7 +227,7 @@ engine.Dispose();                                       // on exit: stops, saves
 
 ## Hosting notes
 
-- One `SearchEngine` per data folder per process. A second process (`ods`) talks to it through the pipe.
+- One `SearchEngine` per data folder per process. A second process (`oddex`) talks to it through the pipe.
 - `Search` takes a few milliseconds and may be called from the UI thread; `SearchLatestAsync` runs on the thread pool.
 - Rows are built when asked for (`Rows`, `GetRows`), so only what is on screen costs anything. After `IndexChanged`
   old results stay usable; rows whose entry went away come back with `IsGone`.

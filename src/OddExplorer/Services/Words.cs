@@ -1,0 +1,87 @@
+using System.IO;
+using OddExplorer.Engine;
+
+namespace OddExplorer.Services;
+
+/// <summary>Sizes, dates and places the way people say them.</summary>
+internal static class Words
+{
+    /// <summary>The folder that nobody needs to read in front of every place. Tests have one of their own.</summary>
+    internal static string Home { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    public static string T(string text) => LocalizationService.Translate(text);
+    public static string T(string template, params object?[] values) => LocalizationService.Format(template, values);
+
+    public static string Number(long number) => number.ToString("N0", LocalizationService.CurrentCulture);
+
+    /// <summary>As the system's own file manager counts: 1024 on Windows, 1000 on a Mac and on Linux.</summary>
+    public static string Size(long bytes)
+    {
+        double step = OperatingSystem.IsWindows() ? 1024 : 1000;
+        if (bytes < step)
+            return T(bytes == 1 ? "{0} byte" : "{0} bytes", bytes);
+        string[] units = ["KB", "MB", "GB", "TB", "PB"];
+        double size = bytes / step;
+        int unit = 0;
+        while (size >= step && unit < units.Length - 1)
+            (size, unit) = (size / step, unit + 1);
+        return size.ToString(size < 10 && unit > 0 ? "0.#" : "0", LocalizationService.CurrentCulture) + " " + units[unit];
+    }
+
+    /// <summary>Today and yesterday by name, this year without the year.</summary>
+    public static string Date(DateTime utc, DateTime? now = null)
+    {
+        if (utc.Year < 1971)
+            return "";
+        var culture = LocalizationService.CurrentCulture;
+        DateTime local = utc.ToLocalTime(), today = (now ?? DateTime.Now).Date;
+        if (local.Date == today)
+            return local.ToString("t", culture);
+        if (local.Date == today.AddDays(-1))
+            return T("Yesterday");
+        return local.Year == today.Year ? local.ToString("d MMM", culture) : local.ToString("d MMM yyyy", culture);
+    }
+
+    public static string FullDate(DateTime utc) => utc.Year < 1971 ? "" : utc.ToLocalTime().ToString("g", LocalizationService.CurrentCulture);
+
+    /// <summary>"Documents › Taxes › 2024": the way to a folder, without the part that is the same for everything of someone.</summary>
+    public static string Place(string folder)
+    {
+        string shown = folder;
+        if (Home.Length > 1 && folder.StartsWith(Home, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)
+            && (folder.Length == Home.Length || folder[Home.Length] is '/' or '\\'))
+        {
+            shown = folder[Home.Length..].Trim('/', '\\');
+            if (shown.Length == 0)
+                return T("Your own folder");
+        }
+
+        var parts = shown.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0)
+            return folder;
+        // A long way keeps its beginning and its end: those two say where it is.
+        if (parts.Length > 5)
+            parts = [parts[0], "…", .. parts[^3..]];
+        return string.Join(" › ", parts);
+    }
+
+    public static string Kind(FileKind kind) => T(kind switch
+    {
+        FileKind.Folder => "Folder",
+        FileKind.Document => "Document",
+        FileKind.Picture => "Picture",
+        FileKind.Video => "Video",
+        FileKind.Audio => "Audio",
+        FileKind.Archive => "Archive",
+        FileKind.Code => "Code",
+        FileKind.App => "App",
+        _ => "File",
+    });
+
+    /// <summary>"PDF document", "Folder", "PNG picture".</summary>
+    public static string KindOf(SearchRow row)
+    {
+        string end = Path.GetExtension(row.Name).TrimStart('.');
+        return row.IsFolder || end.Length is 0 or > 5 ? Kind(row.Kind) : $"{end.ToUpperInvariant()} · {Kind(row.Kind)}";
+    }
+}

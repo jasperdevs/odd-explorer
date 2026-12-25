@@ -3,15 +3,15 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>com.jasperdevs.oddsearch</string>
+    <string>com.jasperdevs.oddexplorer</string>
     <key>CFBundleName</key>
-    <string>OddSearch</string>
+    <string>OddExplorer</string>
     <key>CFBundleDisplayName</key>
-    <string>OddSearch</string>
+    <string>OddExplorer</string>
     <key>CFBundleExecutable</key>
-    <string>OddSearch</string>
+    <string>OddExplorer</string>
     <key>CFBundleIconFile</key>
-    <string>oddsearch.icns</string>
+    <string>oddexplorer.icns</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -31,14 +31,14 @@
     <true/>
     <!-- macOS shows these when a folder is read that it guards, and refuses a program that has none. -->
     <key>NSDesktopFolderUsageDescription</key>
-    <string>OddSearch makes a list of the names of your files, so that you can find them. It stays on this Mac.</string>
+    <string>OddExplorer makes a list of the names of your files, so that you can find them. It stays on this Mac.</string>
     <key>NSDocumentsFolderUsageDescription</key>
-    <string>OddSearch makes a list of the names of your files, so that you can find them. It stays on this Mac.</string>
+    <string>OddExplorer makes a list of the names of your files, so that you can find them. It stays on this Mac.</string>
     <key>NSDownloadsFolderUsageDescription</key>
-    <string>OddSearch makes a list of the names of your files, so that you can find them. It stays on this Mac.</string>
+    <string>OddExplorer makes a list of the names of your files, so that you can find them. It stays on this Mac.</string>
     <key>NSRemovableVolumesUsageDescription</key>
-    <string>OddSearch makes a list of the names of the files on this drive, so that you can find them. It stays on this Mac.</string>
+    <string>OddExplorer makes a list of the names of the files on this drive, so that you can find them. It stays on this Mac.</string>
     <key>NSNetworkVolumesUsageDescription</key>
-    <string>OddSearch makes a list of the names of the files on this drive, so that you can find them. It stays on this Mac.</string>
+    <string>OddExplorer makes a list of the names of the files on this drive, so that you can find them. It stays on this Mac.</string>
 </dict>
 </plist>

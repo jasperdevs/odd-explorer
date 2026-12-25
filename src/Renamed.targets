@@ -1,7 +1,7 @@
 <Project>
 
   <!-- Files of OddSnap in which its name is a text that people or their system get to see: window classes, shortcuts,
-       log files. They are compiled from a copy that says OddSearch instead. Only texts change, no name in the code:
+       log files. They are compiled from a copy that says OddExplorer instead. Only texts change, no name in the code:
        those are followed by a dot, or are the class names listed here. -->
   <PropertyGroup>
     <RenamedFolder>$(MSBuildProjectDirectory)/obj/shared/</RenamedFolder>
@@ -24,10 +24,10 @@
         foreach (var file in Files)
         {
             string text = File.ReadAllText(file.ItemSpec), target = Path.Combine(Folder, Path.GetFileName(file.ItemSpec));
-            text = text.Replace("https://getoddsnap.com/", "https://jasperdevs.github.io/odd-search/").Replace("jasperdevs/odd-snap", "jasperdevs/odd-search");
+            text = text.Replace("https://getoddsnap.com/", "https://jasperdevs.github.io/odd-explorer/").Replace("jasperdevs/odd-snap", "jasperdevs/odd-explorer");
             text = Path.GetExtension(target) == ".xaml"
-                ? text.Replace("x:Class=\"OddSnap.App\"", "x:Class=\"OddSearch.App\"")
-                : Regex.Replace(text, @"OddSnap(?!\.[A-Z]|;|WindowChrome|TitleBar|Ui)", "OddSearch").Replace("namespace OddSnap;", "namespace OddSearch;").Replace("oddsnap", "oddsearch");
+                ? text.Replace("x:Class=\"OddSnap.App\"", "x:Class=\"OddExplorer.App\"")
+                : Regex.Replace(text, @"OddSnap(?!\.[A-Z]|;|WindowChrome|TitleBar|Ui)", "OddExplorer").Replace("namespace OddSnap;", "namespace OddExplorer;").Replace("oddsnap", "oddexplorer");
             if (!File.Exists(target) || File.ReadAllText(target) != text)
                 File.WriteAllText(target, text);
             else

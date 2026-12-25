@@ -1,5 +1,5 @@
 # Gives the files of a release names that people understand. GitHub shows these instead of the file names,
-# which have to stay the same because installed copies of OddSearch download files by name.
+# which have to stay the same because installed copies of OddExplorer download files by name.
 param(
     [Parameter(Mandatory)] [string] $Version,
     [Parameter(Mandatory)] [string] $Repository,
@@ -14,7 +14,7 @@ function Get-Label([string] $name) {
     $pc = if ($name.Replace('-Linux-', '-linux-').Replace('-Mac-', '-osx-') -match '(linux|osx)-(x64|arm64)') { $others["$($Matches[1])-$($Matches[2])"] }
         elseif ($name -match '(x64|arm64)') { $pcs[$Matches[1]] }
     switch -Regex ($name) {
-        '\.(AppImage|dmg)$' { return "OddSearch for $pc" }
+        '\.(AppImage|dmg)$' { return "OddExplorer for $pc" }
         '-Setup-' { return "Installer for $pc" }
         '-Portable-' { return "Portable copy for $pc" }
         '-delta\.nupkg$' { return "Automatic updates: small update for $pc" }

@@ -1,0 +1,57 @@
+using Velopack;
+using Velopack.Sources;
+
+namespace OddExplorer.Services;
+
+/// <summary>Gets a newer version from the releases on GitHub and starts it. Checking is UpdateService's part.</summary>
+internal static class Updater
+{
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
+
+    /// <summary>Only an installed copy can replace itself; a build folder can't.</summary>
+    public static bool CanInstall
+    {
+        get
+        {
+            try
+            {
+                return !Installation.IsDevelopmentCopy && Manager().IsInstalled;
+            }
+            catch (Exception ex)
+            {
+                AppDiagnostics.LogWarning("update.installed", ex.Message);
+                return false;
+            }
+        }
+    }
+
+    private static UpdateManager Manager() => new(new SimpleWebSource(UpdateService.LatestFilesUrl), new UpdateOptions { ExplicitChannel = UpdateService.GetRuntimeChannel() });
+
+    /// <summary>Downloads it and starts the new version. A slow download is fine; one that stands still for a minute is given up.</summary>
+    /// <returns>False when there is nothing newer. Otherwise the app is about to close.</returns>
+    public static async Task<bool> InstallAsync(Action<int> progress, Action leave, CancellationToken cancel)
+    {
+        var manager = Manager();
+        var update = await manager.CheckForUpdatesAsync().WaitAsync(Patience, cancel).ConfigureAwait(true);
+        if (update is null)
+            return false;
+        using var stalled = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        stalled.CancelAfter(Patience);
+        await manager.DownloadUpdatesAsync(update, percent =>
+        {
+            try
+            {
+                stalled.CancelAfter(Patience);
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            progress(percent);
+        }, stalled.Token).ConfigureAwait(true);
+        stalled.Token.ThrowIfCancellationRequested();
+        manager.WaitExitThenApplyUpdates(update, silent: true, restart: true);
+        leave();
+        return true;
+    }
+}

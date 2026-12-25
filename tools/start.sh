@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts OddSearch with a folder of its own for all data, looks whether it is still there, and tells it to quit.
+# Starts OddExplorer with a folder of its own for all data, looks whether it is still there, and tells it to quit.
 #   tools/start.sh <program>
 set -u
 program=$1

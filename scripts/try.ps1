@@ -1,4 +1,4 @@
-# Installs the packaged OddSearch, uses it, takes pictures of what it shows, updates it and removes it again. For Actions,
+# Installs the packaged OddExplorer, uses it, takes pictures of what it shows, updates it and removes it again. For Actions,
 # on a machine without anybody's files.
 #
 #   scripts/try.ps1 -Setup <setup.exe> -Update <full.nupkg> -Pictures <folder>
@@ -9,12 +9,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$data = Join-Path $env:APPDATA 'OddSearch'
-$app = Join-Path $env:LOCALAPPDATA 'JasperDevs.OddSearch'
-$program = Join-Path $app 'current\OddSearch.exe'
-$ods = Join-Path $app 'current\ods.exe'
+$data = Join-Path $env:APPDATA 'OddExplorer'
+$app = Join-Path $env:LOCALAPPDATA 'JasperDevs.OddExplorer'
+$program = Join-Path $app 'current\OddExplorer.exe'
+$oddex = Join-Path $app 'current\oddex.exe'
 $files = Join-Path $env:USERPROFILE 'Files'
-if ((Test-Path $data) -or (Test-Path $app)) { throw "OddSearch is already in use here: $data, $app" }
+if ((Test-Path $data) -or (Test-Path $app)) { throw "OddExplorer is already in use here: $data, $app" }
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 New-Item -ItemType Directory -Force $Pictures | Out-Null
@@ -38,18 +38,18 @@ function Fail([string] $what) {
     throw $what
 }
 
-function Assert-Runs([string] $when) { if (-not (Get-Process OddSearch -ErrorAction Ignore)) { Fail "OddSearch closed $when." } }
+function Assert-Runs([string] $when) { if (-not (Get-Process OddExplorer -ErrorAction Ignore)) { Fail "OddExplorer closed $when." } }
 
 function Stop-App {
     Start-Process $program -ArgumentList '--quit' -Wait
-    for ($i = 0; Get-Process OddSearch -ErrorAction Ignore; $i++) {
-        if ($i -ge 40) { Fail 'OddSearch did not quit.' }
+    for ($i = 0; Get-Process OddExplorer -ErrorAction Ignore; $i++) {
+        if ($i -ge 40) { Fail 'OddExplorer did not quit.' }
         Start-Sleep -Milliseconds 250
     }
 }
 
 function Assert-Finds([string] $words, [string] $name) {
-    $found = & $ods $words
+    $found = & $oddex $words
     if ("$found" -notlike "*$name*") { Fail "'$words' did not find '$name' but: $found" }
 }
 
@@ -59,7 +59,7 @@ Get-ChildItem Env:DOTNET_ROOT* | Remove-Item
 $run = Start-Process $Setup -ArgumentList '--silent' -Wait -PassThru
 if ($run.ExitCode -ne 0 -or -not (Test-Path $program)) { throw "Setup ended with $($run.ExitCode)." }
 Save-Look '1-first-start' 8
-if (Get-Process OddSearch -ErrorAction Ignore) { Stop-App }
+if (Get-Process OddExplorer -ErrorAction Ignore) { Stop-App }
 
 & bash "$($PSScriptRoot -replace '\\', '/')/files.sh" ($files -replace '\\', '/')
 if ($LASTEXITCODE -ne 0) { throw 'The files were not made.' }
@@ -69,7 +69,7 @@ New-Item -ItemType Directory -Force $data | Out-Null
 Start-Process $program -ArgumentList '--background'
 Start-Sleep 6
 Assert-Runs 'after its start'
-$memory = [int]((Get-Process OddSearch | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)
+$memory = [int]((Get-Process OddExplorer | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)
 "Memory when idle, with $((Get-ChildItem $files -Recurse).Count) files: $memory MB"
 Start-Process $program -ArgumentList 'invoice'
 Save-Look '2-search' 4
@@ -97,7 +97,7 @@ if ($errors) { $errors | ForEach-Object { $_.Line }; throw 'There are errors in 
 $run = Start-Process (Join-Path $app 'Update.exe') -ArgumentList '--silent', 'uninstall' -Wait -PassThru
 Start-Sleep 5
 if (Test-Path $program) { throw 'The program is still there after removing it.' }
-$start = (Get-ItemProperty 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -ErrorAction Ignore).OddSearch
+$start = (Get-ItemProperty 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -ErrorAction Ignore).OddExplorer
 if ($start) { throw "Windows would still start it: $start" }
 if (-not (Test-Path (Join-Path $files 'Documents\A brandnew note.txt'))) { throw 'Removing it took files along.' }
 'Installed, used, updated and removed.'

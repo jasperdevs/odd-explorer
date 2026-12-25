@@ -9,6 +9,9 @@ namespace OddExplorer.Bench;
 
 /// <summary>
 /// Measurements of the engine, to repeat on any machine:
+///   speed names &lt;count&gt; [rounds]            the numbers of docs-internal/SPEED.md without a disk: each one repeated, the middle counts
+///   speed tree &lt;count&gt; &lt;folder&gt; [rounds]    the numbers of SPEED.md with real made-up files (the tree stays until `clean`)
+///   speed serve &lt;folder&gt;                    indexes the tree and answers on the pipe until a file "stop" is in the data folder (compare-everything.ps1)
 ///   names &lt;count&gt;            made-up names straight into the index (no disk): search per typed letter, memory, save, load
 ///   tree &lt;count&gt; &lt;folder&gt;    made-up empty files in a folder under the temp folder: first index, restart, idle CPU, search
 ///   content &lt;documents&gt;      made-up text in both kinds of full-text table: size and speed (which tokenizer to use)
@@ -18,7 +21,7 @@ namespace OddExplorer.Bench;
 /// Prints a markdown table and writes the same numbers as JSON (--out file). Never touches real files: `tree` and
 /// `clean` refuse any folder that is not an "oddexplorer-..." folder under the temp folder.
 /// </summary>
-internal static class Program
+internal static partial class Program
 {
     private static readonly List<(string Name, string Value, string Unit)> s_rows = [];
     private static readonly Dictionary<string, object> s_json = new(StringComparer.Ordinal);
@@ -56,6 +59,23 @@ internal static class Program
                     Machine();
                     Content(count);
                     break;
+                case "speed" when words.Count is 3 or 4 && words[1] == "names" && int.TryParse(words[2], out int count) && count is >= 1000 and <= 20_000_000:
+                    title = $"speed names {count}";
+                    Machine();
+                    SpeedNames(count, RoundsOf(words, 3));
+                    break;
+                case "speed" when words.Count is 4 or 5 && words[1] == "tree" && int.TryParse(words[2], out int count) && count is >= 20_000 and <= 5_000_000:
+                    title = $"speed tree {count}";
+                    Machine();
+                    SpeedTree(count, SafeFolder(words[3]), RoundsOf(words, 4));
+                    break;
+                case "temp" when words.Count == 1:
+                    Console.Write(Path.GetTempPath()); // where `tree` and `speed tree` may make their folder, for scripts
+                    return 0;
+                case "speed" when words.Count == 3 && words[1] == "serve":
+                    return SpeedServe(SafeFolder(words[2]));
+                case "speed" when words.Count == 3 && words[1] == "first":
+                    return SpeedFirst(SafeFolder(words[2]));
                 case "start" when words.Count == 2:
                     title = "start";
                     Machine();
@@ -84,8 +104,12 @@ internal static class Program
         }
     }
 
+    private static int RoundsOf(List<string> words, int at) =>
+        words.Count > at && int.TryParse(words[at], out int rounds) ? Math.Clamp(rounds, 1, 99) : 5;
+
     private static int Usage()
     {
+        Console.Error.WriteLine("speed names <count> [rounds] | speed tree <count> <folder under temp, named oddexplorer-...> [rounds]   (the numbers of SPEED.md)");
         Console.Error.WriteLine("names <count> | tree <count> <folder under temp, named oddexplorer-...> [--keep] | start <folder> | scan <folder> | content <documents> | clean <folder>   [--out file.json]");
         return 2;
     }

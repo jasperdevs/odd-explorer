@@ -265,7 +265,8 @@ public class ExplorerTests
         AppThread.Until(() => Names(window).SequenceEqual(["Lake 1.png", "Lake 2.png"]), "They have other names.");
         Idle(files);
         window.Commands.Undo();
-        AppThread.Until(() => Names(window).Contains("Sunset from the boat.png"), "Undo did not bring the old names back.");
+        AppThread.Until(() => File.Exists(files.PathOf("Pictures/2026 Lake trip/Sunset from the boat.png")), "Undo did not bring the old names back.");
+        AppThread.Until(() => Names(window).Contains("Sunset from the boat.png"), "The window does not show the old names: " + string.Join(", ", Names(window)));
     });
 
     [Fact]

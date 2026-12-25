@@ -1,0 +1,117 @@
+name: Speed
+
+# Measures the search engine and the window on a machine that belongs to nobody, and the engine beside Everything
+# on the same made-up files.
+# Only by hand: it downloads another program (never done on the owner's computer) and takes a while.
+# It has not run yet. The numbers it prints go into docs-internal/SPEED.md by hand, with the run's link.
+on:
+  workflow_dispatch:
+    inputs:
+      files:
+        description: Made-up files in the tree
+        default: '200000'
+      rounds:
+        description: Repetitions of each measurement (the middle counts)
+        default: '5'
+      everything:
+        description: Also measure Everything (downloads it from voidtools.com)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - name: Build
+        run: dotnet build src/OddExplorer.Bench -c Release
+      - name: Names only, no disk (100,000, a million, five million)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force speed | Out-Null
+          foreach ($count in 100000, 1000000, 5000000) {
+            dotnet src/OddExplorer.Bench/bin/Release/net9.0/OddExplorer.Bench.dll speed names $count ${{ inputs.rounds }} --out "speed/names-$count.json" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+          }
+      - name: Real files
+        shell: pwsh
+        run: |
+          $tree = Join-Path ([IO.Path]::GetTempPath()) 'oddexplorer-speedtree'
+          dotnet src/OddExplorer.Bench/bin/Release/net9.0/OddExplorer.Bench.dll speed tree ${{ inputs.files }} $tree ${{ inputs.rounds }} --out speed/tree.json | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+      - name: Beside Everything
+        if: ${{ inputs.everything }}
+        shell: pwsh
+        run: |
+          $tree = Join-Path ([IO.Path]::GetTempPath()) 'oddexplorer-speedtree'
+          ./src/OddExplorer.Bench/compare-everything.ps1 -Tree $tree -Bench src/OddExplorer.Bench/bin/Release/net9.0/OddExplorer.Bench.dll -Work (Join-Path $env:RUNNER_TEMP 'compare') -Rounds ${{ inputs.rounds }} -Out speed/everything.json
+      # The window itself: one folder with 100,000 files is opened, sorted and scrolled, 5 times (LargeFolderTests).
+      - name: The window with 100,000 files in one folder
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force speed | Out-Null
+          $env:ODDEXPLORER_MEASURE = Join-Path $PWD 'speed/window.txt'
+          dotnet run --project src/OddExplorer.Tests -c Release -- -class OddExplorer.Tests.LargeFolderTests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          '```', (Get-Content speed/window.txt), '```' | Add-Content $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: speed-windows
+          path: speed
+          if-no-files-found: warn
+
+  # The same measurements of our own engine on the other two systems. Everything is a Windows program.
+  others:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: Linux }
+          - { os: macos-15, name: macOS }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - name: Build
+        run: dotnet build src/OddExplorer.Bench -c Release
+      - name: Names only, and real files
+        shell: bash
+        run: |
+          mkdir -p speed
+          bench="dotnet src/OddExplorer.Bench/bin/Release/net9.0/OddExplorer.Bench.dll"
+          for count in 100000 1000000 5000000; do
+            $bench speed names $count ${{ inputs.rounds }} --out speed/names-$count.json | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          tree="$($bench temp)oddexplorer-speedtree"
+          $bench speed tree ${{ inputs.files }} "$tree" ${{ inputs.rounds }} --out speed/tree.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Get what the window needs on Linux
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          bash scripts/apt.sh xvfb openbox dbus-x11 fonts-cantarell fonts-noto-core fonts-noto-cjk tesseract-ocr libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme-full libpoppler-glib8 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+      # The window itself: one folder with 100,000 files is opened, sorted and scrolled, 5 times (LargeFolderTests).
+      - name: The window with 100,000 files in one folder
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          mkdir -p speed
+          export ODDEXPLORER_MEASURE="$PWD/speed/window.txt"
+          dotnet run --project src/OddExplorer.Desktop.Tests -c Release -- -class OddExplorer.Tests.LargeFolderTests
+          { echo '```'; cat speed/window.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: speed-${{ matrix.name }}
+          path: speed
+          if-no-files-found: warn

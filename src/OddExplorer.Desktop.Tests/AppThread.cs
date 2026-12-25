@@ -79,7 +79,7 @@ internal static class AppThread
     {
         for (int i = 0; !done(); i++)
         {
-            if (i == 200)
+            if (i == 800)
                 throw new TimeoutException(what);
             Wait(25);
         }

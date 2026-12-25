@@ -1,0 +1,230 @@
+# Speed
+
+What OddExplorer's search takes, measured by us, and how to measure it again. No number here comes from another
+program's own page. What may be shown on the website stands between the two marks.
+
+<!-- speed -->
+| A search after every key, among 1,000,000 files and folders | Time |
+|---|---|
+| OddExplorer 0.1.0 | 1.6 ms |
+
+Measured on December 24, 2026, on an Intel Core Ultra 7 265K with an SSD and Windows 11. 1,000,000 made-up names, 20 texts typed letter by letter, a search after each of the 510 keys: the middle key press. 95 of 100 key presses took under 8 ms. The middle of 5 runs. The computer was busy with other work, and the measurement ran at low priority.
+
+| OddExplorer 0.1.0 with 100,000 files in one folder | Time |
+|---|---|
+| Opening the folder, until all lines are there | 225 ms |
+| Sorting by name | 70 ms |
+| Sorting by size | 91 ms |
+| One step of scrolling | 6 ms |
+
+Measured on December 24, 2026, on the same computer, in the window of the Windows app: 100,000 empty made-up files in one folder. The middle of 5 runs. Other work ran beside it.
+<!-- /speed -->
+
+No other program stands in the table, because none was measured by us yet. See [Beside other programs](#beside-other-programs).
+
+## How it was measured
+
+- **Computer.** Intel Core Ultra 7 265K (20 logical processors), 32 GB memory, NVMe SSD with NTFS, Windows 11 Home
+  (build 26300), the virus scanner on. .NET 9.0.23, Release build of commit `ecaf131` plus the measuring program.
+- **Not quiet.** Other builds and tests ran on the computer the whole time. The measuring program waits for a quiet
+  moment before every repetition (under a tenth of the processors busy), for at most 5 minutes in one run. It never
+  got one: other programs used 59 to 81 % of all processors during the measured stretches (the middle stretch of
+  each run), and up to 100 %. On top of that everything ran hidden at below-normal priority, as agreed for this
+  computer. So these numbers are what a loaded computer gives. They have to be taken again on a quiet one, see
+  [What is still open](#what-is-still-open).
+- **How often.** Every measurement 5 times. The table shows the middle one, with the lowest and the highest in
+  brackets.
+- **The files.** Made up by the measuring program, the same each time (fixed seed): names like `Report 2024 final.pdf`,
+  `IMG_20240312_101502.jpg`, `main.cs`, `Grüße anna café 12.txt`, about one folder per 13 files, up to 12 folders
+  deep. "Names only" puts them straight into the index, without a disk. "Real files" makes them as empty files in
+  a folder of its own in the temp folder. Nothing else on the computer is read.
+- **A key press.** 20 texts ("report", "invoice 2023", "holiday photo", "img_20", ...) are typed letter by letter,
+  three times over, and every key is one search that gives the first 50 rows: 510 searches in one repetition.
+  The first one or two letters of a word match hundreds of thousands of names, the later ones few. The search uses 8 threads.
+
+## The window
+
+The second table above is the window itself, measured by `src/OddExplorer.Tests/LargeFolderTests.cs`: it makes
+100,000 empty files in one made-up folder, opens it in the real window, sorts, scrolls, and does all of it 5 times.
+Release build, on the computer above, with other work running beside it.
+
+| | Windows app | The Mac and Linux app, run on this Windows computer |
+|---|---|---|
+| Opening the folder, until all lines are there | 225 ms | 316 ms |
+| Sorting by name | 70 ms | 70 ms |
+| Sorting by size | 91 ms | 71 ms |
+| One step of scrolling | 6 ms | 1.3 ms |
+
+Before sorting was spread over the processors, the Windows app took 436 ms to open the folder, 117 ms to sort by
+name and 151 ms by size. Scrolling was 6 ms then too.
+
+To repeat (the test takes 2,000 files without the variable, and writes nothing):
+
+```
+$env:ODDEXPLORER_MEASURE = "$env:TEMP\window.txt"
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 900 -Run "dotnet run --project src/OddExplorer.Tests -c Release -- -class OddExplorer.Tests.LargeFolderTests"
+```
+
+On Linux and macOS the project is `src/OddExplorer.Desktop.Tests`. The file gets one line for each step, with the
+middle and the longest time.
+
+## Names only
+
+| | 100,000 | 1,000,000 | 5,000,000 |
+|---|---|---|---|
+| A key press, the middle one | 0.28 ms (0.23 to 0.78) | 1.6 ms (1.1 to 3.5) | 6.9 ms (6.1 to 16.2) |
+| A key press, 95 of 100 are under | 4.9 ms (3.4 to 11.5) | 7.8 ms (6.2 to 21.1) | 38 ms (35 to 104) |
+| A key press, 99 of 100 are under | 7.7 ms (4.3 to 34.7) | 10.4 ms (8.2 to 86.9) | 57 ms (45 to 399) |
+| The slowest key press | 20 ms (10 to 99) | 13 ms (9 to 339) | 89 ms (50 to 2,676) |
+| One letter | 3.4 ms, 53,000 results | 7.6 ms, 533,000 results | 47 ms, 2,671,000 results |
+| Three letters | 0.31 ms | 1.3 ms | 7.2 ms |
+| One word | 0.20 ms | 1.4 ms | 6.3 ms |
+| Two words | 0.12 ms | 0.87 ms | 3.4 ms |
+| A word with a typing mistake | 1.8 ms | 10.1 ms | 47 ms |
+| Only a filter, like `kind:picture` | 0.41 ms | 2.5 ms | 4.8 ms |
+| A word and a filter | 0.10 ms | 0.71 ms | 3.2 ms |
+| A word with a slash (looked for in the whole path) | 0.41 ms | 4.4 ms | 26 ms |
+| With `*` or `?` | 0.24 ms | 1.6 ms | 5.6 ms |
+| Nothing fits (the search for typing mistakes runs too) | 1.8 ms | 10.3 ms | 53 ms |
+| Putting the names into the index, one thread | 0.10 s (0.06 to 0.36) | 2.6 s (1.1 to 3.5) | 9.6 s (8.6 to 20.8) |
+| Memory of the index | 7.4 MB | 74.4 MB | 372 MB |
+| Memory for each entry | 77.5 bytes | 78.0 bytes | 78.1 bytes |
+| Saving the index | 22 ms (20 to 33) | 326 ms (271 to 385) | 865 ms (483 to 1,320) |
+| The index file | 7.3 MB | 73.3 MB | 367 MB |
+| Loading the index file, checksums verified | 4 ms (4 to 12) | 33 ms (31 to 43) | 231 ms (191 to 298) |
+| Other programs used meanwhile, of all processors | 81 % | 59 % | 61 % |
+
+The rows from "One letter" to "Nothing fits" are the middle of 24 searches of that kind (8 different ones, three
+times), and of 5 runs of those.
+"Loading" reads a file that the system still has in memory, as it is right after a restart of the app, not of the computer.
+
+## Real files
+
+200,000 empty files in 12,001 folders, made in the temp folder on the NTFS SSD.
+
+| | |
+|---|---|
+| First index: every folder read, the index saved, changes watched from then on (8 threads) | 0.45 s (0.31 to 1.31), which is 475,000 files and folders in a second |
+| During the first index, the first result for "report" is there after | 32 ms (12 to 156) |
+| The app starts again with the saved index: it can be searched after | 12 ms (10 to 32) |
+| The same, counted from the start of a new process to its first results | 230 ms (149 to 259) |
+| Catching up after a start when nothing changed (every folder is asked for its time) | 185 ms (169 to 247) |
+| Catching up after 1,000 new files in 200 folders and 1,000 removed from 200 others, while the app was closed | 235 ms (226 to 237) |
+| A new file shows up in the results after | 218 ms (217 to 230). Changes are collected for 200 ms on purpose |
+| Processor time in 10 s of watching while nothing happens | 0 ms (0 to 0) |
+| Memory of the index | 16.0 MB, 78.9 bytes for each entry |
+| The index file | 15.7 MB |
+| Memory of the whole measuring process with the index loaded (working set) | 125 MB. That is .NET, the measuring program and what the earlier steps left, not the app |
+| Other programs used meanwhile, of all processors | 74 % |
+
+A first index of a real million files was not measured: this computer is shared, and the agreed limit for made-up
+files on its disk is 200,000. At the measured rate a million would take about 2 s here. That is a sum, not a
+measurement. The manual workflow below can make more files on a machine that belongs to nobody.
+
+## Against the goals
+
+| Goal | Measured | |
+|---|---|---|
+| A key gets its answer within 100 ms: 100,000 names | 99 of 100 key presses under 7.7 ms (35 ms in the worst run). The slowest of all 2,550: 99 ms | met |
+| The same: 1,000,000 names | 99 of 100 under 10.4 ms (87 ms in the worst run). The slowest: 339 ms | met in 4 of 5 runs. In the fifth, a few key presses (under 1 of 100) were over 100 ms |
+| The same: 5,000,000 names | 95 of 100 under 38 ms (104 ms in the worst run), 99 of 100 under 57 ms (399 ms in the worst run). The slowest: 2.7 s | met in 3 of 5 runs, **missed** in 2: there more than 1 of 100 key presses was over 300 ms |
+| Nothing used while waiting in the background | 0 ms of processor time in 5 × 10 s | met |
+| As fast as the best known program for it | not known: no other program was measured yet | open |
+
+What misses, plainly:
+
+- **The first letter among five million names.** One letter fits 2.7 million names, and all of them are kept and
+  put in order: 47 ms in the middle, 99 ms in the slowest of 5 runs, on 8 threads. Every such search asks for a block of 21 MB,
+  and the garbage collector of .NET then stops everything now and then. That is where the single key presses of
+  399 ms and 2.7 s come from, together with the other programs that held the processors. From the third letter on
+  a key press takes 7 ms.
+- **Typing mistakes among five million names.** When nothing fits as typed, the slower search that allows a
+  wrong letter runs over everything: 53 ms. Under the goal, but half of it is gone.
+- Both are the first things the move to Rust has to make better: keep only the best few thousand and the count
+  instead of every result, and no garbage collector.
+- Nobody can say from these numbers how often a key press is slow on a quiet computer. The slowest ones here are
+  as much the other programs as the search.
+
+## How to repeat it
+
+From the folder of the repository. On the owner's computer everything goes through the hidden script, one at a
+time, and takes 6 to 25 minutes each (5 of them are the wait for a quiet moment, if there is none):
+
+```
+pwsh -NoProfile -File tools/build.ps1 src/OddExplorer.Bench -More "-c Release"
+$bench = "dotnet src/OddExplorer.Bench/bin/Release/net9.0/OddExplorer.Bench.dll"
+$tree = "$env:TEMP\oddexplorer-speedtree"
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 1500 -Log $env:TEMP\speed.txt -Run "$bench speed names 100000"
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 1500 -Log $env:TEMP\speed.txt -Run "$bench speed names 1000000"
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 3000 -Log $env:TEMP\speed.txt -Run "$bench speed names 5000000"
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 2400 -Log $env:TEMP\speed.txt -Run "$bench speed tree 200000 $tree"
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 300 -Log $env:TEMP\speed.txt -Run "$bench clean $tree"
+```
+
+Anywhere else, the same without the hidden script: `dotnet run -c Release --project src/OddExplorer.Bench -- speed names 1000000`.
+A third word sets the repetitions (`speed names 1000000 9`), `--out file.json` also writes every single run.
+
+- The result is a table in the log. Its last three rows say how busy the computer was: what other programs used
+  of the processors during the measured stretches, how long the program waited for quiet, and how many
+  repetitions started without it. Numbers from a run where that says "0 of ..." are the ones to keep.
+- `speed tree` only makes files in a folder directly in the temp folder whose name starts with `oddexplorer-`, and
+  refuses every other place. The tree stays for the next run, so `clean` it at the end.
+- Which row is which: "first index" is `engine.Start()` on an empty data folder until `WhenIdleAsync` is done.
+  "Catching up" is the same on a saved index. "A new file" is from the moment the file is made until a search for
+  its name finds it. "A new process" starts the measuring program a second time and counts from the start of
+  that process to the rows of its first search.
+- A speed test also runs with the other tests (`SpeedTests.cs`): a key press among 200,000 names has to stay
+  under 30 ms in the middle and 200 ms for the slow ones (95 of 100). That is many times what is measured here,
+  so it only fails when something got really slow.
+
+## Beside other programs
+
+Nothing was downloaded or installed on the owner's computer, so there is no number of another program yet.
+What could be measured fairly on a machine of GitHub, which belongs to nobody:
+
+**Everything (voidtools): yes, for two things.** It can be had as a zip without an installer, has a command-line
+program (`es.exe`) that asks the running program, and its license lets everybody use it. On the same made-up
+files, in turns, on the same machine:
+
+1. From the start of the program until every file and folder of the tree is in its index, with Everything set
+   to index that one folder. Both programs then do the same job, reading folders.
+2. The memory of the process when all of it is in.
+3. One question from the command line and its answer, `es.exe` beside `oddexplorer`. This still waits for the
+   command line of the other helper, so the workflow leaves it out for now.
+
+What that leaves out has to be said beside the numbers:
+
+- Everything's usual way is another one. As administrator, or with its service, it reads the file table of a
+  whole NTFS drive and not the folders. OddExplorer runs without administrator rights and cannot do that (tried,
+  see ENGINE-NOTES.md). On a whole drive Everything will be faster at the first index, and that must be written
+  there when it is measured. Measuring it needs a whole drive of real files, which a machine of GitHub does not
+  have in a form that says much.
+- A key press inside its window cannot be measured from outside without measuring the remote control instead.
+  The question from the command line is the nearest thing.
+- The machines of GitHub have 4 processors and neighbours. The two programs are fair beside each other there,
+  in turns, but the times are that machine's, not this computer's.
+
+**File Pilot: no.** It is a program with a window only: its website tells of no command line and of nothing to
+ask it from outside, and its terms forbid passing it on and taking it apart. To measure a search one would have to press keys in its window
+by remote control and watch the screen for the result, on a machine without a graphics card. That measures the
+remote control and the drawing, not the search. It can only be measured by hand on a real computer, for example
+with a recording of the screen at many pictures a second, and that needs the owner's yes because it installs
+something.
+
+**The workflow** is `.github/workflows/speed.yml` ("Speed"), started by hand only, never by a push. It has **not
+run yet**. On Windows it builds the measuring program, runs all of the above for OddExplorer, then downloads
+Everything 1.4.1.1032 and `es.exe` from voidtools.com and measures both in turns with
+`src/OddExplorer.Bench/compare-everything.ps1`, and at the end measures the window. On Linux and macOS it
+measures OddExplorer alone, engine and window. The tables end
+up in the summary of the run and as files. What the first run has to show, because it could not be tried here:
+that Everything takes its settings from the file the script writes (`folders=` for the one folder, no drives),
+and that `es.exe -get-result-count` counts every entry. The script warns when Everything lists fewer entries
+than the tree has, and then its time must not be used.
+
+## What is still open
+
+- The numbers above are from a busy computer. They have to be taken again when it is quiet, or from the workflow.
+- Nothing is measured on Linux or macOS yet. The workflow does it.
+- No other program is measured yet.
+- The move of the engine to Rust starts from these numbers. Every part that moves gets its row here: before,
+  after, and which one was kept.

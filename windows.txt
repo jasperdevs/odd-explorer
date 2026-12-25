@@ -1,15 +1,4 @@
-20261225-163403
-move 1000 500
-move 1238 172
-move 1240 174
-wait 1500
-press 1240 174
-wait 60
-release 1240 174
-wait 700
-click 1240 174
-wait 900
-click 1240 174
-wait 900
-click 1240 174
-wait 900
+20261225-163434
+key Escape
+shell Start-Process explorer.exe C:\Users\runneradmin\Files\Job
+wait 4000

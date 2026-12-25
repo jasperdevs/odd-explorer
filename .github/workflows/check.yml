@@ -1,0 +1,56 @@
+name: Check
+
+# Builds, tests and starts OddSearch on all three systems.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['site/**', '**.md']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - name: Build
+        run: dotnet build src/OddSearch -c Release
+      - name: Start it
+        shell: bash
+        run: tools/start.sh "$(find src/OddSearch/bin/Release -name OddSearch.exe | head -1)"
+
+  desktop:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: Linux }
+          - { os: macos-15, name: macOS }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - name: Build
+        run: dotnet build src/OddSearch.Desktop -c Release
+      - name: Start it on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb openbox dbus-x11 fonts-cantarell fonts-noto-core
+          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -c 'openbox & sleep 1; tools/start.sh "$(find src/OddSearch.Desktop/bin/Release -name OddSearch -type f | head -1)"'
+      - name: Start it on macOS
+        if: runner.os == 'macOS'
+        run: tools/start.sh "$(find src/OddSearch.Desktop/bin/Release -name OddSearch -type f | head -1)"

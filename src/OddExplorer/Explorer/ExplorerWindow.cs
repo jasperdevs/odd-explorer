@@ -173,9 +173,13 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     {
         UiScale.ApplyToWindow(this, _border, scaleWindowBounds: false);
         TopOfWindow.Scale(this);
+        (MinWidth, MinHeight) = (Math.Max(480, 420 * scale), Math.Max(320, 240 * scale));
+        LayOutMiddle();
     }
 
     // What it is made of
+
+    private ColumnDefinition _searchColumn = null!;
 
     private Grid BuildBar()
     {
@@ -183,6 +187,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         foreach (var width in (GridLength[])[GridLength.Auto, new(3, GridUnitType.Star), new(1, GridUnitType.Star), GridLength.Auto])
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
         bar.ColumnDefinitions[2].MinWidth = 140;
+        _searchColumn = bar.ColumnDefinitions[2];
         bar.ColumnDefinitions[2].MaxWidth = 320;
         var box = new Border { Height = Sizes.ControlHeight, CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1), Margin = new Thickness(8, 0, 4, 0) };
         box.SetResourceReference(Border.BackgroundProperty, "ControlFillColorDefaultBrush");
@@ -261,6 +266,8 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         }
 
         // What is in a menu too makes room for the address.
+        _searchColumn.MinWidth = width >= 620 ? 140 : 100;
+        _jobs.Width = Math.Clamp(width - (sidebar ? settings.SidebarWidth : 0) - (details ? settings.PreviewWidth : 0) - 32, 200, 380);
         _sortButton.Visibility = _split.Visibility = _details.Visibility = width >= 620 ? Visibility.Visible : Visibility.Collapsed;
         _sidebar.Visibility = _sidebarSplitter.Visibility = sidebar ? Visibility.Visible : Visibility.Collapsed;
         bool showed = _detailsPane.Visibility == Visibility.Visible;

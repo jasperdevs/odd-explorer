@@ -32,6 +32,8 @@ public class PictureTests
         var window = Rooms.Open(name, files);
         if (Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_GLASS") == "1" && (name, look) == ("Settings", "mac"))
             window.Width = 895; // the shape that the Mac has in the picture with all three systems
+        if (Rooms.Tight && window.ResizeMode is (System.Windows.ResizeMode.CanResize or System.Windows.ResizeMode.CanResizeWithGrip))
+            (window.Width, window.Height) = (Math.Max(window.MinWidth, 300), Math.Max(window.MinHeight, 200));
         if (window is SearchWindow search && name is not ("SearchEmpty" or "SearchNothing"))
             AppThread.Until(() => search.List.Count > 0, "No results came.");
         AppThread.Until(() => ItemPictures.Shared.IsIdle, "The pictures did not come.");

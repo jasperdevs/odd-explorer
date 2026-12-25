@@ -15,7 +15,7 @@ internal static class Rooms
 
     public static Window Open(string name, MadeUpFiles files)
     {
-        OddSnap.UI.UiScale.Set(name is "SearchLarge" or "ExplorerLarge" ? 1.4 : 1);
+        OddSnap.UI.UiScale.Set(name is "SearchLarge" or "ExplorerLarge" ? 1.4 : Tight ? 2 : 1);
         var finder = files.Start(contents: name.StartsWith("Settings", StringComparison.Ordinal));
         switch (name)
         {
@@ -77,6 +77,9 @@ internal static class Rooms
                 return confirm;
         }
     }
+
+    /// <summary>The hardest case: everything twice as large, in windows as small as they go.</summary>
+    public static bool Tight => Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_TIGHT") == "1";
 
     /// <summary>Pictures for the website have more files in them than a test needs.</summary>
     private static bool IsForSite => Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_GLASS") == "1";

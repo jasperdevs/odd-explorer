@@ -32,7 +32,10 @@ public sealed partial class SearchEngine
                 _pipeCts = null;
                 return;
             }
-            _ = Task.Run(() => PipeLoop(first, ct));
+            // A thread of its own, like every answer below: the shared thread pool belongs to the app. An answer can
+            // take minutes (duplicates), and a few of those at once held every pool thread, so that the next asker
+            // was not let in within its two seconds and the app's own searches waited too.
+            new Thread(() => PipeLoop(first, ct)) { IsBackground = true, Name = "OddExplorer pipe" }.Start();
         }
     }
 
@@ -49,26 +52,39 @@ public sealed partial class SearchEngine
         cts.Dispose();
     }
 
-    private async Task PipeLoop(NamedPipeServerStream? server, CancellationToken ct)
+    private void PipeLoop(NamedPipeServerStream? server, CancellationToken ct)
     {
         int failures = 0;
-        while (!ct.IsCancellationRequested && failures < 5)
+        while (!ct.IsCancellationRequested)
         {
+            // It never gives up while the app runs: the door would stay shut with nobody noticing. After a failure it
+            // waits a little longer each time, up to two seconds.
+            if (failures > 0 && ct.WaitHandle.WaitOne(Math.Min(failures * 100, 2000))) break;
             server ??= PipeTalk.Listen(PipeName);
-            if (server is null) return;
+            if (server is null)
+            {
+                failures++;
+                continue;
+            }
             try
             {
-                await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
+                server.WaitForConnectionAsync(ct).GetAwaiter().GetResult();
                 failures = 0;
                 NamedPipeServerStream connected = server;
                 // The next one listens before this one is answered: in a moment with none, a command would take the app for closed.
                 server = PipeTalk.Listen(PipeName);
-                _ = Task.Run(() => Serve(connected, ct), CancellationToken.None);
+                try
+                {
+                    new Thread(() => Serve(connected, ct)) { IsBackground = true, Name = "OddExplorer pipe answer" }.Start();
+                }
+                catch (Exception e) when (e is OutOfMemoryException or ThreadStartException)
+                {
+                    connected.Dispose(); // no thread to be had: this asker works alone
+                }
             }
             catch (OperationCanceledException)
             {
-                server?.Dispose();
-                return;
+                break;
             }
             catch (Exception e) when (e is IOException or ObjectDisposedException or UnauthorizedAccessException)
             {
@@ -78,9 +94,10 @@ public sealed partial class SearchEngine
                 server = null;
             }
         }
+        server?.Dispose();
     }
 
-    private async Task Serve(NamedPipeServerStream pipe, CancellationToken ct)
+    private void Serve(NamedPipeServerStream pipe, CancellationToken ct)
     {
         using (pipe)
         {
@@ -88,7 +105,7 @@ public sealed partial class SearchEngine
             {
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 limit.CancelAfter(TimeSpan.FromSeconds(10)); // for the request to arrive; the work may take longer
-                byte[]? request = await PipeTalk.ReadAsync(pipe, limit.Token).ConfigureAwait(false);
+                byte[]? request = PipeTalk.ReadAsync(pipe, limit.Token).GetAwaiter().GetResult();
                 if (request is null) return;
                 var question = JsonSerializer.Deserialize(request, EngineTalk.Default.EngineRequest);
                 if (question is null || _disposed) return;
@@ -99,9 +116,10 @@ public sealed partial class SearchEngine
                 Answer(question, part => PipeTalk.WriteAsync(pipe, JsonSerializer.SerializeToUtf8Bytes(part, EngineTalk.Default.EngineAnswer), gone.Token).GetAwaiter().GetResult(), gone.Token);
                 gone.Cancel();
             }
-            catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException or JsonException or InvalidOperationException)
+            catch (Exception e) when (e is not OutOfMemoryException)
             {
-                // The other side went away or sent nonsense: nothing to answer.
+                // The other side went away or sent nonsense: nothing to answer. And whatever else goes wrong in an
+                // answer must not end the app, which an error on a thread of its own would do.
             }
         }
     }

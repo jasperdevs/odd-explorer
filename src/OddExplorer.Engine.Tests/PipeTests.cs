@@ -55,8 +55,17 @@ public class PipeTests
         Assert.Equal(tree.Sub("nope"), AskOver(engine, new(AskFor.Sizes) { Folder = tree.Sub("nope") })!.Single().NotIndexed);
         Assert.NotNull(AskOver(engine, new(AskFor.LookAgain) { Full = true })![^2].Status);
 
-        // Several at once.
-        var all = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => Task.Run(() => AskOver(engine, Report))));
+        // Several at once, each on a thread of its own, as other programs are: askers that wait on the test's
+        // shared threads would only show how busy those are.
+        var all = new List<EngineAnswer>?[24];
+        CancellationToken stop = TestContext.Current.CancellationToken;
+        Thread[] askers = [.. all.Select((_, i) => new Thread(() =>
+        {
+            var parts = new List<EngineAnswer>();
+            all[i] = PipeTalk.Ask(engine.PipeName, Report, parts.Add, stop) ? parts : null;
+        }) { IsBackground = true })];
+        foreach (Thread asker in askers) asker.Start();
+        foreach (Thread asker in askers) Assert.True(asker.Join(TimeSpan.FromSeconds(60)));
         Assert.All(all, one => Assert.Equal(2, one![0].Total));
 
         engine.StopPipeServer();

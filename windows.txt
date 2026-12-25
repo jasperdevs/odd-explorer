@@ -1,7 +1,6 @@
-20261225-120719
-click 503 465
-click 595 518
-key Ctrl+Z
-key Ctrl+V
+20261225-120739
+click 1250 663
 key Esc
-key Ctrl+Z
+key Esc
+key Esc
+key Esc

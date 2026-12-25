@@ -1,17 +1,11 @@
-20261225-190239
-click 767 464
-wait 2000
-key Escape
-wait 1200
-click 800 750
-key Ctrl+Z
-wait 2000
+20261225-190317
 key Ctrl+L
-type %USERPROFILE%\Files\Dups
+type %USERPROFILE%\Files\Words
 key Enter
 wait 1500
-key Ctrl+Shift+Z
-key Ctrl+Y
+right 500 266
 wait 2000
-key Ctrl+Z
+key Escape
+right 700 650
 wait 1500
+key Escape

@@ -1,0 +1,20 @@
+20261225-203152
+01 key Ctrl+L: first change 15 ms, still after 15 ms
+02 type Downloads: first change 27 ms, still after 429 ms
+03 key Enter: first change 25 ms, still after 92 ms
+04 wait 700: 
+05 key Escape: first change 35 ms, still after 52 ms
+06 key Ctrl+T: first change 36 ms, still after 40 ms
+07 key Ctrl+L: first change 24 ms, still after 24 ms
+08 type ~/Files/Mixed: first change 18 ms, still after 630 ms
+09 key Enter: first change 17 ms, still after 93 ms
+10 wait 500: 
+11 click 1347 70: first change 9 ms, still after 123 ms
+12 wait 500: 
+13 key Ctrl+L: first change 20 ms, still after 20 ms
+14 type /etc: first change 19 ms, still after 171 ms
+15 key Enter: first change 21 ms, still after 67 ms
+16 wait 500: 
+17 move 1279 70: first change 55 ms, still after 177 ms
+18 wait 900: 
+done

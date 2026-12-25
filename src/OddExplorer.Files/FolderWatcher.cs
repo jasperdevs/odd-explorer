@@ -9,7 +9,7 @@ public sealed record FolderChanges(bool ReadAgain, IReadOnlyList<string> Removed
 /// </summary>
 public sealed class FolderWatcher : IDisposable
 {
-    private const int Gather = 100, TooMany = 20_000;
+    private const int Gather = 100, TooMany = 20_000, Burst = 100, Quiet = 500;
     private static readonly HashSet<FolderWatcher> Running = [];
 
     private readonly string _path;
@@ -17,11 +17,12 @@ public sealed class FolderWatcher : IDisposable
     private readonly object _gate = new(), _telling = new();
     private readonly HashSet<string> _touched = [];
     private readonly List<(string Old, string New)> _renamed = [];
-    private readonly Timer _gather, _look;
+    private readonly Timer _gather, _look, _settle;
     private readonly bool _network, _capitalsCount = true;
     private FileSystemWatcher? _system;
     private Dictionary<string, Entry>? _known;   // only when looking again is all there is
     private Info? _self;
+    private int _sinceQuiet;
     private bool _waiting, _readAgain, _gone, _disposed;
 
     /// <param name="changed">Called on any thread, never two at a time. One last call can still come right after Dispose.</param>
@@ -31,6 +32,7 @@ public sealed class FolderWatcher : IDisposable
         _changed = changed;
         _gather = new Timer(_ => Tell());
         _look = new Timer(_ => Look());
+        _settle = new Timer(_ => Settled());
         _network = Disk.Real.IsNetwork(_path);
         if (!OperatingSystem.IsWindows()) try { _capitalsCount = Disk.Real.Facts(_path).CapitalsCount; } catch (DiskException) { }
         _self = Self();
@@ -110,6 +112,7 @@ public sealed class FolderWatcher : IDisposable
                 if (_disposed || _gone) return;
                 touched = [.. _touched]; renamed = [.. _renamed]; again = _readAgain || _touched.Count > TooMany;
                 _touched.Clear(); _renamed.Clear(); _readAgain = false;
+                if (OperatingSystem.IsMacOS()) { _sinceQuiet += touched.Count; _settle.Change(Quiet, Timeout.Infinite); }
             }
             if (again) { if (CheckSelf()) Send(new(true, [], [], [], false)); return; }
 
@@ -149,6 +152,19 @@ public sealed class FolderWatcher : IDisposable
             }
             if (removed.Count + changed.Count + moved.Count > 0) Send(new(false, removed, changed, moved, false));
         }
+    }
+
+    /// <summary>A Mac leaves some out when many files change at once, and does not say so: 347 of 4,000 in a test. So read the folder once it is quiet.</summary>
+    private void Settled()
+    {
+        lock (_gate)
+        {
+            bool burst = _sinceQuiet > Burst;
+            _sinceQuiet = 0;
+            if (!burst || _disposed || _gone) return;
+            _readAgain = true;
+        }
+        Start();
     }
 
     /// <summary>The same but for capitals and the way accents are written. A second name of the same file (a hard link) is not.</summary>
@@ -212,7 +228,7 @@ public sealed class FolderWatcher : IDisposable
     private void Stop()
     {
         lock (Running) Running.Remove(this);
-        lock (_gate) { _gather.Dispose(); _look.Dispose(); }
+        lock (_gate) { _gather.Dispose(); _look.Dispose(); _settle.Dispose(); }
         _system?.Dispose();
         _system = null;
     }

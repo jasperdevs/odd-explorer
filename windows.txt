@@ -1,15 +1,10 @@
-20261225-185306
-click 900 665
-wait 1500
-click 900 665
-wait 1000
-wait 1000
-wait 1000
-wait 1000
-wait 1000
-wait 1000
-wait 1000
-wait 1000
-wait 1500
+20261225-185432
+shell Get-ChildItem | Out-String; (Get-Location).Path
+shell mkdir Many,Big,Words,'Nest/a/b/c',Dups,'Trip 2024' | Out-Null; $m=(Resolve-Path Many).Path; 1..40000 | % { [IO.File]::WriteAllText("$m\f$_.txt","$_") }; $r=New-Object Random 1; $b=New-Object byte[] 400000000; $r.NextBytes($b); [IO.File]::WriteAllBytes((Resolve-Path Big).Path+'\big.bin',$b); $b=New-Object byte[] 60000000; $r.NextBytes($b); [IO.File]::WriteAllBytes((Resolve-Path Big).Path+'\mid.bin',$b)
+shell 1..6 | % { "note $_ about the garden" | Set-Content "Words/note$_.txt" }; "the purple elephant sleeps here" | Set-Content Words/secret.txt; "purple elephant again" | Set-Content Nest/a/b/c/deep.txt; $r=New-Object Random 2; $b=New-Object byte[] 3000000; $r.NextBytes($b); [IO.File]::WriteAllBytes((Resolve-Path Dups).Path+'\one.dat',$b); cp Dups/one.dat Dups/two.dat; cp Dups/one.dat Nest/a/three.dat; Compress-Archive Words/note1.txt,Nest Pack.zip
+double 420 240
 wait 2000
-wait 3000
+key Ctrl+L
+type %USERPROFILE%\Files
+key Enter
+wait 2000

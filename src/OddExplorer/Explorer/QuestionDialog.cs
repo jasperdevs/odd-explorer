@@ -73,12 +73,12 @@ internal sealed class QuestionDialog : Window
 
         UIElement[] answers = question.Kind switch
         {
-            QuestionKind.Exists => [Answer("Leave it out", Choice.Skip), Answer("Replace", Choice.Replace), Answer("Keep both", Choice.KeepBoth, does: true)],
-            QuestionKind.FolderExists => [Answer("Leave it out", Choice.Skip), Answer("Keep both", Choice.KeepBoth), Answer("Put together", Choice.Merge, does: true)],
+            QuestionKind.Exists => [Answer("Skip", Choice.Skip), Answer("Replace", Choice.Replace), Answer("Keep both", Choice.KeepBoth, does: true)],
+            QuestionKind.FolderExists => [Answer("Skip", Choice.Skip), Answer("Keep both", Choice.KeepBoth), Answer("Merge", Choice.Merge, does: true)],
             QuestionKind.DeleteForever => [Answer("Cancel", Choice.Cancel, does: true), Answer("Delete forever", Choice.Continue)],
             QuestionKind.CannotTrash => [Answer("Leave it there", Choice.Skip, does: true), Answer("Delete forever", Choice.Continue)],
-            QuestionKind.NoSpace => [Answer("Leave it out", Choice.Skip), Answer("Go on", Choice.Continue, does: true)],
-            _ => [Answer("Leave it out", Choice.Skip), Answer("Download", Choice.Continue, does: true)]
+            QuestionKind.NoSpace => [Answer("Skip", Choice.Skip), Answer("Go on", Choice.Continue, does: true)],
+            _ => [Answer("Skip", Choice.Skip), Answer("Download", Choice.Continue, does: true)]
         };
         var root = new DockPanel();
         var footer = WindowParts.Footer(null, answers);

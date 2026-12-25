@@ -25,7 +25,7 @@ internal sealed class SpaceWindow : Window
 
     private readonly Finder _finder;
     private readonly StackPanel _tabs = new() { Orientation = System.Windows.Controls.Orientation.Horizontal };
-    private readonly ResultList _list = new() { ShowsSizesOfFolders = true };
+    private readonly ResultList _list = new() { ShowsSizesOfFolders = true, StartsEmpty = true };
     private readonly StackPanel _groups = new() { Margin = new Thickness(Sizes.WindowEdge, 0, Sizes.WindowEdge, 16) };
     private readonly ScrollViewer _groupArea;
     private readonly StackPanel _start = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 440 };

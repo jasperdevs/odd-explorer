@@ -56,6 +56,9 @@ internal sealed class ResultList : Border
     /// <summary>The row that Enter opens, as the disk has it now.</summary>
     public SearchRow? Current { get; private set; }
 
+    /// <summary>Nothing is chosen until somebody does: for a list that is there to delete from.</summary>
+    public bool StartsEmpty { get; init; }
+
     /// <summary>Everything that is chosen, from the top to the bottom.</summary>
     public IReadOnlyList<SearchRow> Chosen => _read is null ? [] : [.. _chosen.Order().Select(Row).OfType<SearchRow>()];
 
@@ -72,19 +75,19 @@ internal sealed class ResultList : Border
 
     private void Show(int total, Func<int, int, IReadOnlyList<SearchRow>> read, Func<int, int, IReadOnlyList<SearchRow>> readFromDisk, bool keepPlace)
     {
-        string? before = keepPlace && _current > 0 ? Current?.Path : null;
+        string? before = keepPlace && _current > (StartsEmpty ? -1 : 0) ? Current?.Path : null;
         int near = _current;
         (_read, _readFromDisk) = (read, readFromDisk);
         Count = Math.Min(total, Limit);
         _canvas.Height = Count * RowHeight;
         _chosen.Clear();
-        int index = Count == 0 ? -1 : 0;
+        int index = Count == 0 || StartsEmpty ? -1 : 0;
         if (before is not null && Count > 0)
         {
             // It moved a little at most, because some file came or went.
             int from = Math.Max(0, near - 50);
             var around = _read!(from, Math.Min(100, Count - from));
-            index = Math.Min(near, Count - 1);
+            index = StartsEmpty ? -1 : Math.Min(near, Count - 1);
             for (int i = 0; i < around.Count; i++)
                 if (around[i].Path == before)
                     index = from + i;

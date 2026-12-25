@@ -1,29 +1,13 @@
-20261225-190923
-click 1220 439
-wait 1000
-key Escape
-key Escape
-click 470 300
-key Ctrl+Shift+2
-wait 800
-key Ctrl+L
-type %USERPROFILE%\Files\Mixed
-key Enter
-wait 1200
-click 1174 130
-click 1218 374
-wait 900
-click 1218 420
+20261225-191015
+click 830 482
 wait 1500
+wait 5000
 key Escape
+wait 800
 key Ctrl+F
 type beach
 wait 1500
-key Escape
-wait 700
-key Ctrl+L
-type %USERPROFILE%\Files
-key Enter
-key Ctrl+F
-type elephant
-wait 1500
+key Down
+key Down
+key Ctrl+Enter
+wait 2500

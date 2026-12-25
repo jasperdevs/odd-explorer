@@ -1,18 +1,11 @@
-20261225-131833
-key Esc
-wait 300
-move 440 296
+20261225-131926
+key Alt+F4
+wait 500
+start
 wait 1500
-press 440 296
-move 460 330
-move 800 450
-wait 900
-key Esc
-release 800 450
-wait 400
 key Ctrl+,
 wait 900
-click 1270 465
+click 1002 515
 wait 300
 key Ctrl+Alt+K
 wait 500
@@ -27,3 +20,4 @@ wait 1500
 key Down
 wait 200
 key Esc
+wait 300

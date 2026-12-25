@@ -1,6 +1,3 @@
-20261225-141300
-key Super+Shift+F
-type repo
-wait 1000
-key Enter
+20261225-141345
+click 900 713
 wait 2500

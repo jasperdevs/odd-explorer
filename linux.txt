@@ -1,2 +1,29 @@
-20261225-133237
-shell cat /tmp/app.log | head -c 300; readlink /proc/$(pgrep -f "camera/film" | tail -1)/cwd; echo; tail -c 200 /tmp/old.log; ls -d /home/runner/work/*/*
+20261225-133257
+shell rm -rf /tmp/old; cp -r $(dirname $(find /home/runner/work -maxdepth 3 -name app -type d | head -1)) /tmp/old && cd /tmp/old && rm -rf app camera && git apply -R /tmp/mine.patch && git status --short | wc -l && (setsid bash -c 'dotnet publish src/OddExplorer.Desktop -c Release -r linux-x64 --self-contained -o app > /tmp/old.log 2>&1; echo finished >> /tmp/old.log' > /dev/null 2>&1 &) ; echo building
+shell kill $(pidof OddExplorer); sleep 1; (setsid $(find /home/runner/work -maxdepth 3 -name app -type d | head -1)/OddExplorer > /tmp/app.log 2>&1 &); echo started
+wait 3000
+key Ctrl+L
+type /home/runner/Files/Mixed
+key Enter
+wait 900
+key Ctrl+,
+wait 900
+click 1270 465
+wait 400
+move 440 296
+press 440 296
+move 460 330
+move 800 450
+wait 1200
+key Esc
+wait 300
+release 800 450
+wait 500
+key Alt+F4
+wait 500
+shell (setsid $(find /home/runner/work -maxdepth 3 -name app -type d | head -1)/OddExplorer > /tmp/app2.log 2>&1 &); sleep 2
+wait 500
+key Down
+wait 500
+key Ctrl+L
+wait 500

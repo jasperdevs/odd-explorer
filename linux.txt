@@ -1,11 +1,8 @@
-20261225-192644
-drag 931 486 480 600 Ctrl
-wait 1500
-drag 931 518 480 600 Shift
+20261225-192741
+key Escape
+wait 700
+drag 931 550 211 383
 wait 1200
-drag 931 518 211 383
-wait 1200
-shell ls Target; echo; ls Words
 key Ctrl+Z
 wait 1000
 key F9
@@ -32,3 +29,6 @@ wait 700
 key Ctrl+W
 key Ctrl+Shift+T
 wait 900
+right 300 120
+wait 900
+key Escape

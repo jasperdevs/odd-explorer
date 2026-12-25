@@ -13,7 +13,7 @@ internal readonly record struct ShownColumn(SortKey Key, double Left, double Wid
 /// <summary>The names of the columns. A click sorts, the edges change the width, the right button chooses which ones there are.</summary>
 internal sealed class ColumnHeader : Border
 {
-    public const double LeastName = 230;
+    public const double LeastName = 170;
     private static readonly SortKey[] All = [SortKey.Modified, SortKey.Created, SortKey.Kind, SortKey.Size];
     private readonly Canvas _canvas = new();
     private ViewSettings _view = new();
@@ -64,7 +64,7 @@ internal sealed class ColumnHeader : Border
     {
         _room = room;
         List<SortKey> keys = _folders ? [SortKey.Folder, .. _view.Columns] : [.. _view.Columns];
-        while (keys.Count > 0 && room - keys.Sum(WidthOf) < LeastName)
+        while (keys.Count > 0 && room - keys.Sum(WidthOf) < (keys.Contains(SortKey.Kind) ? 230 : LeastName))
             keys.RemoveAt(keys.IndexOf(SortKey.Kind) is >= 0 and var kind ? kind : keys.Count - 1);
         double name = room - keys.Sum(WidthOf), left = name;
         var shown = new List<ShownColumn> { new(SortKey.Name, 0, name) };

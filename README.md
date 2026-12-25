@@ -10,6 +10,13 @@
   Free and open source. No account, no ads. The list of your files stays on your computer.
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/explorer-dark.webp" />
+    <img src="assets/readme/explorer-light.webp" alt="OddExplorer with a folder of documents on the left and pictures of a trip on the right" width="870" />
+  </picture>
+</p>
+
 **OddExplorer is being built.** There is nothing to download yet. It comes from the maker of [OddSnap](https://getoddsnap.com/), and its [website](https://jasperdevs.github.io/odd-explorer/) says more.
 
 ## What it will do

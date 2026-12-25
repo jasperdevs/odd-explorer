@@ -123,6 +123,7 @@ internal abstract partial class ItemCell : Grid
         bool thumbnail = PictureSize(view) >= 48 || item.Kind == Engine.FileKind.Picture;
         var (known, isThumbnail, isFinal) = ItemPictures.Shared.Look(item, size, thumbnail);
         Fallback.Kind = item.Kind;
+        Fallback.Symbol = item.Symbol;
         if (known is not null || isOther)
             Set(known, isThumbnail);
         if (!isFinal)

@@ -80,6 +80,48 @@ internal sealed class MadeUpFiles : IDisposable
         }
     }
 
+    /// <summary>As much as a folder of somebody has, for the picture that stands in the README.</summary>
+    public void AddMore()
+    {
+        var day = DateTime.Now.Date.AddHours(9).AddMinutes(41);
+        (string Name, int Hours, int Size)[] documents =
+        [
+            ("Apartment contract.pdf", 24 * 60, 412_000), ("Bicycle insurance.pdf", 24 * 33, 188_000), ("Birthday list.txt", 24 * 2, 640), ("Budget 2026.xlsx", 26, 48_200),
+            ("Curriculum vitae.docx", 24 * 17, 61_000), ("Garden sketch.svg", 24 * 9, 22_400), ("Meeting notes.md", 4, 3_100), ("Talk about birds.pptx", 24 * 5, 7_400_000), ("Travel insurance.pdf", 24 * 21, 240_000)
+        ];
+        foreach (var (name, hours, size) in documents)
+        {
+            string path = PathOf("Documents/" + name);
+            using (var file = File.Create(path))
+                file.SetLength(size);
+            File.SetLastWriteTime(path, day.AddHours(-hours));
+        }
+
+        foreach (string foreign in (string[])["Русский", "日本語"])
+            Directory.Delete(PathOf("Documents/" + foreign), recursive: true);
+
+        (string Name, (int R, int G, int B) Top, (int R, int G, int B) Low, (int R, int G, int B) Hills, double At)[] views =
+        [
+            ("Blue hour", (28, 42, 92), (214, 142, 128), (18, 26, 52), 0.62), ("First snow", (176, 198, 220), (238, 240, 244), (92, 112, 136), 0.5), ("Fog over the lake", (188, 198, 204), (224, 226, 222), (124, 140, 146), 0.68),
+            ("From the summit", (66, 134, 206), (190, 220, 238), (38, 84, 74), 0.7), ("Harbour at dusk", (92, 58, 120), (244, 156, 104), (44, 30, 62), 0.72), ("Hut in the woods", (138, 180, 164), (222, 230, 200), (30, 64, 48), 0.4),
+            ("Red evening", (150, 44, 58), (250, 176, 96), (54, 18, 34), 0.66)
+        ];
+        int count = 0;
+        foreach (var view in views)
+        {
+            double phase = count * 1.7;
+            string path = PathOf($"Pictures/2026 Lake trip/{view.Name}.png");
+            File.WriteAllBytes(path, MakePicture(480, 320, (x, y) =>
+            {
+                double far = 320 * view.At - 34 * Math.Sin(x / 71.0 + phase) - 13 * Math.Sin(x / 23.0 + phase * 2), near = 320 * (view.At + 0.17) - 22 * Math.Sin(x / 97.0 + phase * 3);
+                double down = y / 320.0, share = y > near ? 1 : y > far ? 0.62 : 0;
+                byte Mix(int top, int low, int hill) => (byte)((top + (low - top) * down) * (1 - share) + hill * share);
+                return (Mix(view.Top.R, view.Low.R, view.Hills.R), Mix(view.Top.G, view.Low.G, view.Hills.G), Mix(view.Top.B, view.Low.B, view.Hills.B));
+            }));
+            File.SetLastWriteTime(path, day.AddDays(-20).AddMinutes(++count * 37));
+        }
+    }
+
     /// <summary>The engine, with everything already read.</summary>
     public Finder Start(bool contents = false)
     {

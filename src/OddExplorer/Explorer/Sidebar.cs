@@ -91,7 +91,7 @@ internal sealed class Sidebar : Border
         foreach (string path in favorites)
         {
             var known = standard.FirstOrDefault(place => Finder.Same(place.Path, path));
-            Line(Location.Folder(path), known is null ? Location.Folder(path).Title : HomePage.NameOf(known), GlyphOf(known?.Kind), menu: menu =>
+            Line(Location.Folder(path), known is null ? Location.Folder(path).Title : HomePage.NameOf(known), SymbolOf(known?.Kind), menu: menu =>
             {
                 menu.Items.Add(new Separator());
                 menu.Items.Add(ItemMenu.Entry("Move up", () => Move(path, -1), isEnabled: favorites.IndexOf(path) > 0));
@@ -105,7 +105,7 @@ internal sealed class Sidebar : Border
         if (local.Count > 0)
             Title("Drives");
         foreach (var drive in local)
-            Line(Location.Folder(drive.Path), drive.Name, drive.Kind switch { DriveKind.Removable => "\uE88E", DriveKind.Optical => "\uE958", _ => "\uEDA2" }, drive, menu =>
+            Line(Location.Folder(drive.Path), drive.Name, SymbolOf(drive), drive, menu =>
             {
                 if (!drive.CanEject)
                     return;
@@ -123,7 +123,8 @@ internal sealed class Sidebar : Border
         Paint();
     }
 
-    private static string GlyphOf(PlaceKind? kind) => kind switch
+    public static string SymbolOf(Drive drive) => drive.Kind switch { DriveKind.Removable => "\uE88E", DriveKind.Optical => "\uE958", _ => "\uEDA2" };
+    public static string SymbolOf(PlaceKind? kind) => kind switch
     {
         PlaceKind.Home => "\uE77B",
         PlaceKind.Desktop => "\uE7F4",

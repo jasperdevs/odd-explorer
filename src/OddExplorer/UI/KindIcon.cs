@@ -16,8 +16,23 @@ internal sealed class KindIcon : FrameworkElement
     public static readonly DependencyProperty KindProperty = DependencyProperty.Register(nameof(Kind), typeof(FileKind), typeof(KindIcon), new FrameworkPropertyMetadata(FileKind.Other, FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty ForegroundProperty = System.Windows.Documents.TextElement.ForegroundProperty.AddOwner(typeof(KindIcon), new FrameworkPropertyMetadata(System.Windows.Media.Brushes.Black, FrameworkPropertyMetadataOptions.AffectsRender | FrameworkPropertyMetadataOptions.Inherits));
 
+    /// <summary>Another one of the icons in its place, for what is not a file: a drive.</summary>
+    public string? Symbol
+    {
+        get => _symbol;
+        set
+        {
+            if (_symbol == value)
+                return;
+            _symbol = value;
+            InvalidateVisual();
+        }
+    }
+
     public FileKind Kind { get => (FileKind)GetValue(KindProperty)!; set => SetValue(KindProperty, value); }
     public System.Windows.Media.Brush? Foreground { get => (System.Windows.Media.Brush?)GetValue(ForegroundProperty); set => SetValue(ForegroundProperty, value); }
+
+    private string? _symbol;
 
     public static string Glyph(FileKind kind) => kind switch
     {
@@ -36,7 +51,7 @@ internal sealed class KindIcon : FrameworkElement
         double size = Math.Min(RenderSize.Width, RenderSize.Height);
         if (size <= 0)
             return;
-        if (Kind is FileKind.Archive or FileKind.Audio)
+        if (Symbol is null && Kind is (FileKind.Archive or FileKind.Audio))
         {
             drawingContext.PushTransform(new ScaleTransform(size / 20, size / 20));
             drawingContext.DrawGeometry(Foreground, null, Kind == FileKind.Audio ? NoteShape.Value : BoxShape.Value);
@@ -44,7 +59,7 @@ internal sealed class KindIcon : FrameworkElement
             return;
         }
 
-        var text = new FormattedText(Glyph(Kind), System.Globalization.CultureInfo.InvariantCulture, System.Windows.FlowDirection.LeftToRight,
+        var text = new FormattedText(Symbol ?? Glyph(Kind), System.Globalization.CultureInfo.InvariantCulture, System.Windows.FlowDirection.LeftToRight,
             new Typeface(new System.Windows.Media.FontFamily(Icons.Font), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), size * 0.9, Foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         drawingContext.DrawText(text, new System.Windows.Point((RenderSize.Width - text.Width) / 2, (RenderSize.Height - text.Height) / 2));
     }

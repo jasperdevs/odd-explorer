@@ -11,7 +11,7 @@ namespace OddExplorer.Tests;
 internal static class Rooms
 {
     public static readonly string[] All = ["Search", "SearchEmpty", "SearchNothing", "SearchPicture", "SearchFilter", "SearchLarge", "SearchNarrow", "Settings", "SettingsExplorer", "SettingsFolders", "SettingsInside", "SettingsAbout", "Setup", "SetupFiles", "SetupDone", "Space", "SpaceFolders", "SpaceDuplicates", "Rename", "Question",
-        "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerGroups", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "ExplorerJobs", "QuickPicture", "QuickText", "RenameMany", "Exists"];
+        "Explorer", "ExplorerHome", "ExplorerGrid", "ExplorerList", "ExplorerColumns", "ExplorerSplit", "ExplorerSearch", "ExplorerPreview", "ExplorerGroups", "ExplorerNarrow", "ExplorerLarge", "ExplorerEmpty", "ExplorerJobs", "ExplorerFull", "QuickPicture", "QuickText", "RenameMany", "Exists"];
 
     public static Window Open(string name, MadeUpFiles files)
     {
@@ -80,11 +80,18 @@ internal static class Rooms
     {
         var space = files.Space;
         space.Explorer.ShowPreview = name == "ExplorerPreview";
+        if (name == "ExplorerFull")
+        {
+            files.AddMore();
+            space.Memory.Keep(files.PathOf("Pictures/2026 Lake trip"), new ViewSettings { View = ViewKind.Grid, GridSize = 144 });
+        }
+
         var start = name switch
         {
             "ExplorerHome" => Location.Home,
             "ExplorerGrid" or "ExplorerPreview" or "QuickPicture" => Location.Folder(files.PathOf("Pictures/2026 Lake trip")),
             "ExplorerList" => Location.Folder(files.Root),
+            "ExplorerFull" => Location.Folder(files.PathOf("Documents")),
             "ExplorerGroups" => Location.Folder(files.PathOf("Downloads")),
             "ExplorerEmpty" => Location.Folder(files.PathOf("Desktop")),
             _ => Location.Folder(files.PathOf("Documents/Taxes"))
@@ -103,6 +110,8 @@ internal static class Rooms
             window.Width = window.MinWidth;
         if (name == "ExplorerSplit")
             window.OpenBeside(Location.Folder(files.PathOf("Downloads")));
+        if (name == "ExplorerFull")
+            window.OpenBeside(Location.Folder(files.PathOf("Pictures/2026 Lake trip")));
         if (name == "ExplorerSearch")
             window.SearchBox.Text = "invoice";
         if (name != "ExplorerEmpty")

@@ -1,9 +1,17 @@
-20261225-162633
-wait 1500
+20261225-163018
 key Escape
-right 420 392
+double 875 293
 wait 500
-right 420 330
+drag 400 517 900 680
 wait 800
-key Escape
-key Escape
+drag 400 549 900 680 Shift
+wait 800
+drag 400 581 900 680 Ctrl
+wait 800
+drag 400 421 400 325 Ctrl
+wait 800
+key Ctrl+Z
+key Ctrl+Z
+key Ctrl+Z
+key Ctrl+Z
+shell find Job -type f ! -name 'Photo*' | xargs -d '\n' md5sum | cut -c1-6,33-

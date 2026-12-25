@@ -44,14 +44,20 @@ public sealed class Temp : IDisposable
     public SortedDictionary<string, string> Tree(string name = "")
     {
         var all = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var files = new List<(string Name, string Path)>();
         void Walk(string folder, string start) => Disk.Real.List(folder, e =>
         {
             string path = Paths.Join(folder, e.Name), relative = start + e.Name;
             if (e.IsLink) all[relative] = "→" + Disk.Real.LinkText(path);
             else if (e.IsFolder) { all[relative + "/"] = ""; Walk(path, relative + "/"); }
-            else all[relative] = ReadShort(path);
+            else files.Add((relative, path));
         });
         Walk(name == "" ? Root : this[name], "");
+        // Opening is slow where a virus scanner looks at each file: many at once then.
+        var texts = new string[files.Count];
+        if (files.Count < 500) for (int i = 0; i < files.Count; i++) texts[i] = ReadShort(files[i].Path);
+        else Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => texts[i] = ReadShort(files[i].Path));
+        for (int i = 0; i < files.Count; i++) all[files[i].Name] = texts[i];
         return all;
     }
 

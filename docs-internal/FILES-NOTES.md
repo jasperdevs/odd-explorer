@@ -70,6 +70,8 @@ any more, and when the putting back is undone it knows the new place in the tras
 - "Put back" is a rename. A trash on another drive than the old place (only other programs do that, on Linux) gives a problem.
 - After a cut in the moment of putting back, the little note in the trash can stay. It is harmless.
 - Going on after a cut remembers the names ("Name (2)") of what had begun to arrive, but not the answers "for all": it asks again.
+- `FolderWatcher` where capitals do not count: Windows and macOS tell how a name is really written. Linux (a FAT stick) does not; there
+  only the renaming itself is known, and `a` to `A` and back within 100 ms can show both until the folder is read again.
 - A deletion for good that is cut continues with what is left; there is no undo for it.
 
 ## Tests
@@ -104,3 +106,6 @@ Release build on the owner's PC (NVMe SSD, NTFS) while other programs kept it bu
 
 Ours waits until the disk has the file, the others do not. 10,000 small files: deleted for good 2.3 and 1.5, moved to another drive 8.8, taken back 9.2.
 1,000 renamed: 2.3.
+
+100,000 tiny files (debug build, a very busy PC): copied in 113 and 169 s, moved to another drive in 299 s, taken back in 205 s, the copy
+put in the (made up) trash in 3 s. The whole test takes about 20 minutes, most of it making and reading the test files.

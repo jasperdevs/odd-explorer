@@ -18,7 +18,7 @@ public sealed class FolderWatcher : IDisposable
     private readonly HashSet<string> _touched = [];
     private readonly List<(string Old, string New)> _renamed = [];
     private readonly Timer _gather, _look;
-    private readonly bool _network;
+    private readonly bool _network, _capitalsCount = true;
     private FileSystemWatcher? _system;
     private Dictionary<string, Entry>? _known;   // only when looking again is all there is
     private Info? _self;
@@ -32,6 +32,7 @@ public sealed class FolderWatcher : IDisposable
         _gather = new Timer(_ => Tell());
         _look = new Timer(_ => Look());
         _network = Disk.Real.IsNetwork(_path);
+        if (!OperatingSystem.IsWindows()) try { _capitalsCount = Disk.Real.Facts(_path).CapitalsCount; } catch (DiskException) { }
         _self = Self();
         StartSystem();
         // Servers often report only what this computer did, or nothing.
@@ -102,7 +103,7 @@ public sealed class FolderWatcher : IDisposable
     {
         lock (_telling)
         {
-            string[] touched; (string Old, string New)[] renamed; bool again;
+            List<string> touched; (string Old, string New)[] renamed; bool again;
             lock (_gate)
             {
                 _waiting = false;
@@ -119,14 +120,23 @@ public sealed class FolderWatcher : IDisposable
                 if (now.TryGetValue(name, out var entry)) return entry;
                 try { entry = Disk.Real.Get(Paths.Join(_path, name)); } catch (DiskException) { entry = null; }
                 // With capitals ignored, "a.txt" would be found under its new name "A.txt".
-                if (entry is { } found && found.Name != name) entry = null;
+                if (entry is { } found)
+                {
+                    // Windows says the real name at once, the others have to be asked.
+                    string real = found.Name;
+                    if (real == name && !_capitalsCount && Disk.Real.Spelling(Paths.Join(_path, name)) is { } spelling && IsSameName(spelling, name)) real = spelling;
+                    if (real != name) { entry = null; if (!touched.Contains(real)) touched.Add(real); }
+                }
                 return now[name] = entry;
             }
+            // Where the system does not tell how a name is really written (Linux), the renaming itself does.
+            if (!_capitalsCount) foreach (var (old, name) in renamed) if (old != name && IsSameName(old, name)) now[old] = null;
             var told = new HashSet<string>();
             foreach (var (old, name) in renamed)
                 if (old != name && !Parts.IsLive(old) && !Parts.IsLive(name) && Now(old) == null && Now(name) is { } entry && told.Add(name)) { told.Add(old); moved.Add((old, entry)); }
-            foreach (string name in touched)
+            for (int i = 0; i < touched.Count; i++)   // it can grow
             {
+                string name = touched[i];
                 if (told.Contains(name) || Parts.IsLive(name)) continue;
                 if (Now(name) is { } entry) changed.Add(entry); else removed.Add(name);
             }
@@ -139,6 +149,13 @@ public sealed class FolderWatcher : IDisposable
             }
             if (removed.Count + changed.Count + moved.Count > 0) Send(new(false, removed, changed, moved, false));
         }
+    }
+
+    /// <summary>The same but for capitals and the way accents are written. A second name of the same file (a hard link) is not.</summary>
+    private static bool IsSameName(string a, string b)
+    {
+        if (a.Equals(b, StringComparison.OrdinalIgnoreCase)) return true;
+        try { return a.Normalize().Equals(b.Normalize(), StringComparison.OrdinalIgnoreCase); } catch (ArgumentException) { return false; }   // no valid text
     }
 
     private void Send(FolderChanges changes) { if (!_disposed) _changed(changes); }

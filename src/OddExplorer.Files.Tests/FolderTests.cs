@@ -196,6 +196,45 @@ public class WatcherTests
         listener.Until(all => all.Any(c => c.FolderIsGone), 20);
     }
 
+    [Theory, InlineData(false), InlineData(true)]
+    public void A_name_that_only_got_capitals_is_there_once(bool byJob)
+    {
+        using var bench = new Bench();
+        string folder = bench.Temp.Folder("d");
+        bench.Temp.File("d/all of them.csv", "1"); bench.Temp.File("d/other", "2");
+        bench.Jobs.Ready.Wait();
+        using var listener = new Listener(folder).Start();
+        if (byJob) bench.Fine(bench.Jobs.Rename(bench.Temp["d/all of them.csv"], "ALL OF THEM.csv"));
+        else File.Move(bench.Temp["d/all of them.csv"], bench.Temp["d/ALL OF THEM.csv"]);
+        // What a window would show that follows what it is told.
+        List<string> Shown(List<FolderChanges> all)
+        {
+            var names = new HashSet<string> { "all of them.csv", "other" };
+            foreach (var one in all)
+            {
+                names.ExceptWith(one.Removed); names.ExceptWith(one.Renamed.Select(r => r.Old));
+                names.UnionWith(one.Renamed.Select(r => r.New.Name)); names.UnionWith(one.AddedOrChanged.Select(e => e.Name));
+            }
+            return [.. names.Order(StringComparer.Ordinal)];
+        }
+        listener.Until(all => Shown(all).SequenceEqual(["ALL OF THEM.csv", "other"]));
+        Thread.Sleep(400);   // and nothing brings the old name back
+        lock (listener.All) Assert.Equal(["ALL OF THEM.csv", "other"], Shown(listener.All));
+    }
+
+    [Fact]
+    public void A_mac_tells_how_a_name_is_really_written()
+    {
+        if (!OperatingSystem.IsMacOS()) Assert.Skip("macOS only");
+        using var temp = new Temp();
+        temp.File("Some Name.txt");
+        Directory.CreateSymbolicLink(temp["Link"], temp["nowhere"]);
+        Assert.Equal("Some Name.txt", Disk.Real.Spelling(temp["Some Name.txt"]));
+        Assert.Equal("Link", Disk.Real.Spelling(temp["Link"]));
+        Assert.Null(Disk.Real.Spelling(temp["not there"]));
+        if (!Disk.Real.Facts(temp.Root).CapitalsCount) Assert.Equal("Some Name.txt", Disk.Real.Spelling(temp["SOME NAME.txt"]));
+    }
+
     [Fact]
     public void Thousands_of_changes_are_a_few_calls_and_all_are_told()
     {

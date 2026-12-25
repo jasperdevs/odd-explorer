@@ -64,6 +64,7 @@ internal static unsafe partial class MacCalls
     [LibraryImport(C, SetLastError = true)] public static partial int fcopyfile(int from, int to, nint state, uint flags);
     [LibraryImport(C, SetLastError = true)] public static partial int fchflags(int file, uint flags);
     [LibraryImport(C, SetLastError = true)] public static partial int fsetattrlist(int file, void* list, void* data, nuint size, uint options);
+    [LibraryImport(C, SetLastError = true)] public static partial int getattrlist(byte* path, void* list, void* data, nuint size, uint options);
     [LibraryImport(C, SetLastError = true)] public static partial nint flistxattr(int file, byte* list, nuint size, int options);
     [LibraryImport(C, SetLastError = true)] public static partial nint pathconf(byte* path, int name);
 }
@@ -106,6 +107,16 @@ internal sealed unsafe class MacDisk : UnixDisk
     {
         MacCalls.MacStat x = default;
         return Convert(MacCalls.Fstat(file, &x) == 0, x, out stat);
+    }
+
+    public override string? Spelling(string path)
+    {
+        // struct attrlist with ATTR_CMN_NAME. The answer: its length, then where the name begins (counted from here) and its length.
+        uint* list = stackalloc uint[6] { 5, 1, 0, 0, 0, 0 };
+        byte* data = stackalloc byte[1100];
+        fixed (byte* p = Libc.Bytes(path)) if (MacCalls.getattrlist(p, list, data, 1100, 1) != 0) return null;   // FSOPT_NOFOLLOW
+        int start = 4 + *(int*)(data + 4);
+        return start is >= 12 and < 1100 ? Libc.Text(data + start) : null;
     }
 
     protected override nint OpenFolder(byte* path) => MacCalls.Opendir(path);

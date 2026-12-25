@@ -46,6 +46,8 @@ internal abstract class Disk
     public abstract void List(string folder, Action<Entry> each, CancellationToken ct = default);
     /// <summary>null: there is nothing with that name.</summary>
     public abstract Entry? Get(string path);
+    /// <summary>How the name is really written, when Get answers with the name it was asked for and "a.txt" also finds "A.txt". null: not known.</summary>
+    public virtual string? Spelling(string path) => null;
     /// <summary>Like Get, with what is needed to recognize the file again.</summary>
     public abstract Info? Look(string path);
     /// <summary>Throws when the folder is not there or may not be read. Follows links.</summary>

@@ -53,6 +53,8 @@ internal abstract class Hands
     public abstract void Letter(char letter);
     public abstract List<AppWindow> Windows();
     public abstract void SetDark(bool dark);
+    /// <summary>The window that hears the keys.</summary>
+    public abstract nint Focus();
 
     public void Click(int button = 1)
     {
@@ -75,14 +77,66 @@ internal abstract class Hands
     }
 }
 
-internal sealed class LinuxHands : Hands
+internal sealed unsafe class LinuxHands : Hands
 {
-    protected override void PutMouse(int x, int y) => Run("xdotool", "mousemove", $"{x}", $"{y}");
-    public override void Button(int button, bool down) => Run("xdotool", down ? "mousedown" : "mouseup", $"{button}");
-    public override void Wheel(int notches) => Run("xdotool", "click", notches < 0 ? "5" : "4");
-    public override void Key(string keys) => Run("xdotool", "key", keys);
-    public override void Hold(string key, bool down) => Run("xdotool", down ? "keydown" : "keyup", key);
-    public override void Letter(char letter) => Run("xdotool", "type", "--delay", "1", letter.ToString());
+    // One line to the X server that stays open: a program started for every key takes longer than a quick hand.
+    private readonly nint _display = XOpenDisplay(null);
+
+    protected override void PutMouse(int x, int y) => Sent(XTestFakeMotionEvent(_display, -1, x, y, 0));
+    public override void Button(int button, bool down) => Sent(XTestFakeButtonEvent(_display, (uint)button, down ? 1 : 0, 0));
+
+    public override void Wheel(int notches)
+    {
+        for (int i = 0; i < Math.Abs(notches); i++)
+        {
+            Button(notches > 0 ? 4 : 5, true);
+            Button(notches > 0 ? 4 : 5, false);
+        }
+    }
+
+    public override void Key(string keys)
+    {
+        string[] all = keys.Split('+');
+        foreach (string key in all)
+            Hold(key, true);
+        foreach (string key in all.Reverse())
+            Hold(key, false);
+    }
+
+    public override void Hold(string key, bool down) => Press(XKeysymToKeycode(_display, XStringToKeysym(key switch { "ctrl" => "Control_L", "shift" => "Shift_L", "alt" => "Alt_L", _ => key })), down, key);
+
+    public override void Letter(char letter)
+    {
+        byte code = XKeysymToKeycode(_display, letter); // the plain letters have their own numbers
+        bool shift = XkbKeycodeToKeysym(_display, code, 0, 0) != letter;
+        if (shift)
+            Hold("shift", true);
+        Press(code, true, letter.ToString());
+        Press(code, false, letter.ToString());
+        if (shift)
+            Hold("shift", false);
+    }
+
+    private void Press(byte code, bool down, string key) => Sent(code == 0 ? throw new ArgumentException(key) : XTestFakeKeyEvent(_display, code, down ? 1 : 0, 0));
+    private void Sent(int done) => XFlush(_display);
+
+    public override nint Focus()
+    {
+        nint window;
+        int how;
+        XGetInputFocus(_display, &window, &how);
+        return window;
+    }
+
+    [DllImport("libX11.so.6")] private static extern nint XOpenDisplay(string? name);
+    [DllImport("libX11.so.6")] private static extern int XFlush(nint display);
+    [DllImport("libX11.so.6")] private static extern int XGetInputFocus(nint display, nint* window, int* how);
+    [DllImport("libX11.so.6")] private static extern nint XStringToKeysym(string name);
+    [DllImport("libX11.so.6")] private static extern byte XKeysymToKeycode(nint display, nint symbol);
+    [DllImport("libX11.so.6")] private static extern nint XkbKeycodeToKeysym(nint display, byte code, uint group, uint level);
+    [DllImport("libXtst.so.6")] private static extern int XTestFakeMotionEvent(nint display, int screen, int x, int y, nuint delay);
+    [DllImport("libXtst.so.6")] private static extern int XTestFakeButtonEvent(nint display, uint button, int down, nuint delay);
+    [DllImport("libXtst.so.6")] private static extern int XTestFakeKeyEvent(nint display, uint code, int down, nuint delay);
 
     public override List<AppWindow> Windows()
     {
@@ -109,6 +163,8 @@ internal sealed class LinuxHands : Hands
 
 internal sealed unsafe class WindowsHands : Hands
 {
+    public override nint Focus() => GetForegroundWindow();
+
     private const uint KeyUp = 2, Unicode = 4, Scan = 8, Extended = 1;
 
     [StructLayout(LayoutKind.Explicit, Size = 40)]
@@ -154,6 +210,7 @@ internal sealed unsafe class WindowsHands : Hands
         {
             "ctrl" => 0x11, "shift" => 0x10, "alt" => 0x12, "Return" => 0x0D, "space" => 0x20, "Escape" => 0x1B, "Tab" => 9, "BackSpace" => 8, "Delete" => 0x2E,
             "Up" => 0x26, "Down" => 0x28, "Left" => 0x25, "Right" => 0x27, "Home" => 0x24, "End" => 0x23, "Page_Up" => 0x21, "Page_Down" => 0x22, "comma" => 0xBC,
+            ['F', '1', >= '0' and <= '2'] => (ushort)(0x79 + key[2] - '0'),
             ['F', >= '1' and <= '9'] => (ushort)(0x70 + key[1] - '1'),
             [>= 'a' and <= 'z'] => (ushort)(key[0] - 32),
             [>= '0' and <= '9'] => key[0],
@@ -252,6 +309,15 @@ internal sealed unsafe class WindowsHands : Hands
             Thread.Sleep(3000);
         }
 
+        // The window with the log of the runner lies behind everything and blinks.
+        EnumWindows((window, _) =>
+        {
+            var text = stackalloc char[2];
+            if (IsWindowVisible(window) != 0 && GetWindowTextW(window, text, 2) > 0 && window != GetShellWindow())
+                ShowWindow(window, 6);
+            return 1;
+        }, 0);
+        Thread.Sleep(1000);
         Console.WriteLine($"The screen is {GetSystemMetrics(0)}x{GetSystemMetrics(1)} at {GetDpiForSystem()} dpi, for new windows {DpiOfScreen()}");
     }
 
@@ -269,6 +335,9 @@ internal sealed unsafe class WindowsHands : Hands
     [DllImport("user32")] private static extern int EnumWindows(Found found, nint more);
     [DllImport("user32")] private static extern uint GetWindowThreadProcessId(nint window, uint* process);
     [DllImport("user32")] private static extern int IsWindowVisible(nint window);
+    [DllImport("user32")] private static extern nint GetForegroundWindow();
+    [DllImport("user32")] private static extern int ShowWindow(nint window, int how);
+    [DllImport("user32")] private static extern nint GetShellWindow();
     [DllImport("user32")] private static extern int GetWindowRect(nint window, int* box);
     [DllImport("user32")] private static extern int GetWindowTextW(nint window, char* text, int length);
     [DllImport("user32")] private static extern uint GetDpiForWindow(nint window);

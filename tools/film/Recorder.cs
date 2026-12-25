@@ -78,7 +78,7 @@ internal sealed unsafe class Recorder(IScreen screen)
                 bottom = y;
                 left = Math.Min(left, a.CommonPrefixLength(b));
                 int end = line;
-                while (end - 256 > right && a.Slice(end - 256, 256).SequenceEqual(b.Slice(end - 256, 256)))
+                while (end - 256 >= right && a.Slice(end - 256, 256).SequenceEqual(b.Slice(end - 256, 256)))
                     end -= 256;
                 right = Math.Max(right, end);
             }

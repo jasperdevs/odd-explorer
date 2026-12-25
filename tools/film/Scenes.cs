@@ -138,7 +138,7 @@ internal sealed class Scenes(string program, string files, string result, Record
     private double Scale() => _scale > 0 ? _scale : 1;
 
     /// <summary>Opens the app with a folder and waits until it stands still, before the film starts.</summary>
-    private void Open(string folder, object? explorer = null)
+    private void Open(string folder, object? explorer = null, bool touched = true)
     {
         Fresh(explorer);
         hands.Jump(4, film.Height - 4);
@@ -146,6 +146,13 @@ internal sealed class Scenes(string program, string files, string result, Record
         Find("- OddExplorer");
         Thread.Sleep(2500);
         Find("- OddExplorer");
+        if (touched && !OnWindows)
+        {
+            Go(-220, 16); // so that the keys are heard for sure
+            hands.Click();
+            Thread.Sleep(700);
+        }
+
         film.Begin();
         Thread.Sleep(300);
     }
@@ -171,7 +178,12 @@ internal sealed class Scenes(string program, string files, string result, Record
 
     private int X(double x) => (int)((x < 0 ? _window.Box.Right : _window.Box.X) + x * Scale());
     private int Y(double y) => (int)((y < 0 ? _window.Box.Bottom : _window.Box.Y) + y * Scale());
-    private void Mark(string name) => film.Mark(name, _window.Box, Scale());
+    private void Mark(string name)
+    {
+        film.Mark(name, _window.Box, Scale());
+        nint focus = hands.Focus();
+        Console.WriteLine($"  {name}: the keys go to {(focus == _window.Id ? "the window" : $"another, {focus:x}, and the window is {_window.Id:x}")}");
+    }
 
     private void Go(double x, double y, int milliseconds = 120)
     {
@@ -327,9 +339,10 @@ internal sealed class Scenes(string program, string files, string result, Record
         Wheel(10, 60);
         Calm();
         double bar = -7;
-        Go(bar, OnWindows ? 128 : 100);
-        Click("the top of the scroll bar pressed", bar, 132);
-        Thread.Sleep(300);
+        Key("back to the top", "ctrl+Home");
+        Calm();
+        Go(bar, 137);
+        Thread.Sleep(600);
         Mark("scroll bar dragged to the middle");
         hands.Button(1, true);
         Thread.Sleep(60);
@@ -408,6 +421,10 @@ internal sealed class Scenes(string program, string files, string result, Record
         Calm();
         Key("into it", "Right");
         Calm();
+        Click("clicked in the columns", InFiles, 112 + 3 * Row);
+        Calm();
+        Key("Down after the click", "Down");
+        Calm();
     }
 
     private void ThirtyFolders()
@@ -436,7 +453,7 @@ internal sealed class Scenes(string program, string files, string result, Record
         Mark("forward 30 times");
         Keys("alt+Right", 30, 60);
         Calm();
-        Click("Back button", 24, OnWindows ? 64 : 64);
+        Click("Back button", BackAt, 64);
         Calm();
         Key("up", "alt+Up");
         Calm();
@@ -477,7 +494,7 @@ internal sealed class Scenes(string program, string files, string result, Record
 
     private void QuickPreview()
     {
-        Open("Looks");
+        Open("Looks", touched: false);
         Key("the first chosen", "Home");
         Calm();
         Key("Space: a picture", "space");
@@ -543,10 +560,12 @@ internal sealed class Scenes(string program, string files, string result, Record
         // The panel is at the right and bottom, above the line with the numbers.
         Click("canceled in the panel", -44, -92);
         Calm(8000, 1500);
+        Key("the part undone", "ctrl+z");
+        Calm(20000, 2000);
         Key("pasted again", "ctrl+v");
         Calm(60000, 3000);
         Key("all undone", "ctrl+z");
-        Calm(60000, 3000);
+        Calm(60000, 6000);
     }
 
     private void DeleteUndo()
@@ -640,6 +659,7 @@ internal sealed class Scenes(string program, string files, string result, Record
         Calm();
     }
 
+    private double BackAt => OnWindows ? 24 : 244;
     private double TabsAt => OnWindows ? 8 : 228;
 
     private void Tabs()
@@ -763,8 +783,8 @@ internal sealed class Scenes(string program, string files, string result, Record
         Find("Settings", 10);
         Calm();
         Find("Settings");
-        double pages = 178;
-        foreach (var (number, name) in ((double, string)[])[(1, "Folders"), (2, "Search"), (3, "Inside files"), (4.4, "About"), (0, "General")])
+        double pages = OnWindows ? 157 : 134;
+        foreach (var (number, name) in ((double, string)[])[(1, "Folders"), (2, "Search"), (3, "Inside files"), (4.45, "About"), (0, "General")])
         {
             Click(name, 90, pages + number * 40);
             Calm();
@@ -784,7 +804,7 @@ internal sealed class Scenes(string program, string files, string result, Record
         }
 
         Calm();
-        Click("the search in Settings", 110, 110);
+        Click("the search in Settings", 110, OnWindows ? 109 : 86);
         Calm();
         Mark("typed: hidden");
         Type("hidden");
@@ -827,7 +847,7 @@ internal sealed class Scenes(string program, string files, string result, Record
         Mark("a folder opened by a double click");
         Twice();
         Calm();
-        Click("Back", 24, 64);
+        Click("Back", BackAt, 64);
         Calm();
         Go(InFiles, FirstRow + 3 * Row);
         Mark("six clicks on one folder");
@@ -850,13 +870,13 @@ internal sealed class Scenes(string program, string files, string result, Record
 
         Calm();
         Go(-40, 64);
-        Go(24, 64);
+        Go(BackAt, 64);
         Mark("Back and Forward, quickly");
         for (int i = 0; i < 4; i++)
         {
-            hands.Jump(X(24), Y(64));
+            hands.Jump(X(BackAt), Y(64));
             Twice();
-            hands.Jump(X(58), Y(64));
+            hands.Jump(X(BackAt + 34), Y(64));
             Twice();
         }
 

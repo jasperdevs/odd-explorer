@@ -184,6 +184,8 @@ internal sealed class Report(Recorder film, IReadOnlyList<(long At, int X, int Y
         using var red = new SKPaint { Color = SKColors.Red, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f };
         using var pointer = new SKPaint { Color = SKColors.Magenta, Style = SKPaintStyle.Stroke, StrokeWidth = 2 };
         byte[] now = [.. film.First];
+        for (int i = 3; i < now.Length; i += 4)
+            now[i] = 255; // X leaves this empty where nothing has drawn, and that would be white paper in the sheet
         int next = 0, sheets = 0, on = 0;
         SKSurface? sheet = null;
         var pin = GCHandle.Alloc(now, GCHandleType.Pinned);
@@ -267,7 +269,12 @@ internal sealed class Report(Recorder film, IReadOnlyList<(long At, int X, int Y
     private void Put(byte[] now, Shot shot)
     {
         for (int y = 0; y < shot.Box.Height; y++)
-            shot.Pixels.AsSpan(y * shot.Box.Width * 4, shot.Box.Width * 4).CopyTo(now.AsSpan(((shot.Box.Y + y) * film.Width + shot.Box.X) * 4));
+        {
+            var line = now.AsSpan(((shot.Box.Y + y) * film.Width + shot.Box.X) * 4, shot.Box.Width * 4);
+            shot.Pixels.AsSpan(y * shot.Box.Width * 4, shot.Box.Width * 4).CopyTo(line);
+            for (int i = 3; i < line.Length; i += 4)
+                line[i] = 255;
+        }
     }
 
     private void Measure(byte[] now, byte[] colors, Box box)

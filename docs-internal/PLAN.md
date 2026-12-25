@@ -11,7 +11,7 @@ like OddSnap, never loses a file, only true claims. It never replaces the explor
 | Logo and wordmark | Done: `assets/logo`, drawn by `draw.py`. A folder in the burst of the family, `#0B2FB8` and white |
 | Explorer window | Works: tabs, two sides, four views, search, preview, jobs, undo, renaming many, settings |
 | Copying, moving, deleting, undo | Works, also when it is stopped at any step. How: [FILES-NOTES.md](FILES-NOTES.md) |
-| Quick preview | Works on Windows. Playing on Linux and a Mac is tested in Actions |
+| Quick preview | Works on Windows and Linux. Playing on a Mac is tested in Actions |
 | Search engine and `oddex` | Works, measured in [ENGINE-NOTES.md](ENGINE-NOTES.md) |
 | Menus, icons, "Open with", default for folders | Work on Windows, [SHELL-NOTES.md](SHELL-NOTES.md) says what has not run |
 | Checks in Actions | `check.yml` runs on every push |
@@ -23,9 +23,9 @@ like OddSnap, never loses a file, only true claims. It never replaces the explor
 - [ ] Every test green on Windows, Linux and macOS
 - [ ] Pictures of every window looked at, light and dark, on all three
 - [ ] Six packages made, and installed, used, updated and removed by `packages.yml`
-- [ ] Download size, memory, start time and search measured and written into the README and the website
+- [x] Download size, memory and search measured, and written on the website. The start time is not on it: a runner takes 0.9 seconds, and a real computer was not measured
 - [ ] README with pictures, every claim on the website checked against the app
-- [x] Somebody who did not build it looked for faults: 30 found, those that matter are fixed
+- [x] Somebody who did not build it looked for faults: 30 found, and 12 the second time. Those that matter are fixed
 
 ## After it
 

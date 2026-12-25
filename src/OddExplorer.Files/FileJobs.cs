@@ -99,6 +99,14 @@ public sealed class FileJobs : IAsyncDisposable
     /// <summary>A shortcut to each, or a symbolic link where the system has no shortcuts.</summary>
     public Job Link(IReadOnlyList<string> sources, string toFolder) => Start(JobKind.Link, Into(sources, toFolder));
 
+    /// <summary>Out of the trash, to where it was. The folder is made again when it is gone, and when the name is taken it becomes "Name (2)": see Results.</summary>
+    public Job Restore(IReadOnlyList<TrashedItem> items) =>
+        // Folders before what was in them, so that this finds its folder and does not take its name.
+        Start(JobKind.Restore, [.. items.Select(OldPlace).OrderBy(w => w.ToFolder?.Count(c => c == Paths.Separator) ?? 0)]);
+
+    private static Item OldPlace(TrashedItem item) =>
+        item.From is { } from && Path.IsPathFullyQualified(from) && !from.Contains('\0') && Paths.Full(from) is var full && Paths.Parent(full) is { } folder ? new Item(item.Path, folder, Paths.Name(full)) : new Item(item.Path);
+
     private static List<Item> Into(IReadOnlyList<string> sources, string folder)
     {
         folder = Paths.Full(folder);
@@ -148,7 +156,7 @@ public sealed class FileJobs : IAsyncDisposable
         var work = job.Problems.Where(p => p.Again != null).Select(p => p.Again!).Concat(job.NotDone).Distinct().ToList();
         return Start(new Job(this, job.Kind, work, job.Options)
         {
-            Confirmed = job.Confirmed, SameIsArrived = true, Accepted = job.Accepted, EmptyFolders = [.. job.EmptyFolders], NewContent = job.NewContent,
+            Confirmed = job.Confirmed, SameIsArrived = true, Accepted = job.Accepted, Arrived = job.Arrived, EmptyFolders = [.. job.EmptyFolders], NewContent = job.NewContent,
         });
     }
 
@@ -177,15 +185,22 @@ public sealed class FileJobs : IAsyncDisposable
     internal Job Continue(InterruptedJob interrupted)
     {
         var step = Take(interrupted);
-        var done = step.Actions.Where(a => a.What == Did.Renamed).Select(a => a.Path).ToHashSet();   // that name may belong to another file by now
+        // What is done already has left its name, which may belong to another file by now.
+        bool deletes = step.Kind is JobKind.Delete or JobKind.DeleteForever;
+        var done = step.Actions.Where(a => a.What is Did.Renamed or Did.Moved or Did.Restored || deletes && a.What is Did.Trashed or Did.Back or Did.Final).Select(a => a.Path).ToHashSet();
         var left = step.Kind is JobKind.New ? [] : step.Work.Where(w => { try { return !done.Contains(w.Source) && Options.Disk.Look(w.Source) != null; } catch (DiskException) { return true; } }).ToList();
-        return Start(new Job(this, step.Kind, left, new JobOptions()) { SameIsArrived = true, Accepted = step.Folders, Before = step.Actions, ContinuesFile = step.File });
+        // What had arrived under another name ("Name (2)") is looked for there, and not brought a second time.
+        foreach (var one in step.Actions.Where(a => a.What == Did.Carried))
+            if (left.FindIndex(w => w.Source == one.Path) is >= 0 and var i) left[i] = left[i] with { ToFolder = Paths.Parent(one.Other!), Name = Paths.Name(one.Other!) };
+        return Start(new Job(this, step.Kind, left, new JobOptions()) { SameIsArrived = true, Accepted = step.Folders, Arrived = Targets(step.Actions), Before = step.Actions, ContinuesFile = step.File });
     }
+
+    private static HashSet<string> Targets(IEnumerable<Done> actions) => [.. actions.Where(a => a.What is Did.Made or Did.Carried).Select(a => a.Other ?? a.Path)];
 
     internal Job? Undo(InterruptedJob interrupted)
     {
         var step = Take(interrupted);
-        if (step.Actions.Count == 0) { Forget(step.File); return null; }
+        if (step.Actions.All(a => a.What == Did.Back)) { Forget(step.File); return null; }
         Keep(step);
         return Undo();
     }
@@ -222,6 +237,50 @@ public sealed class FileJobs : IAsyncDisposable
         foreach (var one in gone) Forget(one.File);
     }
 
+    /// <summary>
+    /// Something came out of the trash or went into it again. Older steps know it by its place there: they have to learn that it is back,
+    /// or its new place, or their Undo would look for something that is not there.
+    /// </summary>
+    private void TellOlder(IReadOnlyList<Done> actions, IEnumerable<Done> undone, StoredStep? mine)
+    {
+        foreach (var action in actions)
+            if (action.What == Did.Restored) Change(a => a.What == Did.Trashed && a.Other == action.Path ? a with { What = Did.Back } : null);
+        foreach (var one in undone)
+            if (one.What == Did.Restored && actions.LastOrDefault(a => a.What == Did.Trashed && a.Path == one.Other) is { } again)
+                Change(a => a.What == Did.Back && a.Other == one.Path ? a with { What = Did.Trashed, Other = again.Other } : null);
+
+        // Only one step, the next one in the direction in which we go: the trash may have used the same name again.
+        void Change(Func<Done, Done?> change)
+        {
+            lock (_gate)
+            {
+                var waiting = _all.Where(j => j.Step != null && !j.HasBegun).Select(j => j.Step!);
+                var (first, second) = mine?.ForRedo == true ? (_redo, _undo) : (_undo, _redo);
+                foreach (var step in waiting.Concat(first.AsEnumerable().Reverse()).Concat(_interrupted.Select(i => i.Step)).Concat(second.AsEnumerable().Reverse()).Where(s => s != mine).ToList())
+                    for (int i = step.Actions.Count - 1; i >= 0; i--)
+                    {
+                        if (change(step.Actions[i]) is not { } now) continue;
+                        step.Actions = [.. step.Actions[..i], now, .. step.Actions[(i + 1)..]];
+                        try { Journal.SaveAgain(step); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                        return;
+                    }
+            }
+        }
+    }
+
+    /// <summary>A deletion of which everything was put back needs no Undo any more. It only waits while the putting back can be undone itself.</summary>
+    private void DropEmpty(Job? me)
+    {
+        var gone = new List<StoredStep>();
+        lock (_gate)
+        {
+            if (_all.Any(j => j != me && j.Step != null && !j.IsFinished)) return;
+            foreach (var list in new[] { _undo, _redo })
+                while (list.Count > 0 && list[^1].Actions.All(a => a.What == Did.Back)) { gone.Add(list[^1]); list.RemoveAt(list.Count - 1); }
+        }
+        foreach (var one in gone) Forget(one.File);
+    }
+
     private static void Forget(string? file)
     {
         if (file == null) return;
@@ -249,6 +308,7 @@ public sealed class FileJobs : IAsyncDisposable
             foreach (var (path, isNew) in job.Accepted) journal.Folder("", path, isNew, false);
             foreach (var done in job.Before) worker.Adopt(done);
             Forget(job.ContinuesFile);
+            lock (_gate) job.HasBegun = true;
             worker.Run();
         }
         catch (OperationCanceledException) { end = JobState.Canceled; }
@@ -268,7 +328,10 @@ public sealed class FileJobs : IAsyncDisposable
                 job.NotDone = worker.Rest;
                 job.EmptyFolders = worker.Leftover;
                 foreach (var (path, isNew) in worker.Folders) job.Accepted[path] = isNew;
+                job.Arrived.UnionWith(Targets(worker.Actions));
+                TellOlder(worker.Actions, job.Step == null ? [] : worker.Undone.Select(i => job.Step.Actions[i]), job.Step);
                 Conclude(job, worker, journal!.Token);
+                DropEmpty(job);
             }
             else if (job.Step != null) lock (_gate) (job.Kind == JobKind.Undo ? _undo : _redo).Add(job.Step);
             else job.NotDone = [.. job.Work];
@@ -290,8 +353,8 @@ public sealed class FileJobs : IAsyncDisposable
         if (step == null)
         {
             if (worker.Actions.Count == 0) return;
-            string first = worker.Actions[0].What is Did.Made or Did.Trashed ? worker.Actions[0].Path : worker.Actions[0].Other ?? worker.Actions[0].Path;
-            Keep(new StoredStep { Kind = job.Kind, Actions = worker.Actions, StartedUtc = Options.Clock.GetUtcNow().UtcDateTime, Count = Math.Max(1, job.Work.Count), FirstName = Paths.Name(job.Work.FirstOrDefault()?.Source ?? first) }, token);
+            string first = worker.Actions[0].What is Did.Made or Did.Trashed or Did.Back ? worker.Actions[0].Path : worker.Actions[0].Other ?? worker.Actions[0].Path;
+            Keep(new StoredStep { Kind = job.Kind, Actions = worker.Actions, StartedUtc = Options.Clock.GetUtcNow().UtcDateTime, Count = Math.Max(1, job.Work.Count), FirstName = job.Kind == JobKind.Restore && job.Work.Count > 0 ? job.Work[0].Name ?? "" : Paths.Name(job.Work.FirstOrDefault()?.Source ?? first) }, token);
             // Something new was done: what was undone before cannot be done again on top of it.
             List<StoredStep> old;
             lock (_gate) { old = [.. _redo]; _redo.Clear(); }
@@ -390,6 +453,7 @@ public sealed class FileJobs : IAsyncDisposable
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        DropEmpty(null);
         Tell(null, true);
     }
 
@@ -404,12 +468,14 @@ public sealed class FileJobs : IAsyncDisposable
         var step = recovery.Step;
         // The step was saved already, and only the journal was left.
         bool isSaved = Directory.GetFiles(Options.JournalFolder, "*-" + Path.GetFileNameWithoutExtension(path).Split('-')[1] + ".step").Length > 0;
-        if (recovery.Undoes != null)
+        if (recovery.Undoes == null) TellOlder(step.Actions, [], null);
+        else
         {
             // An Undo that was cut off needs no question: what was taken back can be done again, and the rest can still be undone.
             if (step.Actions.Count > 0 && !isSaved) Keep(step);
             StoredStep? original;
             lock (_gate) original = _undo.Concat(_redo).FirstOrDefault(s => Path.GetFileName(s.File) == recovery.Undoes);
+            TellOlder(step.Actions, original?.Actions.Where((a, i) => recovery.Undone.Contains(i) || recovery.IsTakenBack(a)) ?? [], original);
             if (original != null)
             {
                 lock (_gate) { _undo.Remove(original); _redo.Remove(original); }

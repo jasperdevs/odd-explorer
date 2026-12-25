@@ -92,6 +92,28 @@ public class UnixTests
         Assert.Equal(File.ReadAllText("/proc/version"), bench.Temp.Text("to/version"));
     }
 
+    /// <summary>A drive of 3 MB that is really full. Only where root is free to have, on GitHub Actions.</summary>
+    [Fact]
+    public void A_real_drive_that_gets_full()
+    {
+        if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true") Assert.Skip("Only on GitHub Actions");
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        string small = temp.Folder("small");
+        if (Call("sudo", "-n", "mount", "-t", "tmpfs", "-o", "size=3m,mode=777", "tmpfs", small).Code != 0) Assert.Skip("No right to mount");
+        try
+        {
+            for (int i = 0; i < 6; i++) temp.File("from/" + i, new byte[900_000 + i]);
+            var job = bench.Run(bench.Jobs.Move([temp["from"]], small), _ => bench.Asked.Count == 1 ? Choice.Continue : Choice.Skip, forAll: true);
+            int arrived = temp.Names("small/from").Length;
+            Assert.InRange(arrived, 1, 3);
+            Assert.Equal(6 - arrived, temp.Names("from").Length);
+            Assert.All(job.Problems, p => Assert.Equal(ProblemKind.NoSpace, p.Kind));
+            Assert.All(temp.Names("small/from"), n => Assert.Equal(900_000 + int.Parse(n), new FileInfo(temp["small/from/" + n]).Length));
+        }
+        finally { Call("sudo", "-n", "umount", small); }
+    }
+
     /// <summary>GitHub's Linux machines have a second drive in memory, which is a real one: renames across it fail as they do with a stick.</summary>
     [Fact]
     public void Moves_to_a_real_other_drive_and_back()

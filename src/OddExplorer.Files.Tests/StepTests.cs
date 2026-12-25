@@ -13,7 +13,7 @@ public abstract class StepTests
     private protected static List<string> Contents(Bench bench) => [.. bench.Temp.Tree().Where(f => !f.Key.StartsWith("_journal") && !f.Key.EndsWith(".trashinfo") && !f.Key.Contains("oddexplorer-part") && !f.Key.EndsWith('/')).Select(f => f.Value)];
 
     /// <summary>One of each kind of work, small, with everything that can be interesting in it.</summary>
-    internal sealed record Scene(string Name, Action<Bench> Make, Func<Bench, Job> Work, string[] MayGo);
+    internal sealed record Scene(string Name, Action<Bench> Make, Func<Bench, Job> Work, string[] MayGo, Choice Again = Choice.Replace);
 
     private protected static readonly Scene[] Scenes =
     [
@@ -31,6 +31,14 @@ public abstract class StepTests
             b => b.Jobs.RenameMany([(b.Temp["x/a"], "b"), (b.Temp["x/b"], "c"), (b.Temp["x/c"], "a"), (b.Temp["x/d"], "e")]), []),
         new("delete", b => { b.Temp.File("x/a", "A"); b.Temp.File("x/d/b", "B"); },
             b => b.Jobs.Delete([b.Temp["x/a"], b.Temp["x/d"]]), []),
+        new("copy over the same file", b => { var at = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc); b.Temp.File("from/a", "A", at); b.Temp.File("to/a", "A", at); b.Temp.File("from/b", "B"); },
+            b => b.Jobs.Copy([b.Temp["from/a"], b.Temp["from/b"]], b.Temp["to"], new JobOptions(Choice.Replace)), []),
+        new("move over the same file", b => { var at = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc); b.Drive("from"); b.Temp.File("from/a", "A", at); b.Temp.File("to/a", "A", at); b.Temp.File("from/b", "B"); },
+            b => b.Jobs.Move([b.Temp["from/a"], b.Temp["from/b"]], b.Temp["to"], new JobOptions(Choice.Replace)), []),
+        new("put back", b => { b.Temp.File("x/a", "A"); b.Temp.File("x/d/b", "B"); b.Temp.File("x/c", "C"); foreach (string n in new[] { "x/a", "x/d", "x/c" }) b.Trash.Put(b.Temp[n]); Directory.Delete(b.Temp["x"]); b.Temp.File("x/c", "new c"); },
+            b => b.Jobs.Restore([.. new[] { "a", "c", "d" }.Select(n => new TrashedItem(b.Temp["_trash/files/" + n], b.Temp["x/" + n], default, default))]), []),
+        new("two of one name", b => { b.Drive("to"); b.Temp.File("x/a", "A"); b.Temp.File("y/a", "B"); b.Temp.File("to/a", "old a"); },
+            b => b.Jobs.Move([b.Temp["x/a"], b.Temp["y/a"]], b.Temp["to"], new JobOptions(Choice.KeepBoth)), [], Choice.KeepBoth),
         new("new file", b => b.Temp.File("x/a", "A"), b => b.Jobs.NewFile(b.Temp["x"], "a", "N"u8.ToArray()), ["N"]),
     ];
 
@@ -163,7 +171,7 @@ public class KilledBeforeStepTests : StepTests
                 if (answer == 0)
                 {
                     where += ", continued";
-                    var job = bench.Run(cut[0].Continue(), q => q.Kind == QuestionKind.FolderExists ? Choice.Merge : Choice.Replace);
+                    var job = bench.Run(cut[0].Continue(), q => q.Kind == QuestionKind.FolderExists ? Choice.Merge : scene.Again);
                     Safe(bench, scene, before, where);
                     if (scene.Name != "new file") Assert.True(Same(last, bench.Tree()), $"{where}: {Show(bench.Tree())}\ninstead of {Show(last)}\n{string.Join("\n", job.Problems)}");
                 }

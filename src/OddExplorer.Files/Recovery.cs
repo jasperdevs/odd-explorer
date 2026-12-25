@@ -15,7 +15,7 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
     /// <summary>The job had ended in good order, except that its drive was gone.</summary>
     public bool OnlyLeftovers { get; private set; }
 
-    private sealed record HalfCopy(string At, string Source, string Target);
+    private sealed record HalfCopy(string At, string Source, string Target, bool IsTaken);
 
     /// <summary>false: a drive that it needs is not there now.</summary>
     public bool Run()
@@ -37,19 +37,21 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
         var emptied = new List<string>();
         var trashed = new List<string>();
         var folders = new List<(string From, string To)>();
+        var restored = new List<(string Item, string To, string As)>();
         string folder = "", sourceFolder = "";
         foreach (string[] f in lines)
             switch (f[0])
             {
                 case "W": Step.Work.Add(Journal.ToItem(f)); break;
                 case "D": (folder, sourceFolder) = (f[1], f[2]); break;
-                case "P": parts.Add(new HalfCopy(Paths.Join(folder, f[1]), Paths.Join(sourceFolder, f[2]), Paths.Join(folder, f[3]))); break;
+                case "P": parts.Add(new HalfCopy(Paths.Join(folder, f[1]), Paths.Join(sourceFolder, f[2]), Paths.Join(folder, f[3]), f[4] == "1")); break;
                 case "R": replacing.Add(f[1]); break;
                 case "Z": emptied.Add(f[1]); break;
                 case "K": wasKept.Add(f[1]); kept[f[1]] = (f[2], f[3], Step.Actions.Count, f[4]); break;
                 case "k": kept.Remove(f[1]); break;
                 case "I": moves.Add((f[1] == "r", f[2], f[3])); break;
                 case "T": trashed.Add(f[1]); break;
+                case "G": restored.Add((f[1], f[2], f[3])); break;
                 case "B":
                     Step.Folders[f[2]] = f[3] == "1";
                     if (f[4] != "1") break;
@@ -87,6 +89,10 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
 
         if (!OnlyLeftovers) FindTrashed();
 
+        foreach (var (item, to, was) in restored)
+            if (!OnlyLeftovers && !Step.Actions.Any(a => a.What == Files.Did.Restored && a.Path == item && a.Other == to) && Look(item) == null && Look(to) is { } there && $"{there.Size} {there.Modified}" == was)
+                Did(new Done(Files.Did.Restored, item, to, Digest.Of(disk, to)!.Value));
+
         // Before the names that were kept free for a moment are filled again.
         foreach (var (rename, from, to) in moves)
             if (!wasKept.Contains(from) && !renamed.Contains((from, to)) && Look(from) == null && Look(to) != null)
@@ -113,10 +119,15 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
             if (Look(part.At) is { } half)
             {
                 // The old file is in the trash already and the copy is complete: finish what was agreed.
-                if (replacing.Contains(part.At) && Look(part.Target) == null) disk.Rename(part.At, part.Target);
-                else if (running == JobKind.New || Look(part.Source) != null) disk.DeleteFile(part.At, half);
-                else continue;   // the original is gone, whoever took it: this may be all there is
+                if (replacing.Contains(part.At) && Look(part.Target) == null && disk.Rename(part.At, part.Target) == Renaming.Done) { }
+                else
+                {
+                    // When the original is gone, whoever took it, this may be all there is.
+                    if (running == JobKind.New || Look(part.Source) != null) disk.DeleteFile(part.At, half);
+                    continue;   // it never got its name, so what has that name is not from this job
+                }
             }
+            if (part.IsTaken && !replacing.Contains(part.At)) continue;   // the old file is still there, even when it looks the same
             if (OnlyLeftovers || known.Contains(part.Target) || IsBelow(part.Target, newFolders)) continue;
             if (Look(part.Target) is not { } there) continue;
             var source = Look(part.Source);
@@ -157,7 +168,7 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
             IReadOnlyList<TrashedItem> all = [];
             try { all = trash.List(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             foreach (string gone in unknown)
-                if (all.Where(t => t.From == gone && t.DeletedUtc >= Step.StartedUtc.AddSeconds(-5)).MaxBy(t => t.DeletedUtc) is { } item) Did(new Done(Files.Did.Trashed, gone, item.Path));
+                if (all.Where(t => t.From == gone && t.DeletedUtc >= Step.StartedUtc.AddSeconds(-5)).MaxBy(t => t.DeletedUtc) is { } item) Did(Done.Trashed(gone, item));
         }
     }
 
@@ -172,6 +183,7 @@ internal sealed class Recovery(Disk disk, ITrash trash, string path)
             {
                 Files.Did.Made or Files.Did.Refilled => Look(done.Path) == null,
                 Files.Did.Trashed or Files.Did.Moved or Files.Did.Renamed or Files.Did.Carried => Look(done.Other!) == null && Look(done.Path) != null,
+                Files.Did.Restored => Look(done.Other!) == null,
                 Files.Did.Emptied => Look(done.Path) != null,
                 _ => false,
             };

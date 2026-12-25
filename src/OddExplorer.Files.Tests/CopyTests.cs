@@ -417,13 +417,38 @@ public class CopyTests
         temp.NoLeftovers();
     }
 
+    [Theory, InlineData(true, true), InlineData(true, false), InlineData(false, true), InlineData(false, false)]
+    public void Replace_all_is_not_said_about_what_the_job_itself_has_brought(bool move, bool isTaken)
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        string stick = bench.Drive("stick");   // has no trash
+        temp.File("x/a", "one"); temp.File("y/a", "two");
+        if (isTaken) temp.File("stick/a", "old");
+        string[] sources = [temp["x/a"], temp["y/a"]];
+        var job = move ? bench.Jobs.Move(sources, stick, new JobOptions(Choice.Replace)) : bench.Jobs.Copy(sources, stick, new JobOptions(Choice.Replace));
+        bench.Fine(job, _ => Choice.KeepBoth);
+        Assert.Equal((QuestionKind.Exists, temp["y/a"]), (Assert.Single(bench.Asked).Kind, bench.Asked.First().SourcePath));
+        Assert.Equal(("one", "two"), (temp.Text("stick/a"), temp.Text("stick/a (2)")));
+        Assert.Equal(!move, temp.Has("x/a"));
+
+        // Whoever says yes to this very question gets it.
+        temp.File("x/a", "one"); temp.File("y/a", "two");
+        job = bench.Run(move ? bench.Jobs.Move(sources, stick) : bench.Jobs.Copy(sources, stick), _ => Choice.Replace);
+        Assert.Equal("two", temp.Text("stick/a"));
+        if (move) Assert.Equal((JobState.DoneWithProblems, "one"), (job.State, temp.Text("x/a")));   // the only one that there is
+        temp.NoLeftovers();
+    }
+
     [Fact]
     public void Quick_jobs_do_not_wait_behind_a_long_copy_and_long_ones_on_one_drive_do()
     {
         using var bench = new Bench();
         var temp = bench.Temp;
         temp.File("large", Noise(30 << 20)); temp.File("other", Noise(1000)); temp.File("quick", "q");
-        bench.Disk.OnRead = (path, _) => { if (path.EndsWith("large")) Thread.Sleep(20); };
+        using var goOn = new ManualResetEventSlim();
+        int reads = 0;
+        bench.Disk.OnRead = (path, _) => { if (path.EndsWith("large") && Interlocked.Increment(ref reads) > 3) goOn.Wait(60_000); };
         var slow = bench.Jobs.Copy([temp["large"]], temp.Folder("to"));
         while (slow.BytesDone == 0) Thread.Sleep(1);
         var behind = bench.Jobs.Copy([temp["other"]], temp["to"]);
@@ -438,6 +463,7 @@ public class CopyTests
         bench.Fine(bench.Jobs.Copy([temp["a/x"]], b));   // two other drives
         Assert.False(slow.IsFinished);
         slow.Pause();
+        goOn.Set();
         bench.Fine(behind);                               // who pauses lets others by
         slow.Resume();
         bench.Fine(slow);

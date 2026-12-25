@@ -46,7 +46,8 @@ internal sealed class FreedesktopTrash : ITrash
         return CanMakeIn(top) ? (own, top) : null;
     }
 
-    private bool TryMake(string folder) { try { return MakePrivate(folder); } catch (DiskException) { return false; } }
+    /// <summary>false: this drive does not let us have a trash. A trouble of the moment is thrown: it must not look as if there were none.</summary>
+    private bool TryMake(string folder) { try { return MakePrivate(folder); } catch (DiskException e) when (e.Kind is ProblemKind.NoAccess or ProblemKind.NameNotAllowed or ProblemKind.Other) { return false; } }
 
     private bool MakePrivate(string folder)
     {
@@ -166,6 +167,8 @@ internal sealed class FreedesktopTrash : ITrash
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        // The specification forbids "..": such a note, on somebody's stick, would lead out of the drive that it is on.
+        if (from != null && from.Split('/').Contains("..")) from = null;
         if (from != null && top != null && !from.StartsWith('/')) from = top.TrimEnd('/') + "/" + from;
         return (from, deleted);
     }

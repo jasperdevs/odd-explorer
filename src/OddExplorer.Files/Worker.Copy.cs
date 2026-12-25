@@ -45,7 +45,7 @@ internal sealed partial class Worker
     private long _batchBytes;
     private readonly List<Action> _afterBatch = [];
     private readonly List<Tree> _trees = [];
-    private readonly HashSet<ulong> _made = [];
+    private readonly HashSet<ulong> _made = [], _batchTargets = [];
     private readonly List<Arrival> _arrived = [];
     private readonly List<(string Path, Item Again, bool InTree)> _emptied = [];
     private readonly HashSet<string> _touched = [];
@@ -65,6 +65,8 @@ internal sealed partial class Worker
     private void CopyOrMove(IReadOnlyList<Item> work, bool move)
     {
         _move = move;
+        // Undo comes here several times. An old file may be back by then under a name that was emptied before, and must not be taken for the original.
+        _arrived.Clear(); _touched.Clear(); _trees.Clear(); _made.Clear(); _folderConflicts = 0; _fileConflicts = -1;
         var items = move ? TopOnly(work) : [.. work.Distinct()];
         job.Items = items.Count;
         if (items.Count == 0) return;
@@ -169,7 +171,7 @@ internal sealed partial class Worker
             }
             else
             {
-                if (job.SameIsArrived && !there.IsSameFile(_disk.Need(source)) && Same(source, entry, target, there.Entry, true) == true) return new(Way.Arrived, name, there);
+                if (job.SameIsArrived && (job.Step != null || job.Arrived.Contains(target) || IsInNewFolder(target)) && !there.IsSameFile(_disk.Need(source)) && Same(source, entry, target, there.Entry, true) == true) return new(Way.Arrived, name, there);
                 bool differ = entry.IsRealFolder || there.Entry.IsRealFolder;
                 choice = (ours || differ) && _forFiles is Choice.Replace or Choice.ReplaceOlder ? null : _forFiles;
             }
@@ -209,7 +211,12 @@ internal sealed partial class Worker
     private bool WasAccepted(string target)
     {
         if (job.Accepted.Count == 0) return false;
-        if (job.Accepted.ContainsKey(target)) return true;
+        return job.Accepted.ContainsKey(target) || IsInNewFolder(target);
+    }
+
+    private bool IsInNewFolder(string target)
+    {
+        if (job.Accepted.Count == 0) return false;
         for (string? up = Paths.Parent(target); up != null; up = Paths.Parent(up)) if (job.Accepted.TryGetValue(up, out bool isNew) && isNew) return true;
         return false;
     }
@@ -437,7 +444,14 @@ internal sealed partial class Worker
     {
         job.Check();
         if ((entry.Flags & EntryFlags.Unreadable) != 0) throw new DiskException(ProblemKind.NoAccess, 0, source);
-        var way = mayBeTaken ? Resolve(source, entry, folder, name) : new Decision(Way.Go, name);
+        var way = new Decision(Way.Go, name);
+        if (mayBeTaken)
+        {
+            // Two things of this job can want one name. The first must really be there before anything is decided about the second:
+            // "replace all" was said about the old files, not about the one that has just come.
+            if (_batchTargets.Contains(Key(Paths.Join(folder, name)))) RunBatch();
+            while (_batchTargets.Contains(Key(Paths.Join(folder, (way = Resolve(source, entry, folder, name)).Name)))) RunBatch();
+        }
         name = way.Name;
         string target = Paths.Join(folder, name);
         switch (way.Way)
@@ -448,7 +462,7 @@ internal sealed partial class Worker
                 // The content is there. When a move left the original because of something else that belongs to it, it goes on staying.
                 if (_move && !entry.IsLink && _disk.Extras(source) != _disk.Extras(target)) throw new DiskException(ProblemKind.LostParts, 0, source);
                 if (_move) _arrived.Add(new Arrival(source, _disk.Need(source), target, _disk.Need(target).Entry, again));
-                if (_move && tree == null) Record(new Done(Did.Carried, source, target));
+                if (_move && tree == null && !job.Before.Any(d => d.What == Did.Carried && d.Path == source && d.Other == target)) Record(new Done(Did.Carried, source, target));
                 if (top) job.AddResult(target);
                 job.Progress(1, Math.Max(0, entry.Size));
                 return;
@@ -566,6 +580,7 @@ internal sealed partial class Worker
         bool large = file.Entry.Size >= Large;
         if (large) RunBatch();
         _batch.Add(file);
+        _batchTargets.Add(Key(file.Target));
         _batchBytes += file.Entry.Size;
         if (large || _batch.Count >= BatchFiles || _batchBytes >= BatchBytes) RunBatch();
     }
@@ -576,6 +591,7 @@ internal sealed partial class Worker
         {
             var files = _batch.ToList();
             _batch.Clear();
+            _batchTargets.Clear();
             _batchBytes = 0;
             CopyFiles(files);
         }
@@ -606,7 +622,7 @@ internal sealed partial class Worker
             foreach (var file in files)
             {
                 file.PartPath = Paths.Join(file.Folder, Parts.Name(file.Name, journal.Token, ++_number, Parts.PartEnd));
-                journal.Part(file.PartPath, file.Source, file.Target);
+                journal.Part(file.PartPath, file.Source, file.Target, file.Old != null);
             }
             journal.Flush();
             job.CurrentPath = files[^1].Source;
@@ -618,8 +634,9 @@ internal sealed partial class Worker
             SideBy([.. good.Where(f => f.Old == null)], f => f.Part!.Place(f.Target));   // a name that is taken by now: see below
             // Closed at once: a question can stay open for long, and what has its name should be usable meanwhile.
             SideBy([.. good.Where(f => f.Part?.Placed == true)], f => f.Part!.Dispose());
+            foreach (var file in good) if (file.Part?.Placed == true) _made.Add(Key(file.Target));
             foreach (var file in good.Where(f => f.Part != null && !f.Part.Placed))
-                try { PlaceCarefully(file); if (file.Part!.Placed) file.Part.Dispose(); }
+                try { PlaceCarefully(file); if (file.Part!.Placed) { file.Part.Dispose(); _made.Add(Key(file.Target)); } }
                 catch (IOException e) { file.Error = e; }
             SideBy(good, f => f.Part?.Dispose());   // from here on it is an ordinary file
             SideBy([.. good.Where(f => f.Part?.Placed == true)], f => f.After = _disk.Need(f.Target).Entry);

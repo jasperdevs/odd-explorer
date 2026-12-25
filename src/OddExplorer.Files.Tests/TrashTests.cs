@@ -81,6 +81,22 @@ public class TrashTests
         Assert.Equal(("new a", "old a", "y"), (temp.Text("a"), temp.Text("to/a"), temp.Text("d/x/y")));
         Fine(jobs.Redo());
         Assert.Equal("new a", temp.Text("to/a"));
+
+        // Put back by hand, taken back, and the old deletion still works after it.
+        temp.File("p/q", "q"); temp.File("p/r", "r");
+        Fine(jobs.Delete([temp["p/q"], temp["p/r"]]));
+        if (!OperatingSystem.IsMacOS())   // there nobody may look into the trash without being asked
+        {
+            var mine = Trash.System.List().Where(t => t.From == temp["p/q"]).ToList();
+            Directory.Delete(temp["p"]);
+            var back = jobs.Restore([Assert.Single(mine)]);
+            Fine(back);
+            Assert.Equal(("q", temp["p/q"]), (temp.Text("p/q"), Assert.Single(back.Results)));
+            Fine(jobs.Undo());
+            Assert.False(temp.Has("p/q"));
+        }
+        Fine(jobs.Undo());
+        Assert.Equal(("q", "r"), (temp.Text("p/q"), temp.Text("p/r")));
         jobs.DisposeAsync().AsTask().Wait();
     }
 

@@ -19,11 +19,19 @@ internal enum Did
     Emptied,
     /// <summary>The opposite: Path was made again, for things to come back into it. Redo: it goes, when it is empty.</summary>
     Refilled,
+    /// <summary>Path in the trash was put back as Other. Undo: to the trash again, when it is unchanged.</summary>
+    Restored,
+    /// <summary>It was Trashed, and another job has put it back since. Nothing to do; when that job is taken back, it is Trashed again.</summary>
+    Back,
     /// <summary>Path was deleted or replaced for good, on a drive without a trash. Undo can only say so.</summary>
     Final,
 }
 
-internal sealed record Done(Did What, string Path, string? Other = null, Digest Digest = default, long Time = 0);
+/// <param name="Time">Trashed: the date of the file, because the trash may give its name there to another one later. 0: not known, or a folder.</param>
+internal sealed record Done(Did What, string Path, string? Other = null, Digest Digest = default, long Time = 0)
+{
+    public static Done Trashed(string path, TrashedItem item) => new(Did.Trashed, path, item.Path, default, item.Entry.IsFolder || item.Entry.IsLink ? 0 : item.Entry.ModifiedTicksUtc);
+}
 
 /// <summary>Something that can be undone, in memory and as a file.</summary>
 internal sealed class StoredStep
@@ -148,11 +156,12 @@ internal sealed class Journal : IDisposable
     public bool Flush() => Write(true);
 
     /// <summary>A part is about to be made. Write or Flush before it is.</summary>
-    public void Part(string part, string source, string target)
+    /// <param name="isTaken">Another file has the name now, and is to be replaced. Then the target counts as ours only after Replacing.</param>
+    public void Part(string part, string source, string target, bool isTaken = false)
     {
         string folder = Paths.Parent(part)!, sourceFolder = Paths.Parent(source)!;
         if (folder != _folder || sourceFolder != _sourceFolder) Line("D", _folder = folder, _sourceFolder = sourceFolder);
-        Line("P", Paths.Name(part), Paths.Name(source), Paths.Name(target));
+        Line("P", Paths.Name(part), Paths.Name(source), Paths.Name(target), isTaken ? "1" : "");
     }
 
     /// <summary>The part is complete and on the disk, and what has its name now is about to be put away.</summary>
@@ -169,6 +178,8 @@ internal sealed class Journal : IDisposable
     public void AboutToMove(string from, string to, bool rename) { Line("I", rename ? "r" : "m", from, to); Write(); }
     /// <summary>What was in this folder has moved, and the empty folder goes now.</summary>
     public void AboutToEmpty(string folder) { Line("Z", folder); Write(); }
+    /// <summary>Out of the trash, to a name that is free.</summary>
+    public void AboutToRestore(string item, string to, Info info) { Line("G", item, to, info.Size + " " + info.Modified); Write(); }
     public void AboutToTrash(string path) { Line("T", path); Write(); }
     /// <summary>A new folder at the target, or one that may be merged into.</summary>
     public void Folder(string from, string to, bool isNew, bool top) { Line("B", from, to, isNew ? "1" : "0", top ? "1" : "0"); Write(); }
@@ -202,6 +213,18 @@ internal sealed class Journal : IDisposable
     public static void Save(string folder, StoredStep step, string ending = ".step", string? token = null)
     {
         string path = System.IO.Path.Combine(folder, $"{NextNumber()}-{token ?? Parts.NewToken()}{ending}");
+        Write(path, step, ending);
+        step.File = path;
+    }
+
+    /// <summary>Writes a saved step again under its name, so that its place among the others stays.</summary>
+    public static void SaveAgain(StoredStep step)
+    {
+        if (step.File is { } path && System.IO.File.Exists(path)) Write(path, step, System.IO.Path.GetExtension(path));
+    }
+
+    private static void Write(string path, StoredStep step, string ending)
+    {
         var text = new StringBuilder();
         text.Append(Encode("H", "1", step.Kind.ToString(), step.Kind.ToString(), step.ForRedo ? "1" : "0", step.StartedUtc.Ticks.ToString(CultureInfo.InvariantCulture), ""));
         text.Append(Encode("N", step.Count.ToString(CultureInfo.InvariantCulture), step.FirstName));
@@ -209,13 +232,12 @@ internal sealed class Journal : IDisposable
         if (ending != ".step") foreach (var (path2, isNew) in step.Folders) text.Append(Encode("M", path2, isNew ? "1" : "0"));
         foreach (var done in step.Actions) text.Append(Encode("A", done.What.ToString(), done.Path, done.Other ?? "", done.Digest.ToString(), done.Time.ToString(CultureInfo.InvariantCulture)));
         text.Append(Encode("E"));
-        using (var file = new FileStream(path + ".tmp", FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        using (var file = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
         {
             file.Write(Encoding.UTF8.GetBytes(text.ToString()));
             file.Flush(true);
         }
-        System.IO.File.Move(path + ".tmp", path);
-        step.File = path;
+        System.IO.File.Move(path + ".tmp", path, true);
     }
 
     public static List<string[]> ReadLines(string path)

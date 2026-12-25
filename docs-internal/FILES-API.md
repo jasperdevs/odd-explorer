@@ -1,8 +1,9 @@
 # OddExplorer.Files: the public API
 
 Spec and reasons: `FILES-SPEC.md`. How it works: `FILES-NOTES.md`. Namespace `OddExplorer.Files`, `net9.0`, no window code.
-**Works now:** all of it compiles and is written; jobs, trash and undo are being tested. Paths must be absolute; `ArgumentException` otherwise. Nothing here is for the window's own
-thread except `FileJobs` (its methods return at once) and the properties of `Job`.
+**State:** all of it is written and tested on Windows; see FILES-NOTES.md for what has not run yet, and for how it works.
+Paths must be absolute; `ArgumentException` otherwise. Nothing here is for the window's own thread except `FileJobs` (its methods return at once)
+and the properties of `Job`.
 
 ```csharp
 [Flags] enum EntryFlags { None, Folder, Hidden, System, ReadOnly, Link, BrokenLink, OnlineOnly, Unreadable, Package }
@@ -58,6 +59,7 @@ class FileJobs(FileJobsOptions options) : IAsyncDisposable       // DisposeAsync
     Job Rename(string path, string newName);  Job RenameMany(IReadOnlyList<(string Path, string NewName)> names)
     Job NewFolder(string inFolder, string name);  Job NewFile(string inFolder, string name, ReadOnlyMemory<byte> content = default)   // taken: "Name (2)", see Results
     Job Link(IReadOnlyList<string> sources, string toFolder)
+    Job Restore(IReadOnlyList<TrashedItem> items)                // out of the trash to From, whose folder is made again; taken: "Name (2)", see Results. Undo: into the trash again
     UndoStep? NextUndo, NextRedo;  Job? Undo();  Job? Redo()     // also after a restart; at most 50 steps
     Task Ready;  IReadOnlyList<InterruptedJob> Interrupted       // what was cut off the last time
 class FileJobsOptions { required string JournalFolder; ITrash Trash = Trash.System; IShortcuts? Shortcuts; bool Verify = true; TimeProvider Clock }
@@ -69,12 +71,12 @@ class Job                                                        // every proper
     long Items, ItemsDone, Bytes, BytesDone; double BytesPerSecond; TimeSpan? Left
     IReadOnlyList<Problem> Problems; IReadOnlyList<string> Results; Question? Question; Task Completion
     void Pause(); void Resume(); void Cancel(); void Skip(); Job Retry()
-enum JobKind { Copy, Move, Delete, DeleteForever, Rename, New, Link, Undo, Redo }
+enum JobKind { Copy, Move, Delete, DeleteForever, Rename, New, Link, Undo, Redo, Restore }
 enum JobState { Waiting, Counting, Running, Paused, NeedsAnswer, Checking, Done, DoneWithProblems, Canceled }
 record JobOptions(Choice? IfExists = null, bool Verify = true)
 record Problem(string Path, ProblemKind Kind, string? LockedBy = null, string? Detail = null) { bool IsNote }   // IsNote: done, but something could not be kept
 enum ProblemKind { Locked, NoAccess, NoSpace, TooLong, Gone, Exists, ReadError, WriteError, CheckFailed, DriveGone, NameNotAllowed, TooLargeForDrive,
-                   Changed, IntoItself, KindDiffers, CannotTrash, NeedsRights, LostParts, Special, OnlineOnly, Other }
+                   Changed, IntoItself, KindDiffers, CannotTrash, NeedsRights, LostParts, Special, OnlineOnly, Other, NotInTrash /* emptied, or taken out */, PlaceUnknown /* TrashedItem.From is null */ }
 
 record Question(QuestionKind Kind, Entry Source, string SourcePath, Entry? Target, string? TargetPath, bool? SameContent, int MoreLikeThis)
     long Bytes                                                   // NoSpace: how much is missing; OnlineOnly: how much would be downloaded
@@ -90,4 +92,7 @@ interface IShortcuts { string Extension; void Make(string target, string path); 
 ```
 
 Changes to FILES-SPEC.md: `Job` has `IsFinished`; `FileJobs` has `ForgetFinished`, `Ready`, `Interrupted`; `ITrash` has `Remove`; `Question` has
-`Bytes`; `JobKind.Link`; more reasons in `ProblemKind`; `Problem.IsNote`; the enums `NamePart`, `ExtensionRule`.
+`Bytes`; `JobKind.Link`; more reasons in `ProblemKind`; `Problem.IsNote`; `FileJobs.Restore`; the enums `NamePart`, `ExtensionRule`.
+
+Good to know: `CannotTrash` can also come while something is replaced, when the trash of that drive failed. An answer "for all" is never used for a
+file that the same job has just brought, so `Exists` can come once more after "replace all". Undo after the trash was emptied: `NotInTrash`, with the old path.

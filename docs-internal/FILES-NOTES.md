@@ -1,0 +1,89 @@
+# OddExplorer files: how it works, decisions, what is not certain
+
+For whoever works on `src/OddExplorer.Files` next. The public API is in `FILES-API.md`, what it must do is in `FILES-SPEC.md`.
+
+## The rules everything follows
+
+1. **There is no call that overwrites.** `Disk` has no "replace": a name that is taken is an answer (`Renaming.Exists`, `false`).
+2. **What exists only once is never removed.** A half copy goes only while its original is there; an original goes only when its copy
+   is on the disk, was read back, and is still as it was then.
+3. **Written down first.** Where a lost line could cost a file, the journal is on the disk before the step.
+4. **When in doubt, ask or leave it.** "Replace all" is said about the old files, never about something this job has just brought.
+
+## The parts
+
+- `Disk` is the few system calls, in `Disk.Windows/Unix/Linux/Mac.cs`, chosen at run time. Tests put `FaultDisk` in front, where any
+  step can fail, a folder can be a drive, and the app can be "killed" at any step.
+- `FileJobs` starts jobs, each on a thread of its own, and holds the undo and redo steps. Jobs start in the order they were asked for;
+  one that takes longer than two seconds or has a question lets others by, and long copies wait only for others on the same drives.
+- `Worker` does one job: `Worker.Copy.cs` copy and move, `Worker.cs` delete, put back, new, rename, undo.
+- `Crew` is the threads that help one job. Not .NET's shared pool: when the app keeps that busy, a copy stood still for a minute.
+- `Journal`, `Recovery`: the diary of a job, and what the next start makes of one that was cut off.
+- `Trash.*`, `Places.*`, `Folder*`: the trash, the side bar, reading and watching folders.
+
+## Copying
+
+Each file goes to a hidden part (`.Name.token-1.oddexplorer-part`) beside its target: write, dates and extra parts, flush, read back,
+and only then the name, by a rename that never replaces. Files under 4 MB go in batches (up to 96 files or 24 MB, up to 8 side by side)
+that share one wait for the disk; larger ones alone, one block being read while the last is written. A file that changes
+meanwhile is copied once more, then reported.
+
+**Checked or not.** What was read is hashed (XXH64) and compared with what is on the disk, read past the system's memory where it allows.
+- Always for a move to another drive: the original goes away afterwards.
+- For a copy to another drive, unless the options say no: cables, sticks and readers are where bytes get lost.
+- Not for a copy inside a drive: the original stays, it is the same hardware, and it would double the time of the most common copy.
+- Not for clones (ReFS, APFS, Btrfs, XFS): no content was moved.
+
+**Replacing.** The old file goes to the trash when the new one is complete. On a drive without a trash it gets a hidden name
+(`.oddexplorer-kept`) until the new one has its place, and only then goes. When the trash exists but fails, a question comes (`CannotTrash`).
+
+## After a cut
+
+The journal has a line before and after each thing. The next start puts half circles of names back, finds what went to or out of the
+trash, finishes a replacing whose new file is in place, removes parts whose original is there, and offers the rest as `Interrupted`. A
+cut Undo needs no question. If a drive is away, its journal waits (60 days). An unwritable journal does not stop work: on a full disk one must
+still be able to delete. What is missing then is Undo after a crash, not a file.
+
+## Undo
+
+Every action has an opposite, and doing that is again an action, which makes Redo. Before anything is touched, all is looked at; if a part
+is not as it was left, nothing happens and the reason is told. Only deletions are taken back one by one: if some of it is not in the trash any
+more, the rest still comes back. Changed files are never put away by Undo.
+
+**Put back** (`Restore`) is a step of its own. The deletion that the thing came from learns of it (`Did.Back`): it does not look for it
+any more, and when the putting back is undone it knows the new place in the trash. A deletion with nothing left to do disappears.
+
+## Not certain, or not done
+
+- **Never run on this PC, only on GitHub Actions or nowhere:** everything for Linux and macOS, the real Recycle Bin and Trash
+  (`ODDEXPLORER_TEST_TRASH=1`), symbolic links on Windows without developer mode. **Never run anywhere:** ejecting, clones on ReFS, network
+  drives, cloud files, a real drive that is pulled out, a real power cut.
+- Power cuts: we flush and trust the drive. Drives that lie about that can lose what they confirmed. On macOS a rename is flushed with
+  `F_FULLFSYNC` on the folder, which not every drive honors.
+  Before Linux 5.8, `syncfs` (one wait for a batch) does not tell of write errors; there only reading back notices them.
+- On a Mac nobody may look into the Trash without full disk access. After a cut in the very moment of trashing, the file is in
+  the Trash but Undo does not know it. "Put back" needs `From`, which macOS does not tell: the reason is then `PlaceUnknown`.
+- "Put back" is a rename. A trash on another drive than the old place (only other programs do that, on Linux) gives a problem.
+- After a cut in the moment of putting back, the little note in the trash can stay. It is harmless.
+- Continuing a cut *copy* that had chosen "Name (2)" asks about the name again. A move remembers.
+- A deletion for good that is cut continues with what is left; there is no undo for it.
+
+## Tests
+
+xunit.v3, an executable. The usual run takes about a minute. `StepTests` do each kind of work again and again, and each time another
+step fails, is the last one before the app is killed (before and after the step), or loses the drive. `RandomTests` do random work with
+random faults: every file has its own content, and none may be gone unless a question said so. `KillTests` really kill a child process.
+
+| Variable | |
+|---|---|
+| `ODDEXPLORER_ROUNDS=100` | longer: every step instead of every third, 100,000 files, more random worlds |
+| `ODDEXPLORER_SEED=n` | repeats a random run (the message of a failure has the number) |
+| `ODDEXPLORER_SPEED=1` | the numbers below |
+| `ODDEXPLORER_TEST_TRASH=1` | uses the real trash: only where nobody lives |
+
+Run the long random test after every change in `Worker`, `Recovery` or `FileJobs`. It found what no other test did: the second of two files
+with one name replacing the first on a drive without a trash.
+
+## Speeds
+
+To be measured again (`ODDEXPLORER_SPEED=1`), after the last changes.

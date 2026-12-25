@@ -8,6 +8,8 @@ public enum JobKind
     /// <summary>To the Recycle Bin or Trash.</summary>
     Delete,
     DeleteForever, Rename, New, Link, Undo, Redo,
+    /// <summary>Out of the trash, to where it was.</summary>
+    Restore,
 }
 
 public enum JobState
@@ -170,6 +172,8 @@ public sealed class Job
     internal List<Item> NotDone { get; set; } = [];
     /// <summary>Folders at the target that were made, or that somebody agreed to merge into, in an earlier run of the same work. true: made, with all below.</summary>
     internal Dictionary<string, bool> Accepted { get; init; } = [];
+    /// <summary>What earlier runs of this work have put in its place. A file that only looks the same was there before, and is somebody's own.</summary>
+    internal HashSet<string> Arrived { get; init; } = [];
     /// <summary>What an interrupted run had done already, so that Undo covers both.</summary>
     internal List<Done> Before { get; init; } = [];
     internal ReadOnlyMemory<byte>? NewContent { get; init; }
@@ -183,6 +187,8 @@ public sealed class Job
     internal List<string> EmptyFolders { get; set; } = [];
     /// <summary>The drives it works on; null: it is one of the quick jobs, or that is not known yet.</summary>
     internal HashSet<ulong>? Drives { get; set; }
+    /// <summary>For Undo and Redo: the step may not be changed any more, the work on it goes on.</summary>
+    internal bool HasBegun { get; set; }
     internal long Turn { get; set; }
     internal bool HasDrives { get; set; }
     /// <summary>The file of the interrupted job that this one takes over.</summary>

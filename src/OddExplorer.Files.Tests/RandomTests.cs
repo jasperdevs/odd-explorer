@@ -180,7 +180,7 @@ public class RandomTests
             string what = string.Join(", ", some.Select(Short));
             JobOptions? options = _random.Next(4) == 0 ? new JobOptions(Choice.KeepBoth) : null;
             var jobs = _bench.Jobs;
-            switch (_random.Next(12))
+            switch (_random.Next(13))
             {
                 case 0 or 1: Story.Add($"copy {what} to {Short(to)}"); return jobs.Copy(some, to, options);
                 case 2 or 3 or 4: Story.Add($"move {what} to {Short(to)}"); return jobs.Move(some, to, options);
@@ -194,6 +194,11 @@ public class RandomTests
                     Story.Add($"rename {string.Join(", ", many.Select(m => Short(m.p) + " to " + m.Item2))}");
                     return jobs.RenameMany(many);
                 case 9 or 10: Story.Add($"undo {jobs.NextUndo}"); return jobs.Undo();
+                case 11:
+                    var items = new FreedesktopTrash(Disk.Real, _bench.Temp["_trash"], true).List().Where(_ => _random.Next(3) == 0).Take(3).ToList();
+                    if (items.Count == 0) return null;
+                    Story.Add($"put back {string.Join(", ", items.Select(t => Short(t.From)))}");
+                    return jobs.Restore(items);
                 default: Story.Add($"redo {jobs.NextRedo}"); return jobs.Redo();
             }
         }

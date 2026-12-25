@@ -77,6 +77,10 @@ public enum ProblemKind
     /// <summary>The content is in the cloud, and nobody said that it may be downloaded.</summary>
     OnlineOnly,
     Other,
+    /// <summary>Undo or "put back": the trash was emptied, or somebody took it out of there.</summary>
+    NotInTrash,
+    /// <summary>"Put back": the trash does not say where it was.</summary>
+    PlaceUnknown,
 }
 
 /// <summary>What did not work with one file, and why. Job.Retry tries exactly these again.</summary>

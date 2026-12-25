@@ -29,6 +29,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             case JobKind.Rename: RenameAll([.. job.Work.Select(w => new Renamer(w.Source, Paths.Join(Paths.Parent(w.Source)!, w.Name!), w))]); break;
             case JobKind.New: MakeNew(job.Work[0]); break;
             case JobKind.Link: MakeLinks(); break;
+            case JobKind.Restore: PutBack(); break;
             case JobKind.Undo or JobKind.Redo: TakeBack(job.Step!); break;
         }
     }
@@ -135,7 +136,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         if (_trash.Works(target))
         {
             journal.AboutToTrash(target);
-            if (_trash.Put(target) is { } item) { Record(new Done(Did.Trashed, target, item.Path)); return new Away(item, null, target, old); }
+            if (_trash.Put(target) is { } item) { Record(Done.Trashed(target, item)); return new Away(item, null, target, old); }
             // Whoever said "replace" counted on the trash. That it did not work this time must not make it final.
             if (!_replaceForGood)
             {
@@ -225,23 +226,25 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             {
                 var info = _disk.Need(item.Source);
                 if (forever) { DeleteTree(item.Source, info.Entry, item); continue; }
-                if (_trash.Works(item.Source))
+                bool works = _trash.Works(item.Source);
+                if (works)
                 {
                     journal.AboutToTrash(item.Source);
                     if (_trash.Put(item.Source) is { } trashed)
                     {
-                        Record(new Done(Did.Trashed, item.Source, trashed.Path));
+                        Record(Done.Trashed(item.Source, trashed));
                         job.Progress(1, 0);
                         continue;
                     }
                 }
+                // "For all" was said about things that have no trash. When the trash only failed for this one, that is another question.
                 var choice = forAll ?? Choice.Skip;
-                if (forAll == null)
+                if (forAll == null || works)
                 {
                     int more = items.Skip(i + 1).Count(o => !Works(o.Source));
                     var reply = job.Ask(new Question(QuestionKind.CannotTrash, info.Entry, item.Source, null, null, null, more));
                     choice = reply.Choice == Choice.Continue ? Choice.Continue : Choice.Skip;
-                    if (reply.ForAll) forAll = choice;
+                    if (reply.ForAll && !works) forAll = choice;
                 }
                 if (choice == Choice.Continue)
                 {
@@ -290,6 +293,48 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         if (all) job.Progress(1, 0);
         if (all && isTop) Record(new Done(Did.Final, path));
         return all;
+    }
+
+    // ---- Put back ----
+
+    private void PutBack()
+    {
+        job.SetState(JobState.Running);
+        for (int i = 0; i < job.Work.Count; i++)
+        {
+            var item = job.Work[i];
+            _rest = job.Work.Skip(i);
+            job.Check();
+            string path = item.ToFolder == null ? item.Source : Paths.Join(item.ToFolder, item.Name!);
+            job.CurrentPath = path;
+            try
+            {
+                if (_disk.Look(item.Source) is not { } info) throw new DiskException(ProblemKind.NotInTrash, 0, path);
+                if (item.ToFolder == null) throw new DiskException(ProblemKind.PlaceUnknown, 0, path);
+                NeedFolder(item.ToFolder);
+                while (true)
+                {
+                    string to = Paths.Join(item.ToFolder, Names.Free(_disk, item.ToFolder, item.Name!, info.Entry.IsFolder, null));
+                    try { TakeOut(item.Source, item.ToFolder, info, to); break; }
+                    catch (DiskException e) when (e.Kind == ProblemKind.Exists) { }   // taken since the look: the next number
+                }
+                job.Progress(1, 0);
+            }
+            catch (IOException e) { Fail(e, path, item); }
+        }
+        _rest = [];
+    }
+
+    /// <summary>Out of the trash, and written down so that it can go there again.</summary>
+    private void TakeOut(string item, string from, Info info, string to)
+    {
+        journal.AboutToRestore(item, to, info);
+        _trash.Restore(new TrashedItem(item, from, default, info.Entry with { Name = Paths.Name(to) }), to);
+        // It is back, also when it cannot be read right now. Undo leaves it alone then.
+        Digest digest = default;
+        try { digest = Digest.Of(_disk, to) ?? default; } catch (DiskException) { }
+        Record(new Done(Did.Restored, item, to, digest));
+        job.AddResult(to);
     }
 
     // ---- New ----
@@ -498,6 +543,9 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         job.SetState(JobState.Counting);
         // First only looking. When one part cannot be taken back safely, nothing is touched.
         bool dead = false, hasFinal = false;
+        // Each deleted thing can come back without the others. What is not in the trash any more must not keep the rest there.
+        bool onlyDeleted = step.Actions.All(a => a.What is Did.Trashed or Did.Back or Did.Final or Did.Emptied);
+        var lost = new HashSet<int>();
         for (int i = step.Actions.Count - 1; i >= 0; i--)
         {
             job.Check();
@@ -508,19 +556,25 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
                 var kind = done.What switch
                 {
                     Did.Made => MadeTrouble(done),
-                    Did.Trashed or Did.Moved or Did.Renamed or Did.Carried => _disk.Look(at) == null ? ProblemKind.Gone : null,
+                    Did.Restored => MadeTrouble(done with { Path = at }),
+                    Did.Trashed => _disk.Look(at) is { } there && (done.Time == 0 || there.Modified == done.Time) ? null : ProblemKind.NotInTrash,
+                    Did.Moved or Did.Renamed or Did.Carried => _disk.Look(at) == null ? ProblemKind.Gone : null,
                     _ => (ProblemKind?)null,
                 };
                 if (done.What == Did.Final) { hasFinal = true; job.Add(new Problem(done.Path, ProblemKind.CannotTrash) { IsNote = true }); }
                 if (kind is not { } why) continue;
                 // Its folder got another name later in the same job, and will have the old one again when it is its turn.
                 if (why == ProblemKind.Gone && step.Actions.Skip(i + 1).Any(a => a.Other != null && at.StartsWith(a.Path + Paths.Separator, StringComparison.Ordinal))) continue;
+                // Something else came back into it later in the same job, and goes first.
+                if (done.What == Did.Restored && step.Actions.Skip(i + 1).Any(a => a.What == Did.Restored && a.Other!.StartsWith(at + Paths.Separator, StringComparison.Ordinal))) continue;
+                // It made room for the next one later in the same job, and comes back first.
+                if (step.Actions.Skip(i + 1).Any(a => a.What is Did.Trashed or Did.Final && a.Path == at)) continue;
                 job.Add(new Problem(done.What == Did.Trashed ? done.Path : at, why));
-                dead = true;
+                if (onlyDeleted) lost.Add(i); else dead = true;
             }
             catch (DiskException e) { job.Add(Explain(e, at)); StepIsDead = false; return; }
         }
-        if (dead) { StepIsDead = true; return; }
+        if (dead || lost.Count > 0 && !step.Actions.Where((a, i) => a.What == Did.Trashed && !lost.Contains(i)).Any()) { StepIsDead = true; return; }
         if (hasFinal && step.Actions.All(a => a.What == Did.Final)) { StepIsDead = true; return; }
 
         job.Items = step.Actions.Count;
@@ -529,6 +583,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         {
             job.Check();
             var done = step.Actions[i];
+            if (lost.Contains(i)) { Undone.Add(i); journal.Undid(i); continue; }   // said above, once
             job.CurrentPath = done.Path;
             int problems = job.Problems.Count;
             try
@@ -536,6 +591,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
                 switch (done.What)
                 {
                     case Did.Made: TrashMade(done); break;
+                    case Did.Restored: TrashMade(done with { Path = done.Other! }); break;
                     case Did.Trashed: Restore(done); break;
                     case Did.Moved: MoveBack(done); break;
                     case Did.Emptied: if (_disk.MakeFolder(done.Path)) Record(new Done(Did.Refilled, done.Path)); break;
@@ -560,7 +616,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             job.Progress(1, 0);
         }
         // Trying again would only say the same, for ever, and older steps could not be reached.
-        StepIsDead = Undone.Count == 0 && job.Problems.All(p => p.Kind is ProblemKind.Gone or ProblemKind.Changed or ProblemKind.CannotTrash or ProblemKind.Exists);
+        StepIsDead = Undone.Count == 0 && job.Problems.All(p => p.Kind is ProblemKind.Gone or ProblemKind.NotInTrash or ProblemKind.Changed or ProblemKind.CannotTrash or ProblemKind.Exists);
     }
 
     /// <summary>null: it is exactly as it was made.</summary>
@@ -572,7 +628,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         if (_trash.Works(done.Path))
         {
             journal.AboutToTrash(done.Path);
-            if (_trash.Put(done.Path) is { } item) { Record(new Done(Did.Trashed, done.Path, item.Path)); return; }
+            if (_trash.Put(done.Path) is { } item) { Record(Done.Trashed(done.Path, item)); return; }
         }
         var entry = _disk.Need(done.Path).Entry;
         var reply = job.Ask(new Question(QuestionKind.CannotTrash, entry, done.Path, null, null, null, 0));
@@ -583,13 +639,12 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
 
     private void Restore(Done done)
     {
-        var entry = _disk.Need(done.Other!).Entry with { Name = Paths.Name(done.Path) };
+        var info = _disk.Need(done.Other!);
+        var entry = info.Entry with { Name = Paths.Name(done.Path) };
         string? to = FreePlace(done.Other!, entry, done.Path);
         if (to == null) return;
         NeedFolder(Paths.Parent(to));
-        _trash.Restore(new TrashedItem(done.Other!, done.Path, default, entry), to);
-        RecordMade(to);
-        job.AddResult(to);
+        TakeOut(done.Other!, done.Path, info, to);
     }
 
     private void MoveBack(Done done)
@@ -617,7 +672,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
                 if (!_trash.Works(to)) throw new DiskException(ProblemKind.CannotTrash, 0, to);
                 journal.AboutToTrash(to);
                 if (_trash.Put(to) is not { } item) throw new DiskException(ProblemKind.CannotTrash, 0, to);
-                Record(new Done(Did.Trashed, to, item.Path));
+                Record(Done.Trashed(to, item));
                 return to;
             }
             if (reply.Choice != Choice.KeepBoth) return null;

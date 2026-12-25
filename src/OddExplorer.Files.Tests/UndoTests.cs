@@ -2,6 +2,173 @@ namespace OddExplorer.Files.Tests;
 
 public class UndoTests
 {
+    private static IReadOnlyList<TrashedItem> InTrash(Bench bench, params string[] names) => [.. names.Select(n => bench.Trash.List().Single(t => t.From == bench.Temp[n]))];
+
+    [Fact]
+    public void Things_are_put_back_from_the_trash_and_go_there_again()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("d/a", "A"); temp.File("d/e/b", "B"); temp.File("c", "C"); temp.File("x", "X");
+        var first = bench.Tree();
+        bench.Fine(bench.Jobs.Delete([temp["d/a"]]));
+        bench.Fine(bench.Jobs.Delete([temp["d"], temp["c"]]));
+        temp.File("c", "another");
+        var changed = bench.Tree();
+        // What was in the folder comes last in the list, and still finds its folder.
+        var job = bench.Fine(bench.Jobs.Restore([.. InTrash(bench, "d/a", "d", "c")]));
+        Assert.Equal(JobKind.Restore, job.Kind);
+        Assert.Equal([temp["c (2)"], temp["d"], temp["d/a"]], job.Results.Order());
+        Assert.Equal(("A", "B", "C", "another"), (temp.Text("d/a"), temp.Text("d/e/b"), temp.Text("c (2)"), temp.Text("c")));
+        Assert.Equal((JobKind.Restore, 3), (bench.Jobs.NextUndo!.Kind, bench.Jobs.NextUndo.Count));
+        bench.Restart();
+        bench.Fine(bench.Jobs.Undo());
+        Assert.Equal(changed, bench.Tree());
+        Assert.Equal(3, bench.Trash.List().Count);
+        bench.Restart();
+        bench.Fine(bench.Jobs.Redo());
+        Assert.Equal("C", temp.Text("c (2)"));
+        bench.Fine(bench.Jobs.Undo());
+        // The deletions below it know where their things are now.
+        File.Delete(temp["c"]);
+        bench.Fine(bench.Jobs.Undo());
+        bench.Fine(bench.Jobs.Undo());
+        Assert.Equal(first, bench.Tree());
+        Assert.Null(bench.Jobs.NextUndo);
+        bench.Fine(bench.Jobs.Redo());
+        bench.Fine(bench.Jobs.Redo());
+        Assert.Equal(["x"], bench.Tree().Keys);
+    }
+
+    [Fact]
+    public void A_deletion_whose_things_were_put_back_needs_no_undo_any_more()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("a", "A"); temp.File("b", "B"); temp.File("c", "C");
+        bench.Fine(bench.Jobs.Rename(temp["c"], "d"));
+        bench.Fine(bench.Jobs.Delete([temp["a"], temp["b"]]));
+        bench.Fine(bench.Jobs.Restore(InTrash(bench, "a")));
+        File.WriteAllText(temp["a"], "changed since");
+        // Putting back cannot be undone any more, and says why.
+        var job = bench.Run(bench.Jobs.Undo()!);
+        Assert.Equal(ProblemKind.Changed, Assert.Single(job.Problems).Kind);
+        Assert.Equal("changed since", temp.Text("a"));
+        // The deletion brings back only what is still in the trash, and has nothing to say about the other.
+        Assert.Equal(JobKind.Delete, bench.Jobs.NextUndo!.Kind);
+        bench.Restart();
+        bench.Fine(bench.Jobs.Undo());
+        Assert.Equal(("changed since", "B"), (temp.Text("a"), temp.Text("b")));
+
+        // And when nothing is left to do in it, it goes.
+        bench.Fine(bench.Jobs.Delete([temp["b"]]));
+        bench.Fine(bench.Jobs.Restore(InTrash(bench, "b")));
+        File.WriteAllText(temp["b"], "changed too");
+        bench.Run(bench.Jobs.Undo()!);
+        Assert.Equal(JobKind.Rename, bench.Jobs.NextUndo!.Kind);
+        bench.Fine(bench.Jobs.Undo());
+        Assert.Equal("C", temp.Text("c"));
+    }
+
+    [Fact]
+    public void The_same_name_may_go_to_the_trash_and_come_back_twice()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("a", "A");
+        for (int i = 0; i < 2; i++)
+        {
+            bench.Fine(bench.Jobs.Delete([temp["a"]]));
+            bench.Fine(bench.Jobs.Restore(InTrash(bench, "a")));
+        }
+        for (int i = 0; i < 4; i++) { bench.Fine(bench.Jobs.Undo()); Assert.Equal(i % 2 == 1, temp.Has("a")); }
+        Assert.Null(bench.Jobs.NextUndo);
+        for (int i = 0; i < 4; i++) { bench.Fine(bench.Jobs.Redo()); Assert.Equal(i % 2 == 1, temp.Has("a")); }
+        Assert.Equal("A", temp.Text("a"));
+    }
+
+    [Fact]
+    public void Putting_back_says_what_it_cannot_do()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("a", "A"); temp.File("b", "B"); temp.File("c", "C");
+        bench.Fine(bench.Jobs.Delete([temp["a"], temp["b"], temp["c"]]));
+        var items = InTrash(bench, "a", "b", "c");
+        bench.Trash.Remove(items[1]);
+        var job = bench.Run(bench.Jobs.Restore([items[0] with { From = null }, items[1], items[2]]));
+        Assert.Equal(JobState.DoneWithProblems, job.State);
+        Assert.Equal([ProblemKind.NotInTrash, ProblemKind.PlaceUnknown], job.Problems.Select(p => p.Kind).Order());
+        Assert.Equal("C", temp.Text("c"));
+        Assert.Equal([temp["c"]], job.Results);
+        Assert.True(File.Exists(items[0].Path));
+    }
+
+    [Fact]
+    public void Undo_after_the_trash_was_emptied()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("x", "X"); temp.File("a", "A"); temp.File("b", "B"); temp.File("new/r", "new"); temp.File("to/r", "old");
+        bench.Fine(bench.Jobs.Rename(temp["x"], "y"));
+        bench.Fine(bench.Jobs.Copy([temp["new/r"]], temp["to"], new JobOptions(Choice.Replace)));
+        bench.Fine(bench.Jobs.Delete([temp["a"], temp["b"]]));
+        bench.Trash.Remove(InTrash(bench, "a")[0]);
+        // One is gone for good; that is no reason to keep the other one in the trash.
+        var job = bench.Run(bench.Jobs.Undo()!);
+        var problem = Assert.Single(job.Problems);
+        Assert.Equal((ProblemKind.NotInTrash, temp["a"]), (problem.Kind, problem.Path));
+        Assert.Equal("B", temp.Text("b"));
+        bench.Trash.Empty();
+        // The old file cannot come back, so the new one stays. The next Undo is about the step before it.
+        job = bench.Run(bench.Jobs.Undo()!);
+        Assert.Equal((ProblemKind.NotInTrash, temp["to/r"]), (job.Problems[0].Kind, job.Problems[0].Path));
+        Assert.Equal("new", temp.Text("to/r"));
+        bench.Fine(bench.Jobs.Undo());
+        Assert.Equal("X", temp.Text("x"));
+        Assert.Null(bench.Jobs.NextUndo);
+    }
+
+    [Fact]
+    public void Another_file_that_got_the_same_name_in_the_trash_is_not_taken_for_the_old_one()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        temp.File("a", "A", new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc)); temp.File("d/a", "other", new DateTime(2021, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        bench.Fine(bench.Jobs.Delete([temp["a"]]));
+        bench.Trash.Empty();
+        var other = bench.Trash.Put(temp["d/a"])!;   // by another program
+        var job = bench.Run(bench.Jobs.Undo()!);
+        Assert.Equal(ProblemKind.NotInTrash, Assert.Single(job.Problems).Kind);
+        Assert.False(temp.Has("a"));
+        Assert.True(File.Exists(other.Path));
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void Going_on_does_not_take_a_new_file_that_has_an_old_name(bool forever)
+    {
+        for (int cut = 1; cut < 60; cut++)
+        {
+            using var bench = new Bench();
+            var temp = bench.Temp;
+            bench.Jobs.Ready.Wait();
+            temp.File("a", "A"); temp.File("b", "B");
+            bench.Disk.StepCount = 0; bench.Disk.CutAt = cut;
+            bench.Run(bench.Jobs.Delete([temp["a"], temp["b"]], forever), _ => Choice.Continue);
+            bench.Restart();
+            bool between = !temp.Has("a") && temp.Has("b") && bench.Jobs.Interrupted.Count > 0;
+            if (between)
+            {
+                temp.File("a", "somebody made a new one");
+                bench.Run(bench.Jobs.Interrupted[0].Continue(), _ => Choice.Continue);
+                Assert.Equal("somebody made a new one", temp.Text("a"));
+                Assert.False(temp.Has("b"));
+                return;
+            }
+        }
+        Assert.Fail("It never stopped between the two");
+    }
+
     [Fact]
     public void Undo_and_redo_of_everything_also_after_a_restart()
     {
@@ -144,7 +311,7 @@ public class UndoTests
         // An empty trash means that a deletion cannot be taken back, and it says so.
         bench.Fine(bench.Jobs.Delete([a]));
         bench.Trash.Empty();
-        Assert.Equal(ProblemKind.Gone, Assert.Single(bench.Run(bench.Jobs.Undo()!).Problems).Kind);
+        Assert.Equal(ProblemKind.NotInTrash, Assert.Single(bench.Run(bench.Jobs.Undo()!).Problems).Kind);
     }
 
     [Fact]

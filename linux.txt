@@ -1,23 +1,8 @@
-20261225-131926
-key Alt+F4
+20261225-132005
+move 300 200
 wait 500
-start
-wait 1500
-key Ctrl+,
-wait 900
-click 1002 515
-wait 300
-key Ctrl+Alt+K
-wait 500
-key Esc
-wait 600
-key Ctrl+Alt+K
-wait 1200
-type garden
-wait 700
-move 500 330
-wait 1500
-key Down
-wait 200
-key Esc
-wait 300
+shell ps -eo pid,etimes,stat,pcpu,nlwp,args | grep -i "app/OddExp" | grep -v grep | cut -c1-200
+shell for p in $(pidof OddExplorer); do echo "== $p"; cat /proc/$p/wchan; for t in $(ls /proc/$p/task | head -3); do echo "$t $(cat /proc/$p/task/$t/comm) $(cut -d' ' -f3,14,15 /proc/$p/task/$t/stat)"; done; done
+shell sleep 2; for p in $(pidof OddExplorer); do ps -L -p $p -o tid,pcpu,time,comm --sort=-pcpu | head -8; done
+shell find ~/.local/share ~/.config ~/.cache -iname "*oddexplorer*" -maxdepth 2 2>/dev/null; find ~ -path "*OddExplorer*" -name "*.log" -mmin -30 2>/dev/null | head
+shell xdotool getactivewindow; xdotool search --onlyvisible --name OddExplorer; ls ~/Files/Mixed/"Folder 07"

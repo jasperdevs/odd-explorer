@@ -1,4 +1,24 @@
-20261225-170744
-wait 200
-shell "src $((ls Mv/pics -ea 0).Count) dst $((ls D:/in/pics -ea 0).Count)"; foreach($f in 'after','after2'){ if(Test-Path $HOME/$f.txt){ "$f " + ((Get-FileHash $HOME/$f.txt).Hash -eq (Get-FileHash $HOME/before.txt).Hash) } else {"$f none"} }
-wait 200
+20261225-170939
+key Ctrl+L
+type C:\Users\runneradmin\Files\Photos
+key Enter
+key Ctrl+2
+wheel 700 500 -20
+wait 1500
+key Ctrl+Shift+6
+wheel 700 500 5 Ctrl
+key End
+wheel 700 500 -10 Ctrl
+key Ctrl+3
+key Ctrl+4
+key Ctrl+1
+shell mkdir Live | Out-Null
+key Ctrl+L
+type C:\Users\runneradmin\Files\Live
+key Enter
+shell 'a' | Set-Content Live/a.txt; mkdir Live/dir | Out-Null; 'b' | Set-Content Live/b.txt
+wait 500
+shell Rename-Item Live/a.txt z.txt; Remove-Item Live/b.txt; 'a much longer text' | Set-Content Live/z.txt
+wait 500
+shell Remove-Item -r Live
+wait 700

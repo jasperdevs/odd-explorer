@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
       file_rounds:
-        description: With only_copying, and instead of it: rounds of the long test of the file jobs. 0 is off
+        description: 'Rounds of the long test of the file jobs, which then runs instead of the copying. Together with only_copying. 0 is off'
         default: '0'
 
 permissions:

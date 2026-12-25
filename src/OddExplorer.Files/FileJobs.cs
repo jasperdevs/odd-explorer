@@ -180,6 +180,15 @@ public sealed class FileJobs : IAsyncDisposable
         return Start(JobKind.Compress, [.. sources.Select(s => new Item(Paths.Full(s), folder, name))]);
     }
     /// <summary>
+    /// Into a ZIP file that is there. A new one is written beside it and checked, and only then the old one goes to the trash. Names that are in it
+    /// already are asked about like in a copy, and Undo brings the old one back.
+    /// </summary>
+    public Job AddToZip(IReadOnlyList<string> sources, string zipPath, JobOptions? options = null)
+    {
+        zipPath = NoRoot(zipPath);
+        return Start(JobKind.AddToZip, [.. sources.Select(s => new Item(Paths.Full(s), Paths.Parent(zipPath), Paths.Name(zipPath)))], options);
+    }
+    /// <summary>
     /// Everything in these ZIP files, each into a new folder with its name; when there is only one thing in it, that alone. A name that is taken
     /// becomes "Name (2)", unless the options say something else.
     /// </summary>
@@ -283,7 +292,7 @@ public sealed class FileJobs : IAsyncDisposable
             return TakeStep(job.Kind, job.Step.Name) ?? job;
         }
         // What failed in an archive fails again by itself. A new try is all of it once more, under a new name.
-        var work = job.Kind is JobKind.Compress or JobKind.Extract ? job.Work : job.Problems.Where(p => p.Again != null).Select(p => p.Again!).Concat(job.NotDone).Distinct().ToList();
+        var work = job.Kind is JobKind.Compress or JobKind.Extract or JobKind.AddToZip ? job.Work : job.Problems.Where(p => p.Again != null).Select(p => p.Again!).Concat(job.NotDone).Distinct().ToList();
         return Start(new Job(this, job.Kind, work, job.Options)
         {
             Confirmed = job.Confirmed, SameIsArrived = true, Accepted = job.Accepted, Arrived = job.Arrived, EmptyFolders = [.. job.EmptyFolders], NewContent = job.NewContent, TakesOver = job.TakesOver,
@@ -375,7 +384,7 @@ public sealed class FileJobs : IAsyncDisposable
             if (one.What == Did.Carried) places[one.Path] = one.Other!; else if (one is { What: Did.Made, From: { } from }) places[from] = one.Path;
         for (int i = 0; i < left.Count; i++)
             if (places.TryGetValue(left[i].Source, out string? place)) left[i] = left[i] with { ToFolder = Paths.Parent(place), Name = Paths.Name(place) };
-        if (step.Kind == JobKind.Compress && step.Actions.Count > 0) left = [];
+        if (step.Kind is JobKind.Compress or JobKind.AddToZip && step.Actions.Any(a => a.What is Did.Made or Did.Final)) left = [];
         // One that came out completely is there under one name.
         if (step.Kind == JobKind.Extract) left = [.. step.Work.Where(w => w.Name != null || !step.Actions.Any(a => a.What == Did.Made && a.From == w.Source))];
         return Start(new Job(this, step.Kind, left, new JobOptions()) { SameIsArrived = true, Accepted = step.Folders, Arrived = Targets(step.Actions), Before = step.Actions, Continues = step, TakesOver = step.TakesOver });

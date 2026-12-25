@@ -55,6 +55,7 @@ class FileJobs(FileJobsOptions options) : IAsyncDisposable       // DisposeAsync
     Job Copy(IReadOnlyList<string> sources, string toFolder, JobOptions? options = null)
     Task LetGo(string folder)                                    // before ejecting: what was copied there is written, and nothing there is read back any more
     Job Compress(IReadOnlyList<string> sources, string toFolder, string name)   // a taken name gets a number
+    Job AddToZip(IReadOnlyList<string> sources, string zipPath, JobOptions? options = null)   // Results: the ZIP file. Questions as in Copy; TargetPath is then the ZIP file and the way in it
     Job Extract(IReadOnlyList<string> archives, string? toFolder = null, JobOptions? options = null)        // null: beside each. More than one thing in it: a folder of its own
     Job Extract(string archive, IReadOnlyList<string> inside, string toFolder, JobOptions? options = null)   // some of it ("d/a"), as if copied out of a folder
     Job Arrive(IReadOnlyList<string> staged, string toFolder, JobOptions? options = null)   // files that a drop has written into a hidden folder at the target:
@@ -84,7 +85,7 @@ class Job                                                        // every proper
     bool IsChecking; Task Checked     // a copy is Done when all files have their names. Behind it the disk is still written, and on another drive the copy is read back. If that
                                       // finds something, the job becomes DoneWithProblems after all. Checked ends when it is over (or at once); a command that exits should wait for it
     void Pause(); void Resume(); void Cancel(); void Skip(); Job Retry()
-enum JobKind { Copy, Move, Delete, DeleteForever, Rename, New, Link, Undo, Redo, Restore, Compress, Extract }
+enum JobKind { Copy, Move, Delete, DeleteForever, Rename, New, Link, Undo, Redo, Restore, Compress, Extract, AddToZip }
 enum JobState { Waiting, Counting, Running, Paused, NeedsAnswer, Checking, Done, DoneWithProblems, Canceled }
 record JobOptions(Choice? IfExists = null, bool Verify = true)
 record Problem(string Path, ProblemKind Kind, string? LockedBy = null, string? Detail = null) { bool IsNote }   // IsNote: done, but something could not be kept

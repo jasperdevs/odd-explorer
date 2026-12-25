@@ -14,6 +14,8 @@ public enum JobKind
     Compress,
     /// <summary>Out of a ZIP file.</summary>
     Extract,
+    /// <summary>Into a ZIP file that is there.</summary>
+    AddToZip,
 }
 
 public enum JobState

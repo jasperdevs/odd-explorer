@@ -65,6 +65,20 @@ When it is done:
 being copied again, and counts as new: Undo puts it into the trash. On another drive it is copied like anything else. The journal has a
 line `Q` for it, so that a continued job knows it too.
 
+## ZIP files
+
+.NET packs and unpacks; what makes it safe is around it (`Zip.cs`, `Worker.Zip.cs`, `Worker.Zip.Add.cs`, `ZipFolder.cs`).
+
+- **Compress** writes a hidden part, flushes it, reads it back and unpacks all of it once. It also compares the head of each file with the
+  list at the end (`CheckHeads`): .NET reads over damage there, other programs do not.
+- **Extract** unpacks into a hidden folder in the target, and then it goes on like `Arrive`. Names with `..` are refused, a file may not be longer
+  than the archive says, its check number has to agree, and links come last and may only lead to something inside.
+- **AddToZip** never changes the archive. The new one gets the new files first, then the packed bytes of the old ones as they are, then one list for
+  both. All of it is compared after reading it back, and only then the old one is put away like any replaced file. What was replaced takes no
+  room. A file that could not be read replaces nothing. On a drive without a trash the old one is gone afterwards, and then there is no Undo:
+  it would take away the only copy of what was in it.
+- Not possible: archives with a password, archives in several files, and adding to one with something in front that its numbers do not count.
+
 ## The trash
 
 Things go to the trash together (`ITrash.PutAll`): the shell of Windows needs 15 to 90 ms to begin and end one job of its own, but only

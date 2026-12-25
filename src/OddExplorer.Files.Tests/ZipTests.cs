@@ -282,19 +282,112 @@ public class ZipTests
         }
     }
 
-    /// <summary>Killed at any step, before it or right after it: the archive and the files are whole, nothing half made is left, and it can go on or be taken back.</summary>
-    [Theory, InlineData(true), InlineData(false)]
-    public void May_be_killed_at_any_step(bool packs)
+    /// <summary>The old packed bytes stay as they are, also what this library does not understand, and nothing is lost when something goes wrong.</summary>
+    [Fact]
+    public void Adds_to_one_that_is_there()
     {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        string zip = Make(temp, "z.zip", ("a.txt", "old a"), ("D/b", "old b"), ("D/c", "old c"), ("gone", new string('g', 40_000)), ("last", "old last"));
+        using (var archive = ZipFile.Open(zip, ZipArchiveMode.Update)) archive.Comment = "a note";
+        // Something in front, as in a file that unpacks itself: its numbers count from the beginning of the file.
+        temp.File("x/a.txt", "new a", When); temp.File("x/d/b", "new b", When); temp.File("x/d/e/f", "F", When); temp.File("x/gone", "small", When); temp.File("x/new", new string('n', 9000), When);
+        byte[] before = File.ReadAllBytes(zip);
+        string[] sources = [temp["x/a.txt"], temp["x/d"], temp["x/gone"], temp["x/new"]];
+        var job = bench.Fine(bench.Jobs.AddToZip(sources, zip), q => q.Kind == QuestionKind.FolderExists ? Choice.Merge : Path.GetFileName(q.SourcePath) == "b" ? Choice.KeepBoth : Choice.Replace);
+        Assert.Equal((JobKind.AddToZip, job.Bytes, job.Items), (job.Kind, job.BytesDone, job.ItemsDone));
+        Assert.Equal([zip], job.Results);
+        Assert.Equal(4, bench.Asked.Count);
+        var now = Read(zip);
+        Assert.Equal(["D/b", "D/b (2)", "D/c", "D/e/", "D/e/f", "a.txt", "gone", "last", "new"], now.Keys);
+        Assert.Equal(("old b", "new b", "old c", "F", "new a", "small", "old last"), (now["D/b"], now["D/b (2)"], now["D/c"], now["D/e/f"], now["a.txt"], now["gone"], now["last"]));
+        using (var archive = ZipFile.OpenRead(zip)) Assert.Equal("a note", archive.Comment);
+        Assert.True(new FileInfo(zip).Length < 1500, "What was replaced takes no room");
+        temp.NoLeftovers();
+        bench.Restart();
+        bench.Fine(bench.Jobs.Undo());
+        Assert.Equal(before, File.ReadAllBytes(zip));
+
+        // One that cannot be read leaves the old one in it. Damage on the way, or a cancel, leaves all of it.
+        bench.Disk.Fault = (step, path) => step == "open" && path == temp["x/a.txt"] ? new DiskException(ProblemKind.NoAccess, 5, path) : null;
+        job = bench.Run(bench.Jobs.AddToZip([temp["x/a.txt"], temp["x/new"]], zip, new JobOptions(Choice.Replace)));
+        Assert.Equal(ProblemKind.NoAccess, Assert.Single(job.Problems).Kind);
+        Assert.Equal("old a", Read(zip)["a.txt"]);
+        bench.Fine(bench.Jobs.Undo());
+        bench.Disk.Fault = null;
+        string[] wanted = [.. bench.Run(bench.Jobs.AddToZip(sources, zip, new JobOptions(Choice.Replace))).Results.SelectMany(Read).Select(f => f.Key + f.Value)];
+        bench.Fine(bench.Jobs.Undo());
+        // Any damaged byte is found, or it was in a place that is written over later.
+        int found = 0;
+        for (int at = 0; at < 1100; at += 9)
+        {
+            int until = at;
+            bench.Disk.Spoil = (_, _, data) => { if (until >= 0 && until < data.Length) data[until] ^= 0x10; until -= data.Length; };
+            job = bench.Run(bench.Jobs.AddToZip(sources, zip, new JobOptions(Choice.Replace)));
+            bench.Disk.Spoil = null;
+            if (job.State == JobState.Done) { Assert.True(wanted.SequenceEqual(Read(zip).Select(f => f.Key + f.Value)), $"byte {at}"); bench.Fine(bench.Jobs.Undo()); }
+            else { found++; Assert.Equal(ProblemKind.CheckFailed, Assert.Single(job.Problems).Kind); }
+            Assert.True(before.SequenceEqual(File.ReadAllBytes(zip)), $"byte {at}");
+        }
+        Assert.InRange(found, 60, 122);
+        using (var known = new ManualResetEventSlim())
+        {
+            bench.Disk.Fault = (step, _) => { if (step == "write") { known.Wait(); job.Cancel(); } return null; };
+            job = bench.Jobs.AddToZip(sources, zip, new JobOptions(Choice.Replace));
+            known.Set();
+            Assert.Equal(JobState.Canceled, bench.Run(job).State);
+            bench.Disk.Fault = null;
+        }
+        Assert.Equal(before, File.ReadAllBytes(zip));
+        temp.NoLeftovers();
+        // Not into itself, not into what is no archive.
+        temp.File("no.zip", "hello");
+        Assert.Equal(ProblemKind.Damaged, Assert.Single(bench.Run(bench.Jobs.AddToZip(sources, temp["no.zip"])).Problems).Kind);
+        Assert.Equal(ProblemKind.IntoItself, Assert.Single(bench.Run(bench.Jobs.AddToZip([zip], zip)).Problems).Kind);
+        Assert.Equal(("hello", before.Length), (temp.Text("no.zip"), (int)new FileInfo(zip).Length));
+        // An empty one, and more files than the short form can count.
+        using (new ZipArchive(File.Create(temp["e.zip"]), ZipArchiveMode.Create)) { }
+        bench.Fine(bench.Jobs.AddToZip([temp["x/new"]], temp["e.zip"]));
+        Assert.Equal(["new"], Read(temp["e.zip"]).Keys);
+        using (var many = new ZipArchive(File.Create(temp["m.zip"]), ZipArchiveMode.Create)) for (int i = 0; i < 66_000; i++) many.CreateEntry("f/" + i, CompressionLevel.NoCompression);
+        bench.Fine(bench.Jobs.AddToZip([temp["x/new"]], temp["m.zip"]));
+        using (var many = ZipFile.OpenRead(temp["m.zip"])) Assert.Equal((66_001, 9000L), (many.Entries.Count, many.GetEntry("new")!.Length));
+    }
+
+    /// <summary>Behind 4 GB a place needs the long form, which other long numbers may share.</summary>
+    [Fact]
+    public void Places_behind_4_GB()
+    {
+        using var temp = new Temp();
+        Make(temp, "x.zip", ("name", "text"));
+        ZipDirectory.One one;
+        using (var source = Disk.Real.Open(temp["x.zip"])) one = ZipDirectory.Read(source).Files[0];
+        var far = one.MovedTo(5L << 30);
+        Assert.Equal(one.Raw.Length + 12, far.Raw.Length);
+        Assert.Equal(5L << 30, BitConverter.ToInt64(far.Raw, 46 + 4 + 4));
+        Assert.Equal(6L << 30, BitConverter.ToInt64(far.MovedTo(6L << 30).Raw, 46 + 4 + 4));
+        // With a long size there already.
+        byte[] raw = [.. far.Raw];
+        raw.AsSpan(24, 4).Fill(255);
+        Assert.Throws<InvalidDataException>(() => new ZipDirectory.One(raw, 1).MovedTo(2));
+    }
+
+    /// <summary>Killed at any step, before it or right after it: the archive and the files are whole, nothing half made is left, and it can go on or be taken back.</summary>
+    [Theory, InlineData("pack", false), InlineData("unpack", false), InlineData("add", false), InlineData("add", true)]
+    public void May_be_killed_at_any_step(string what, bool noTrash)
+    {
+        bool packs = what == "pack";
         void Prepare(Bench bench)
         {
             var temp = bench.Temp;
             temp.File("x/a", "A", When); temp.File("x/d/b", "B", When); temp.File("x/d/e/c", "C", When);
-            temp.File("to/x.zip", "older");
-            if (!packs) { Make(temp, "x.zip", ("a", "A"), ("d/b", "B"), ("d/e/c", "C")); Make(temp, "y.zip", ("y", "Y")); temp.File("to/y", "older"); }
+            if (noTrash) bench.Drive("to");
+            if (what == "add") Make(temp, "to/x.zip", ("a", "old a"), ("d/z", "Z")); else temp.File("to/x.zip", "older");
+            if (what == "unpack") { Make(temp, "x.zip", ("a", "A"), ("d/b", "B"), ("d/e/c", "C")); Make(temp, "y.zip", ("y", "Y")); temp.File("to/y", "older"); }
         }
-        Job Go(Bench bench) => packs ? bench.Jobs.Compress([bench.Temp["x"]], bench.Temp["to"], "x.zip") : bench.Jobs.Extract([bench.Temp["x.zip"], bench.Temp["y.zip"]], bench.Temp["to"]);
-        string Show(Bench bench) => string.Join(" | ", bench.Tree().Select(f => f.Key + "=" + (f.Key == "to/x (2).zip" ? string.Join(",", Read(bench.Temp[f.Key])) : f.Value)));
+        Job Go(Bench bench) => packs ? bench.Jobs.Compress([bench.Temp["x"]], bench.Temp["to"], "x.zip")
+            : what == "add" ? bench.Jobs.AddToZip([bench.Temp["x/a"], bench.Temp["x/d"]], bench.Temp["to/x.zip"], new JobOptions(Choice.Replace)) : bench.Jobs.Extract([bench.Temp["x.zip"], bench.Temp["y.zip"]], bench.Temp["to"]);
+        string Show(Bench bench) => string.Join(" | ", bench.Tree().Select(f => f.Key + "=" + (f.Key == "to/x (2).zip" || what == "add" && f.Key == "to/x.zip" ? string.Join(",", Read(bench.Temp[f.Key])) : f.Value)));
         string first, last;
         int steps;
         using (var bench = new Bench())
@@ -323,9 +416,11 @@ public class ZipTests
             bench.Temp.NoLeftovers();
             if (bench.Jobs.Interrupted is [var cut, ..])
             {
-                if (goesOn) { bench.Run(cut.Continue()); Assert.True(last == Show(bench), $"{where}\n{Show(bench)}\ninstead of\n{last}"); }
+                if (goesOn) { bench.Run(cut.Continue(), q => q.Kind == QuestionKind.FolderExists ? Choice.Merge : Choice.Replace); Assert.True(last == Show(bench), $"{where}\n{Show(bench)}\ninstead of\n{last}"); }
                 else if (cut.Undo() is { } undo) bench.Run(undo);
             }
+            // Without a trash the old one is gone for good once the new one is there: that was agreed to.
+            if (noTrash) { if (bench.Jobs.NextUndo != null) bench.Run(bench.Jobs.Undo()!); Assert.True(first == Show(bench) || last == Show(bench), $"{where}\n{Show(bench)}"); return; }
             while (bench.Jobs.NextUndo != null) bench.Fine(bench.Jobs.Undo());
             Assert.True(first == Show(bench), $"{where}\n{Show(bench)}\ninstead of\n{first}");
             bench.Temp.NoLeftovers();

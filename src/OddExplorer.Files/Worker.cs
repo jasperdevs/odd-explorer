@@ -37,6 +37,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
             case JobKind.Link: MakeLinks(); break;
             case JobKind.Restore: PutBack(); break;
             case JobKind.Compress: Compress(); break;
+            case JobKind.AddToZip: AddToZip(); break;
             case JobKind.Extract: Extract(); break;
             case JobKind.Undo or JobKind.Redo: TakeBack(job.Step!); break;
         }

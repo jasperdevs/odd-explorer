@@ -162,7 +162,7 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines, Fi
                 else
                 {
                     // When the original is gone, whoever took it, this may be all there is.
-                    if (running is JobKind.New or JobKind.Compress || Look(part.Source) != null) disk.DeleteFile(part.At, half);
+                    if (running is JobKind.New or JobKind.Compress or JobKind.AddToZip || Look(part.Source) != null) disk.DeleteFile(part.At, half);
                     continue;   // it never got its name, so what has that name is not from this job
                 }
             }
@@ -170,7 +170,13 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines, Fi
             if (OnlyLeftovers || known.Contains(part.Target) || IsBelow(part.Target, newFolders)) continue;
             if (Look(part.Target) is not { } there) continue;
             var source = Look(part.Source);
-            if (running is not (JobKind.New or JobKind.Link or JobKind.Compress) && source is { } s && (s.Size != there.Size || Math.Abs(s.Modified - there.Modified) > 2 * TimeSpan.TicksPerSecond)) continue;   // not from this job
+            if (running is not (JobKind.New or JobKind.Link or JobKind.Compress or JobKind.AddToZip) && source is { } s && (s.Size != there.Size || Math.Abs(s.Modified - there.Modified) > 2 * TimeSpan.TicksPerSecond)) continue;   // not from this job
+            if (running == JobKind.AddToZip && !Step.Actions.Any(a => a.What is Files.Did.Trashed or Files.Did.Renamed && a.Path == part.Target))
+            {
+                // The old one is gone for good, and what was in it is only here now: see Worker.AddTo.
+                if (!Step.Actions.Any(a => a.What == Files.Did.Final && a.Path == part.Target)) Did(new Done(Files.Did.Final, part.Target));
+                continue;
+            }
             var digest = Digest.Of(disk, part.Target)!.Value;
             Did(carries ? new Done(Files.Did.Carried, part.Source, part.Target, digest) : new Done(Files.Did.Made, part.Target, null, digest, From: part.Source));
             known.Add(part.Target);   // a copy that was mended is in the diary twice
@@ -199,7 +205,8 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines, Fi
         bool FinishReplacing(string at, string target, string replaced)
         {
             if (Look(at) is not { } old || $"{old.Size} {old.Modified}" != replaced || Look(target) is not { Entry.IsRealFolder: false } there) return false;
-            bool copied = parts.Any(p => p.Target == target && replacing.Contains(p.At) && Look(p.At) == null && Look(p.Source) is { } s && s.Size == there.Size && Math.Abs(s.Modified - there.Modified) <= 2 * TimeSpan.TicksPerSecond);
+            bool copied = parts.Any(p => p.Target == target && replacing.Contains(p.At) && Look(p.At) == null
+                && (running == JobKind.AddToZip || Look(p.Source) is { } s && s.Size == there.Size && Math.Abs(s.Modified - there.Modified) <= 2 * TimeSpan.TicksPerSecond));
             bool moved = moves.Any(m => m.To == target && Look(m.From) == null);
             if (!copied && !moved) return false;
             try { disk.FlushFolder(Paths.Parent(target)!); disk.DeleteFile(at, old); } catch (DiskException) { return false; }

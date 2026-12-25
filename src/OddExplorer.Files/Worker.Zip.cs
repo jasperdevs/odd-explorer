@@ -94,7 +94,7 @@ internal sealed partial class Worker
         try
         {
             using var part = _disk.Create(at, null, plain: true);
-            if (!Pack(part, plan)) return;
+            if (!Pack(part, plan, 0, job.Options.Verify ? 3 : 4, [])) return;
             if (job.Options.Verify) CheckPacked(part);
             while (true)
             {
@@ -118,9 +118,11 @@ internal sealed partial class Worker
     }
 
     /// <summary>false: nothing of it could be read.</summary>
-    private bool Pack(Part part, List<ToPack> plan)
+    /// <param name="at">Where to begin in the file.</param>
+    /// <param name="packed">Gets the names of all that is in it.</param>
+    private bool Pack(Part part, List<ToPack> plan, long at, int of4, HashSet<string> packed)
     {
-        var stream = new PartStream(part);
+        var stream = new PartStream(part) { Position = at };
         bool any = false;
         byte[] block = new byte[1 << 18];
         var archive = new ZipArchive(stream, ZipArchiveMode.Create, true);
@@ -149,7 +151,7 @@ internal sealed partial class Worker
                         if (count <= 0) break;
                         to.Write(block, 0, count);
                         read += count;
-                        Credit(count, job.Options.Verify ? 3 : 4);
+                        Credit(count, of4);
                     }
                 any = true;
                 job.Progress(1, 0);
@@ -165,6 +167,7 @@ internal sealed partial class Worker
         ZipArchiveEntry New(ToPack one, string name, CompressionLevel level, int mode)
         {
             var entry = archive.CreateEntry(name, level);
+            packed.Add(name);
             var when = new DateTime(Math.Max(0, one.Entry.ModifiedTicksUtc), DateTimeKind.Utc).ToLocalTime();
             entry.LastWriteTime = when.Year is >= 1980 and < 2108 ? when : new DateTime(when.Year < 1980 ? 1980 : 2107, 1, 1);   // all that the format can say
             if (!OperatingSystem.IsWindows()) entry.ExternalAttributes = mode << 16 | (one.Entry.IsRealFolder ? 0x10 : 0);
@@ -181,6 +184,8 @@ internal sealed partial class Worker
         try { archive = Zip.Open(part.ReadBack()); }
         catch (DiskException e) when (e.Kind == ProblemKind.Damaged) { throw new DiskException(ProblemKind.CheckFailed, 0, part.Path, e.Message); }   // we have just made it
         using var _ = archive;
+        try { ZipDirectory.CheckHeads(part.ReadBack(), directory => directory.Files); }
+        catch (InvalidDataException e) { throw new DiskException(ProblemKind.CheckFailed, 0, part.Path, e.Message); }
         if (archive.Entries.Count == 0) throw new DiskException(ProblemKind.CheckFailed, 0, part.Path);
         foreach (var entry in archive.Entries) if (!Unpack(entry, block, null, 1)) throw new DiskException(ProblemKind.CheckFailed, 0, part.Path);
     }

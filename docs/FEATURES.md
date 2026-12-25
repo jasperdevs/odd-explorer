@@ -108,7 +108,7 @@ setting of the window is not here, and when a command here does not exist.
 |---|---|
 | `Large files` | `largest`, `largest FOLDER --limit 20`. The command deletes nothing, so it also lists those of the system, which the window leaves out |
 | Large folders. Of folders in each other with nearly the same size, only the innermost | `largest --folders`, `sizes FOLDER` |
-| `What takes the room`, in the menu of a folder | `largest FOLDER`, `sizes FOLDER` |
+| `What takes up space`, in the menu of a folder | `largest FOLDER`, `sizes FOLDER` |
 | `Look everywhere`, for a folder that is not in the list of files | the same without a folder: `largest`, `duplicates` |
 | `Sizes of folders` | `list --sizes`. In the window: `settings folder-sizes on` |
 | `Duplicates`, `Look for duplicates`. Without the folders of the system and of the apps | `duplicates FOLDER`, `duplicates --delete --keep oldest`. It leaves out the same ones |

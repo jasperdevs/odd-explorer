@@ -345,10 +345,7 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
         var menu = NewMenu();
         foreach (var value in values)
         {
-            var item = Item(name(value), () => SetFilters(chosen(value)));
-            item.IsCheckable = true;
-            item.IsChecked = EqualityComparer<T>.Default.Equals(value, current);
-            menu.Items.Add(item);
+            menu.Items.Add(Explorer.ItemMenu.OneOf(name(value), EqualityComparer<T>.Default.Equals(value, current), () => SetFilters(chosen(value))));
         }
 
         menu.PlacementTarget = from;
@@ -562,10 +559,21 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
         action();
     }
 
+    /// <summary>
+    /// Until its picture is there Windows does not show it, and on a busy computer that can take a second. What is typed meanwhile counts,
+    /// but nothing is opened or deleted that nobody could see.
+    /// </summary>
+    private bool IsOutOfSight =>
+#if WINDOWS
+        OddSnap.Native.Dwm.IsWindowCloaked(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+#else
+        false;
+#endif
+
     /// <summary>What goes wrong with a file is said at the bottom, and the search stays as it is.</summary>
     private void Act(Action action)
     {
-        if (_list.Chosen.Count == 0)
+        if (_list.Chosen.Count == 0 || IsOutOfSight)
             return;
         try
         {

@@ -35,6 +35,9 @@ public sealed class ExplorerSettings
     public int CurrentTab { get; set; }
     public double Width { get; set; } = 1160;
     public double Height { get; set; } = 720;
+    /// <summary>Where its corner was, in pixels of all screens together. null: it was not opened yet.</summary>
+    public int? Left { get; set; }
+    public int? Top { get; set; }
     public bool IsMaximized { get; set; }
 }
 

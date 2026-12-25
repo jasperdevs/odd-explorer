@@ -25,7 +25,49 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         menu.SetResourceReference(FrameworkElement.StyleProperty, "HistoryActionsMenuStyle");
         FileTip.StayAwayFrom(menu);
         AppsKey.Keep(menu);
+        menu.Opened += (_, _) => LineUp(menu);
         return menu;
+    }
+
+    /// <summary>
+    /// As in the menus of Windows 11: where one entry has a picture, the names of the others begin at the same place. And the keys can be
+    /// read, which are as pale as something switched off there.
+    /// </summary>
+    private static void LineUp(ItemsControl menu)
+    {
+        var entries = menu.Items.OfType<MenuItem>().ToList();
+        if (entries.Any(entry => entry.Icon is not null))
+            foreach (var entry in entries.Where(entry => entry.Icon is null && !entry.IsCheckable))
+                entry.Icon = new Border { Width = Sizes.TextIcon, Height = Sizes.TextIcon };
+        foreach (var entry in entries)
+        {
+            if (entry.HasItems)
+                entry.SubmenuOpened += LineUpInside;
+            if (OperatingSystem.IsWindows() && entry.IsEnabled && !string.IsNullOrEmpty(entry.InputGestureText))
+                entry.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => KeyOf(entry, entry)?.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush"));
+        }
+    }
+
+    private static void LineUpInside(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem menu || !ReferenceEquals(e.OriginalSource, sender))
+            return;
+        menu.SubmenuOpened -= LineUpInside;
+        LineUp(menu);
+    }
+
+    private static TextBlock? KeyOf(DependencyObject part, MenuItem entry)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(part); i++)
+        {
+            var child = VisualTreeHelper.GetChild(part, i);
+            if (child is TextBlock text && text.Text == entry.InputGestureText)
+                return text;
+            if (KeyOf(child, entry) is { } found)
+                return found;
+        }
+
+        return null;
     }
 
     public static MenuItem Entry(string name, Action? clicked = null, string? key = null, bool isEnabled = true, string? glyph = null)
@@ -36,6 +78,23 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
             item.Icon = Icons.Of(glyph, Sizes.TextIcon);
         if (clicked is not null)
             item.Click += (_, _) => clicked();
+        return item;
+    }
+
+    /// <summary>
+    /// One of several of which only one counts, with a tick. For Windows a check box would stand there, as if any number of them could be on;
+    /// on a Mac and on Linux it is a tick anyway.
+    /// </summary>
+    public static MenuItem OneOf(string name, bool isOn, Action clicked, string? key = null)
+    {
+        var item = Entry(name, clicked, key);
+        (item.IsCheckable, item.IsChecked) = (!OperatingSystem.IsWindows(), isOn);
+        if (OperatingSystem.IsWindows())
+        {
+            item.Icon = isOn ? Icons.Of(Icons.Check, Sizes.TextIcon) : null;
+            System.Windows.Automation.AutomationProperties.SetHelpText(item, isOn ? Words.T("On") : "");
+        }
+
         return item;
     }
 
@@ -159,7 +218,7 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
             menu.Items.Add(window.IsFavorite(first.Path) ? Entry("Remove from favorites", () => window.SetFavorite(first.Path, false)) : Entry("Add to favorites", () => window.SetFavorite(first.Path, true), glyph: "\uE734"));
             menu.Items.Add(Entry("Open in the terminal", commands.Terminal, glyph: "\uE756"));
             if (first.IsFolder)
-                menu.Items.Add(Entry("What takes the room", () => window.ShowSpace(first.Path)));
+                menu.Items.Add(Entry("What takes up space", () => window.ShowSpace(first.Path)));
         }
 
         var cloud = commands.Cloud;
@@ -222,7 +281,7 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         menu.Items.Add(Entry("Copy path", commands.CopyPath));
         menu.Items.Add(window.IsFavorite(folder) ? Entry("Remove from favorites", () => window.SetFavorite(folder, false)) : Entry("Add to favorites", () => window.SetFavorite(folder, true), glyph: "\uE734"));
         menu.Items.Add(Entry("Open in the terminal", commands.Terminal, glyph: "\uE756"));
-        menu.Items.Add(Entry("What takes the room", () => window.ShowSpace(folder)));
+        menu.Items.Add(Entry("What takes up space", () => window.ShowSpace(folder)));
         menu.Items.Add(PropertiesEntry());
         AddSystem(menu, [], folder);
         TidyLines(menu);

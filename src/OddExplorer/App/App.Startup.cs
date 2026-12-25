@@ -410,6 +410,11 @@ public partial class App
         window.Activated += (_, _) => { _windows.Remove(window); _windows.Add(window); };
         window.Closed += (_, _) => _windows.Remove(window);
         window.SettingsRequested += OpenSettings;
+        window.InsideFilesRequested += () =>
+        {
+            OpenSettings();
+            _settingsWindow!.OpenPage("Inside");
+        };
         window.SpaceRequested += OpenSpace;
         window.NewWindowRequested += (place, beside, at, tab) =>
         {

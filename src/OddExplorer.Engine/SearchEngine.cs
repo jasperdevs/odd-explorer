@@ -288,7 +288,8 @@ public sealed partial class SearchEngine : IDisposable
             {
                 // A root that was never listed has nothing to catch up with: all of it is read, in one go.
                 ScanMode mode = full || !listed || !Volumes.FolderTimesTrusted(root) ? ScanMode.Full : ScanMode.CatchUp;
-                int threads = _options.ScanThreads > 0 ? _options.ScanThreads : Math.Clamp(Environment.ProcessorCount, 1, 8);
+                // One is left for the windows: the first time is when somebody opens them to look around.
+                int threads = _options.ScanThreads > 0 ? _options.ScanThreads : Math.Clamp(Environment.ProcessorCount - 1, 1, 8);
                 scanned = Scan([(found.Id, root, mode != ScanMode.CatchUp)], mode, background ? 1 : threads, background, count, ct);
             }
             if (watching is not null)

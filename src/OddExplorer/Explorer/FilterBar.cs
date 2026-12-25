@@ -56,10 +56,7 @@ internal sealed class FilterBar : Border
             var menu = ItemMenu.New();
             foreach (var value in values)
             {
-                var item = ItemMenu.Entry(nameOf(value), () => Set(chosen(value)));
-                item.IsCheckable = true;
-                item.IsChecked = EqualityComparer<T>.Default.Equals(value, current);
-                menu.Items.Add(item);
+                menu.Items.Add(ItemMenu.OneOf(nameOf(value), EqualityComparer<T>.Default.Equals(value, current), () => Set(chosen(value))));
             }
 
             menu.PlacementTarget = chip;

@@ -8,6 +8,7 @@ using OddExplorer.Engine;
 using OddExplorer.Files;
 using OddExplorer.Services;
 using OddExplorer.UI;
+using OddSnap.Native;
 using OddSnap.UI;
 using Button = Wpf.Ui.Controls.Button;
 using ControlAppearance = Wpf.Ui.Controls.ControlAppearance;
@@ -62,6 +63,8 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         MinHeight = 320;
         ResizeMode = ResizeMode.CanResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        if (start is null && settings is { Left: { } wasLeft, Top: { } wasTop })
+            GoWhereItWas(wasLeft, wasTop);
         SetResourceReference(FontFamilyProperty, "UiFontFamily");
         SetResourceReference(ForegroundProperty, "TextFillColorPrimaryBrush");
         SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
@@ -124,6 +127,9 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         Choose(start is { Count: > 0 } ? 0 : Math.Clamp(settings.CurrentTab, 0, _tabs.Count - 1));
 
         PreviewKeyDown += (_, _) => _byMouse = false;
+        PreviewMouseLeftButtonUp += (_, _) => GiveKeysToFiles();
+        LostKeyboardFocus += (_, _) => GiveKeysToFiles();
+        GotKeyboardFocus += (_, _) => GiveKeysToFiles(); // from a menu that was closed
         PreviewKeyDown += Pressed;
         PreviewMouseDown += (_, e) =>
         {
@@ -219,9 +225,11 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     internal JobsPanel Jobs => _jobs;
     internal Sidebar Sidebar => _sidebar;
     internal QuickPreview? Quick => _quick;
+    internal string Status => _status.Text;
     internal string Said => _said.Text;
 
     public event Action? SettingsRequested;
+    public event Action? InsideFilesRequested;
     /// <summary>With one folder or two beside each other, and where on the screen when it was pulled there.</summary>
     public event Action<Location, Location?, System.Windows.Point?, Tab?>? NewWindowRequested;
     public event Action<SpacePage, string?>? SpaceRequested;
@@ -235,6 +243,22 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         TopOfWindow.Scale(this);
         (MinWidth, MinHeight) = (Math.Max(480, 420 * scale), Math.Max(320, 240 * scale));
         LayOutMiddle();
+    }
+
+    /// <summary>To the place on the screen that it had the last time, in pixels. That screen can be gone, or have another size now.</summary>
+    private void GoWhereItWas(int left, int top)
+    {
+        var bar = new System.Drawing.Rectangle(left + 60, top + 8, 200, 24);
+        if (System.Windows.Forms.Screen.AllScreens.FirstOrDefault(screen => screen.WorkingArea.IntersectsWith(bar)) is not { } screen)
+            return;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        WindowPlacement.PlaceWhileOpening(this, () =>
+        {
+            // By now somebody else can have given it a place, as for a tab that became a window.
+            var room = WindowPlacement.MoveTo(this, screen.WorkingArea);
+            var at = WindowPlacement.ToUnitsOf(this, new System.Drawing.Rectangle(left, top, 1, 1));
+            WindowPlacement.Put(this, Math.Clamp(at.Left, room.Left - 8, Math.Max(room.Left, room.Right - Width) + 8), Math.Clamp(at.Top, room.Top, Math.Max(room.Top, room.Bottom - Height) + 8));
+        });
     }
 
     // What it is made of
@@ -326,9 +350,10 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         }
 
         // What is in a menu too makes room for the address.
-        _searchColumn.MinWidth = width >= 620 ? 140 : 100;
+        double room = width - (sidebar ? settings.SidebarWidth : 0);
+        _searchColumn.MinWidth = room >= 560 ? 140 : 100;
         _jobs.Width = Math.Clamp(width - (sidebar ? settings.SidebarWidth : 0) - (details ? settings.PreviewWidth : 0) - 32, 200, 380);
-        _sortButton.Visibility = _split.Visibility = _details.Visibility = width >= 620 ? Visibility.Visible : Visibility.Collapsed;
+        _sortButton.Visibility = _split.Visibility = _details.Visibility = room >= 560 ? Visibility.Visible : Visibility.Collapsed;
         _sidebar.Visibility = _sidebarSplitter.Visibility = sidebar ? Visibility.Visible : Visibility.Collapsed;
         bool showed = _detailsPane.Visibility == Visibility.Visible;
         _detailsPane.Visibility = _detailsSplitter.Visibility = details ? Visibility.Visible : Visibility.Collapsed;
@@ -396,6 +421,11 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             Say(Words.T("There is no {0}", folder));
             _address.StartTyping(typed);
         };
+        _address.CopyRequested += path =>
+        {
+            FileClipboard.Current.PutText(path);
+            Say(Words.T("Copied the path"));
+        };
         _address.TerminalRequested += folder => Task.Run(() => Shell.SystemWindows.OpenTerminal(folder));
         _address.Dropped += (folder, files, wish) => LetGo(Active, folder, files, wish);
         _address.Left += () => Active.FocusItems();
@@ -439,6 +469,12 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         pane.SelectionChanged += () => { if (_tab is not null && IsShown(pane)) SelectionChanged(); };
         pane.StateChanged += () => { if (_tab is not null && IsShown(pane)) { ShowStatus(); ShowButtons(); } };
         pane.ElsewhereRequested += place => AddTab(place, inBack: true);
+        pane.ShowRequested += item =>
+        {
+            AddTab(Location.Folder(item.Folder));
+            Active.SelectWhenThere([item.Name]);
+        };
+        pane.InsideFilesRequested += () => InsideFilesRequested?.Invoke();
         pane.MenuRequested += beside => _menu.Open(pane, beside);
         pane.PreviewRequested += ShowQuickPreview;
         pane.RenameRequested += _commands.Rename;
@@ -618,7 +654,12 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
 
         settings.IsMaximized = WindowState == WindowState.Maximized;
         if (WindowState == WindowState.Normal && ActualWidth > 0)
+        {
             (settings.Width, settings.Height) = (ActualWidth, ActualHeight);
+            if (User32.GetWindowRect(new System.Windows.Interop.WindowInteropHelper(this).Handle, out var at))
+                (settings.Left, settings.Top) = (at.Left, at.Top);
+        }
+
         Space.Settings.Save();
     }
 
@@ -720,7 +761,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         var parts = new List<string>();
         if (pane.Place.Kind == PageKind.Search)
             parts.Add(pane.FoundText);
-        else if (pane.Place.Kind != PageKind.Home)
+        else if (pane.Place.Kind != PageKind.Home && (pane.Place.Kind != PageKind.Folder || pane.Model.State != FolderState.Problem))
             parts.Add(pane.CanNarrow && pane.Model.Filter.Length > 0 ? Words.T("{0} of {1} items", Words.Number(count), Words.Number(pane.Model.Unfiltered)) : Words.Count(pane.CanNarrow ? Math.Max(count, pane.Model.Unfiltered) : count, "One item", "{0} items"));
         if (pane.FactsRead is { } read)
             parts.Add(Words.T("Reading the files to sort them: {0} %", read));
@@ -809,6 +850,9 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     public void Follow(Job job, Func<string>? done)
     {
         _jobs.Update();
+        // What was said before is about something else, like "is copied when you paste it" while it is being copied.
+        if (_said.Text.Length > 0 && _canTake is null)
+            _said.Text = "";
         job.Completion.ContinueWith(_ => Dispatcher.BeginInvoke(() =>
         {
             _roomAsked = 0;
@@ -920,6 +964,25 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         _searchHint.Text = _search.ActualWidth > 0 && _hintSize.DesiredSize.Width + 8 > _search.ActualWidth ? Words.T("Search") : whole;
     }
 
+    private bool _isGivingKeys;
+
+    /// <summary>
+    /// After a click on a button the arrow keys go on in the files, and so they do when what had the keyboard is gone, as a side that was
+    /// closed. Who goes through the buttons with the Tab key stays there.
+    /// </summary>
+    private void GiveKeysToFiles()
+    {
+        if (_isGivingKeys)
+            return;
+        _isGivingKeys = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
+        {
+            _isGivingKeys = false;
+            if (IsActive && _tab is not null && System.Windows.Input.Keyboard.FocusedElement is var has && (has is null || has == this || _byMouse && has is System.Windows.Controls.Primitives.ButtonBase && IsKeyboardFocusWithin))
+                Active.FocusItems();
+        });
+    }
+
     // Menus
 
     private void Below(UIElement from, params object[] items)
@@ -956,17 +1019,17 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         var view = pane.View;
         var items = new List<object>
         {
-            Choice("Details", view.View == ViewKind.Details, () => pane.Use(view with { View = ViewKind.Details }), ViewKey(ViewKind.Details)),
-            Choice("List", view.View == ViewKind.List, () => pane.Use(view with { View = ViewKind.List }), ViewKey(ViewKind.List)),
-            Choice("Grid", view.View == ViewKind.Grid, () => pane.Use(view with { View = ViewKind.Grid }), OperatingSystem.IsWindows() ? null : ViewKey(ViewKind.Grid))
+            ItemMenu.OneOf("Details", view.View == ViewKind.Details, () => pane.Use(view with { View = ViewKind.Details }), ViewKey(ViewKind.Details)),
+            ItemMenu.OneOf("List", view.View == ViewKind.List, () => pane.Use(view with { View = ViewKind.List }), ViewKey(ViewKind.List)),
+            ItemMenu.OneOf("Grid", view.View == ViewKind.Grid, () => pane.Use(view with { View = ViewKind.Grid }), OperatingSystem.IsWindows() ? null : ViewKey(ViewKind.Grid))
         };
         if (pane.Place.Kind == PageKind.Folder)
-            items.Add(Choice("Columns", view.View == ViewKind.Columns, () => pane.Use(view with { View = ViewKind.Columns }), ViewKey(ViewKind.Columns)));
+            items.Add(ItemMenu.OneOf("Columns", view.View == ViewKind.Columns, () => pane.Use(view with { View = ViewKind.Columns }), ViewKey(ViewKind.Columns)));
         if (view.View == ViewKind.Grid)
         {
             items.Add(new Separator());
             foreach (var (size, name) in ViewSettings.GridSizes.Zip(["Small pictures", "Medium pictures", "Large pictures", "Very large pictures"]))
-                items.Add(Choice(name, view.GridSize == size, () => pane.Use(view with { GridSize = size }), OperatingSystem.IsWindows() ? ViewKey(ViewKind.Grid, size) : null));
+                items.Add(ItemMenu.OneOf(name, view.GridSize == size, () => pane.Use(view with { GridSize = size }), OperatingSystem.IsWindows() ? ViewKey(ViewKind.Grid, size) : null));
         }
 
         items.Add(new Separator());
@@ -1010,7 +1073,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         var view = pane.View;
         var entries = new List<object>();
         foreach (var key in (SortKey[])[SortKey.Name, SortKey.Modified, SortKey.Kind, SortKey.Size, SortKey.Created, .. view.Columns.Where(ItemFacts.Has)])
-            entries.Add(Choice(ColumnHeader.Title(key), view.Sort == key, () => pane.Use(view.SortBy(key))));
+            entries.Add(ItemMenu.OneOf(ColumnHeader.Title(key), view.Sort == key, () => pane.Use(view.SortBy(key))));
         entries.Add(new Separator());
         entries.Add(Choice("Reverse order", view.Descending, () => pane.Use(view with { Descending = !view.Descending })));
         return entries;
@@ -1021,7 +1084,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         var view = pane.View;
         var menu = ItemMenu.Entry("Group by", glyph: "\uF168");
         foreach (var (key, name) in ((GroupKey, string)[])[(GroupKey.None, "No groups"), (GroupKey.Name, "Name"), (GroupKey.Modified, "Changed"), (GroupKey.Kind, "Kind"), (GroupKey.Size, "Size")])
-            menu.Items.Add(Choice(name, view.Group == key, () => pane.Use(view with { Group = key })));
+            menu.Items.Add(ItemMenu.OneOf(name, view.Group == key, () => pane.Use(view with { Group = key })));
         if (pane.Items.HasGroups && pane.Place.Kind != PageKind.Home)
         {
             menu.Items.Add(new Separator());

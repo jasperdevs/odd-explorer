@@ -35,6 +35,22 @@ internal static unsafe class LinuxOpenWith
         static string? Id(nint app) => Marshal.PtrToStringUTF8(Glib.g_app_info_get_id(app));
     }
 
+    internal static string? Hindrance(string path)
+    {
+        // Programs are started and not opened with another one.
+        if (Directory.Exists(path) || OperatingSystem.IsLinux() && (File.GetUnixFileMode(path) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0) return null;
+        fixed (byte* kind = Glib.Utf8(Glib.KindOf(path, true)), key = "Terminal\0"u8)
+        {
+            nint app = Glib.g_app_info_get_default_for_type(kind, 0);
+            if (app == 0) return "";
+            try
+            {
+                return Glib.g_desktop_app_info_get_boolean(app, key) != 0 && !LinuxWindows.HasTerminal ? Marshal.PtrToStringUTF8(Glib.g_app_info_get_display_name(app)) ?? "" : null;
+            }
+            finally { Glib.g_object_unref(app); }
+        }
+    }
+
     private static void Open(string id, IReadOnlyList<string> paths)
     {
         fixed (byte* name = Glib.Utf8(id))

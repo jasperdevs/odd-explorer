@@ -12,6 +12,12 @@ public static class OpenWith
                       : OperatingSystem.IsMacOS() ? MacOpenWith.For(path)
                       : LinuxOpenWith.For(path), []);
 
+    /// <summary>
+    /// Linux only: why a double click would do nothing that anybody sees. A name when that app runs in a terminal and there is none, "" when
+    /// no app is known for this kind of file. null: it opens.
+    /// </summary>
+    public static string? Hindrance(string path) => OperatingSystem.IsLinux() ? Quiet.Try(() => LinuxOpenWith.Hindrance(path), null) : null;
+
     /// <summary>The system's own "How do you want to open this file?". false where there is none.</summary>
     public static bool Choose(nint ownerWindow, string path) =>
         Quiet.Try(() => OperatingSystem.IsWindows() && WindowsOpenWith.Choose(ownerWindow, path), false);

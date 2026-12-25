@@ -61,6 +61,14 @@ internal sealed class AddressBar : Border
             e.Handled = true;
             StartTyping();
         };
+        MouseRightButtonUp += (_, e) =>
+        {
+            // While somebody types, the box has a menu of its own.
+            if (e.Handled || IsTyping)
+                return;
+            e.Handled = true;
+            ShowMenu(PathNow);
+        };
         SizeChanged += (_, _) => Build();
         _box.PreviewKeyDown += Typed;
         _box.TextChanged += (_, _) => Suggest();
@@ -80,6 +88,7 @@ internal sealed class AddressBar : Border
     public event Action<string>? FileRequested;
     public event Action<string>? SearchRequested;
     public event Action<string>? TerminalRequested;
+    public event Action<string>? CopyRequested;
     public event Action<string, IReadOnlyList<string>, DropWish>? Dropped;
 
     /// <summary>After typing the keyboard goes back to the files.</summary>
@@ -189,6 +198,11 @@ internal sealed class AddressBar : Border
             e.Handled = true;
             ElsewhereRequested?.Invoke(To(path));
         };
+        part.MouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            ShowMenu(path);
+        };
         if (To(path).Kind != PageKind.Folder)
             return part;
         DropTarget.Make(part, () => path, (files, wish) => Dropped?.Invoke(path, files, wish), over =>
@@ -215,6 +229,26 @@ internal sealed class AddressBar : Border
         AutomationProperties.SetName(button, name);
         button.Click += (_, _) => clicked();
         return button;
+    }
+
+    /// <summary>What stands here in letters. null for a page that is no place on the disk.</summary>
+    private string? PathNow => PartsOf(_place)[^1].Path;
+
+    private void ShowMenu(string? path)
+    {
+        var menu = ItemMenu.New();
+        if (path is not null)
+        {
+            if (path != PathNow)
+                menu.Items.Add(ItemMenu.Entry("Open", () => Requested?.Invoke(To(path))));
+            menu.Items.Add(ItemMenu.Entry("Open in a new tab", () => ElsewhereRequested?.Invoke(To(path))));
+            menu.Items.Add(ItemMenu.Entry("Copy path", () => CopyRequested?.Invoke(path)));
+        }
+
+        menu.Items.Add(ItemMenu.Entry("Type an address", () => StartTyping(), OperatingSystem.IsMacOS() ? "Ctrl+Shift+G" : "Ctrl+L"));
+        menu.PlacementTarget = this;
+        menu.Placement = PlacementMode.MousePoint;
+        menu.IsOpen = true;
     }
 
     private async Task ShowFolders(Button from, string? path)

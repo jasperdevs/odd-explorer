@@ -37,6 +37,7 @@ internal static unsafe class Glib
     [DllImport(Gio)] internal static extern int g_app_info_should_show(nint app);
     [DllImport(Gio)] internal static extern int g_app_info_launch_uris(nint app, List* uris, nint context, nint* error);
     [DllImport(Gio)] internal static extern nint g_desktop_app_info_new(byte* id);
+    [DllImport(Gio)] internal static extern int g_desktop_app_info_get_boolean(nint app, byte* key);
     [DllImport(Gio)] internal static extern nint g_settings_schema_source_get_default();
     [DllImport(Gio)] internal static extern nint g_settings_schema_source_lookup(nint source, byte* id, int recursive);
     [DllImport(Gio)] internal static extern int g_settings_schema_has_key(nint schema, byte* name);

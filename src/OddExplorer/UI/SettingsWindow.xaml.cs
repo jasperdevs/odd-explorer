@@ -93,6 +93,16 @@ public partial class SettingsWindow : Window
             else
                 Close();
         };
+        // Who begins to type looks for a setting. The box itself does not ask for the keys when the window opens.
+        PreviewTextInput += (_, e) =>
+        {
+            if (e.Text.Length == 0 || !char.IsLetterOrDigit(e.Text[0]) || Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase or System.Windows.Controls.ComboBox or System.Windows.Controls.ComboBoxItem or System.Windows.Controls.PasswordBox)
+                return;
+            FindSetting();
+            SettingsSearchBox.Text = e.Text;
+            SettingsSearchBox.CaretIndex = e.Text.Length;
+            e.Handled = true;
+        };
         PreviewMouseDown += (_, e) =>
         {
             if (SettingsSearchPopup.IsOpen && !SettingsSearchBox.IsMouseOver && !SettingsSearchResults.IsMouseOver)
@@ -211,10 +221,16 @@ public partial class SettingsWindow : Window
             _currentTab?.Focus();
     }
 
-    private void SearchButton_Click(object sender, RoutedEventArgs e)
+    private void SearchButton_Click(object sender, RoutedEventArgs e) => FindSetting();
+
+    private void FindSetting()
     {
-        SetMenuOpen(true);
-        UpdateLayout(); // it can't have the keyboard before it is there
+        if (SearchButton.Visibility == Visibility.Visible)
+        {
+            SetMenuOpen(true);
+            UpdateLayout(); // it can't have the keyboard before it is there
+        }
+
         SettingsSearchBox.Focus();
     }
 

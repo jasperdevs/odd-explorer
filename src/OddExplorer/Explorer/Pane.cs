@@ -182,6 +182,8 @@ internal sealed class Pane : Grid, IDisposable
 
     /// <summary>A folder that is to be opened somewhere else: in a new tab.</summary>
     public event Action<Location>? ElsewhereRequested;
+    public event Action<Item>? ShowRequested;
+    public event Action? InsideFilesRequested;
     public event Action<UIElement?>? MenuRequested;
     public event Action? PreviewRequested;
     public event Action? RenameRequested;
@@ -941,6 +943,9 @@ internal sealed class Pane : Grid, IDisposable
 
     private void FollowSettings()
     {
+        if (!Space.Explorer.ShowFolderSizes)
+            foreach (var folder in _items.Items.Where(item => item.IsFolder && item.InZip is null))
+                folder.FolderSize = null;
         foreach (var items in Lists)
         {
             items.ShowsExtensions = Space.Explorer.ShowExtensions;
@@ -990,6 +995,13 @@ internal sealed class Pane : Grid, IDisposable
             }
 
             Go(PlaceOf(folders[0]));
+            return;
+        }
+
+        // "Somewhere else" for a file that was found is the folder it is in.
+        if (elsewhere && Place.Kind == PageKind.Search && items is [{ IsElsewhere: false } found] && !folders.Contains(found))
+        {
+            ShowRequested?.Invoke(found);
             return;
         }
 
@@ -1099,21 +1111,32 @@ internal sealed class Pane : Grid, IDisposable
                 Say(Words.T("There is nothing in it"), "");
                 break;
             case PageKind.Trash when _items.Count == 0:
-                Say(Words.T("Nothing was deleted"), "");
+                Say(Words.T(Words.OnWindows ? "The Recycle Bin is empty" : "The Trash is empty"), "");
                 break;
             case PageKind.Search when _isWalked && _walked == 0 && !FolderSearch.Can(Place.Query, Place.Filters ?? new Filters()):
                 Say(Words.T("Words inside files are not searched here"), Words.T("Add this folder in Settings, under Inside files."));
                 break;
             case PageKind.Search when _isWalked && _walked == 0:
-                Say(Words.T("Nothing found"), Words.T("Try fewer letters or another word."));
+                Say(Words.T("Nothing found"), Words.T("Try fewer letters or another word."), LookInside);
                 break;
             case PageKind.Search when _found is { Total: 0 }:
-                Say(Words.T("Nothing found"), Space.Finder.Engine.Status.State is EngineState.Scanning or EngineState.Loading ? Words.T("The list of your files is still being made. Try again in a moment.") : Words.T("Try fewer letters or another word."));
+                Say(Words.T("Nothing found"), Space.Finder.Engine.Status.State is EngineState.Scanning or EngineState.Loading ? Words.T("The list of your files is still being made. Try again in a moment.") : Words.T("Try fewer letters or another word."), LookInside);
                 break;
         }
     }
 
+    /// <summary>Nobody guesses that words inside files are found too, but only in folders that were chosen for it.</summary>
+    private (string, Action)? LookInside => Place is not { Kind: PageKind.Search, Query.Length: > 0 } || (Place.Filters ?? new Filters()) is not { InsideFiles: false } filters ? null
+        : ("Look inside files", () =>
+        {
+            if (Space.Settings.Settings.ContentFolders.Count == 0)
+                InsideFilesRequested?.Invoke();
+            else
+                Go(Place with { Filters = filters with { InsideFiles = true } });
+        });
+
     /// <summary>For tests: what stands there instead of files.</summary>
+    internal Button? MessageButton => _message.Visibility == Visibility.Visible ? _message.Children.OfType<Button>().FirstOrDefault() : null;
     internal string Message => _message.Visibility == Visibility.Visible ? AutomationProperties.GetName(_message) : "";
 
     public static string WhyNot(FolderProblem problem) => Words.T(problem switch

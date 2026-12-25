@@ -22,6 +22,8 @@ internal static partial class FileActions
             return;
         }
 
+        if (Shell.OpenWith.Hindrance(path) is { } app)
+            throw new IOException(app.Length > 0 ? Words.T("{0} opens in {1}, which needs a terminal. There is none here.", Path.GetFileName(path), app) : Words.T("No app here opens {0}", Path.GetFileName(path)));
         using var _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path) ?? "" });
     }
 

@@ -6,6 +6,7 @@ using OddExplorer.Explorer;
 using OddExplorer.Services;
 using OddExplorer.UI;
 using OddSnap.Services;
+using OddSnap.UI;
 using Xunit;
 
 namespace OddExplorer.Tests;
@@ -422,5 +423,112 @@ public class ReviewTests
             window.Close();
             AppThread.Settle();
         }
+    });
+
+    [Fact]
+    public void NothingFoundSaysThatWordsInsideFilesCanBeFoundToo() => With("Documents", (window, files) =>
+    {
+        int asked = 0;
+        window.InsideFilesRequested += () => asked++;
+        files.Service.Settings.ContentFolders = [];
+        window.Active.Go(new Location(PageKind.Search, files.PathOf("Documents"), "zzzzqqqq", new Filters { Folder = files.PathOf("Documents") }));
+        AppThread.Until(() => window.Active.MessageButton is not null, "Nothing is offered.");
+        window.Active.MessageButton!.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal(1, asked); // no folder is chosen for it yet: that is in the settings
+        files.Service.Settings.ContentFolders = [files.PathOf("Documents")];
+        window.Active.MessageButton!.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        AppThread.Settle();
+        Assert.True(window.Active.Place.Filters?.InsideFiles);
+        Assert.Equal(1, asked);
+        AppThread.Until(() => !window.Active.IsLate, "The search does not end.");
+        Assert.Null(window.Active.MessageButton);
+    });
+
+    [Fact]
+    public void AMissingFolderHasNoNumberOfFiles() => With("Documents", (window, files) =>
+    {
+        window.Active.Go(Location.Folder(files.PathOf("Documents/not there")));
+        AppThread.Until(() => window.Active.Message.Length > 0, "It is not said.");
+        AppThread.Settle();
+        Assert.DoesNotContain("item", window.Status, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void SizesOfFoldersGoAtOnceWithTheSetting() => With("Documents", (window, files) =>
+    {
+        AppThread.Until(() => window.Active.Items.Items.Any(item => item is { IsFolder: true, FolderSize: >= 0 }), "No folder has a size.");
+        files.Space.Explorer.ShowFolderSizes = false;
+        files.Space.Changed();
+        AppThread.Settle();
+        Assert.All(window.Active.Items.Items.Where(item => item.IsFolder), item => Assert.Null(item.FolderSize));
+        files.Space.Explorer.ShowFolderSizes = true;
+        files.Space.Changed();
+        AppThread.Until(() => window.Active.Items.Items.Any(item => item is { IsFolder: true, FolderSize: >= 0 }), "They do not come back.");
+    });
+
+    [Fact]
+    public void TheAddressKeepsItsRoomInANarrowWindow() => With("Documents/Taxes", (window, files) =>
+    {
+        for (double width = window.MinWidth; width <= 900; width += 10)
+        {
+            window.Width = width;
+            AppThread.Settle();
+            Assert.True(window.Address.ActualWidth >= 90, $"{window.Address.ActualWidth} of {width}");
+        }
+    });
+
+    [Fact]
+    public void TheWindowComesBackWhereItWas() => AppThread.Run(() =>
+    {
+        AppThread.UseLook(AppThread.Looks[0], dark: true);
+        using var files = new MadeUpFiles();
+        var window = new ExplorerWindow(files.Space);
+        window.Show();
+        AppThread.Settle();
+        var free = WindowPlacement.WorkAreaOf(window);
+        (window.Width, window.Height) = (600, 400);
+        WindowPlacement.Put(window, free.Left + 40, free.Top + 30);
+        AppThread.Settle();
+        window.Close();
+        AppThread.Settle();
+#if WINDOWS
+        Assert.NotNull(files.Space.Explorer.Left);
+#else
+        // The windows of these tests have no handle there, so nobody can say where one was.
+        (files.Space.Explorer.Left, files.Space.Explorer.Top) = ((int)free.Left + 40, (int)free.Top + 30);
+#endif
+        window = new ExplorerWindow(files.Space);
+        window.Show();
+        AppThread.Settle();
+        Assert.Equal((free.Left + 40, free.Top + 30), (Math.Round(window.Left), Math.Round(window.Top)));
+        window.Close();
+        AppThread.Settle();
+        // That screen is gone.
+        (files.Space.Explorer.Left, files.Space.Explorer.Top) = (-30000, 20000);
+        window = new ExplorerWindow(files.Space);
+        window.Show();
+        AppThread.Settle();
+        Assert.InRange(window.Left, free.Left - 1, free.Right);
+        Assert.InRange(window.Top, free.Top - 1, free.Bottom);
+        window.Close();
+        AppThread.Settle();
+    });
+
+    [Fact]
+    public void InAMenuTheNamesBeginAtTheSamePlace() => AppThread.Run(() =>
+    {
+        AppThread.UseLook(AppThread.Looks[0], dark: true);
+        var menu = ItemMenu.New();
+        menu.Items.Add(ItemMenu.Entry("Open", glyph: Icons.Open));
+        menu.Items.Add(ItemMenu.Entry("Copy path"));
+        var inside = ItemMenu.Entry("Group by", glyph: Icons.Sort);
+        inside.Items.Add(ItemMenu.OneOf("Name", true, () => { }));
+        inside.Items.Add(ItemMenu.OneOf("Kind", false, () => { }));
+        menu.Items.Add(inside);
+        menu.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.ContextMenu.OpenedEvent));
+        inside.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.SubmenuOpenedEvent, inside));
+        menu.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.ContextMenu.ClosedEvent)); // bubbles stay away while one is open
+        Assert.All(menu.Items.OfType<System.Windows.Controls.MenuItem>(), entry => Assert.NotNull(entry.Icon));
+        Assert.All(inside.Items.OfType<System.Windows.Controls.MenuItem>(), entry => Assert.True(entry.Icon is not null || entry.IsCheckable));
     });
 }

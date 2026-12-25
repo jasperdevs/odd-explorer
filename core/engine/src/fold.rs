@@ -2,8 +2,10 @@
 //! letters, as UTF-8. Questions go through the same code, so "resume" finds "résumé". Other scripts keep their
 //! marks. Nothing here writes a zero byte: the index puts one between names.
 //!
-//! It gives exactly the bytes of Folding in src/OddExplorer.Engine/Text.cs, which was there first: the table comes
-//! out of .NET (fold_table.rs), and FoldTests compares both sides letter by letter.
+//! It gives exactly the bytes of Folding in src/OddExplorer.Engine/Text.cs, which was there first. Both have the
+//! same table (fold_table.rs here, FoldTable.cs there), which is part of the program: nothing asks the system the
+//! app runs on, so a name folds to the same bytes everywhere and an index file fits on every system. FoldTests
+//! compares both sides letter by letter.
 
 use crate::fold_table::{CAPITAL_ONE_UNIT, CAPITAL_TWO_UNITS, ONE_UNIT, TWO_UNITS};
 use std::sync::LazyLock;

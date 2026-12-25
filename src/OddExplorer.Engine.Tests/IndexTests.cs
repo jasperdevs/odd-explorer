@@ -444,7 +444,8 @@ public class IndexTests
             // Reading the folders in C# gives the same too, but for one time on Linux: see ReadingFoldersTests.TimeOf.
             List<string> old = ReadingFoldersTests.Scan(tree, rust: true, 1, excluded, roots, csharp);
             Assert.Equal(ReadingFoldersTests.Scan(tree, rust: false, 1, excluded, roots), old);
-            Assert.True(old.Count > 760, $"Only {old.Count} lines.");
+            // A Mac has a few lines less than Windows and Linux: some of the awkward names can't be made there.
+            Assert.True(old.Count > 700, $"Only {old.Count} lines.");
             foreach (int threads in new[] { 1, 8 })
             {
                 using CoreIndex rust = CoreIndex.New(NameIndex.DefaultCaseSensitive);

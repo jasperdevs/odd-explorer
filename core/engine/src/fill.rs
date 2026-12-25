@@ -123,6 +123,41 @@ impl Children {
         Self { start, children }
     }
 
+    /// Puts what is in every folder into an order, on several threads when there is much.
+    pub fn sort(&mut self, threads: usize, order: impl Fn(&i32, &i32) -> std::cmp::Ordering + Sync) {
+        let start = &self.start;
+        let folders = start.len() - 1;
+        let parts = if self.children.len() < 50_000 { 1 } else { threads.clamp(1, 16) };
+        // Each thread gets a row of folders, and with it the piece of the list that holds what is in them.
+        let mut rest = &mut self.children[..];
+        let (mut first, mut taken) = (0, 0);
+        std::thread::scope(|scope| {
+            for part in 1..=parts {
+                let wanted = (start[folders] as usize * part / parts) as u32;
+                let end = if part == parts { folders } else { start.partition_point(|&at| at < wanted).min(folders) };
+                let (mine, others) = std::mem::take(&mut rest).split_at_mut(start[end] as usize - taken);
+                rest = others;
+                let (from, base) = (first, taken);
+                let order = &order;
+                let mut work = move || {
+                    for folder in from..end {
+                        let inside = &mut mine[start[folder] as usize - base..start[folder + 1] as usize - base];
+                        if inside.len() > 1 {
+                            inside.sort_unstable_by(order);
+                        }
+                    }
+                };
+                first = end;
+                taken = start[end] as usize;
+                if part == parts {
+                    work()
+                } else {
+                    scope.spawn(work);
+                }
+            }
+        });
+    }
+
     /// Empty for an entry that was added after this was made.
     pub fn of(&self, folder: i32) -> &[i32] {
         let at = folder as usize;

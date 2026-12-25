@@ -50,6 +50,9 @@ internal static class Kinds
         return map;
     }
 
+    /// <summary>Every extension that has a kind. The search in Rust gets it from here, so there is one list only.</summary>
+    internal static IReadOnlyDictionary<string, FileKind> All => s_byExtension;
+
     public static FileKind OfExtension(string extension) =>
         s_byExtension.TryGetValue(extension, out FileKind kind) ? kind : FileKind.Other;
 

@@ -14,6 +14,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 odd-border = { path = "../border" }
+# Looking for a word in the one block of all names, many bytes at a time: search.rs.
+memchr = "=2.8.4"
 
 # macOS takes a letter with its accent in one part and in two parts for the same name, so there the index has to as
 # well: fold::same_in_any_form. Windows and Linux keep such names apart and do not carry the tables.

@@ -7,10 +7,16 @@ namespace OddExplorer.Engine;
 /// Turns a name into the bytes that are searched: lower case, and accents stripped from Latin, Greek and Cyrillic
 /// letters, as UTF-8. Queries go through the same code, so "resume" finds "résumé". Other scripts keep their marks
 /// (Japanese voiced kana are different letters). The output never has a zero byte: the index uses it between names.
+/// Which letter becomes which comes from a table that is part of the program (FoldTable.cs, the same as Rust's
+/// fold_table.rs), never from the system the app runs on: systems know different versions of Unicode, and a name
+/// has to fold to the same bytes on all of them, or an index file and a search would not fit together.
 /// </summary>
 internal static class Folding
 {
-    private const int TableSize = 0x2000;
+    // Below this a letter can lose its accent.
+    private const int WithAccents = 0x2000;
+
+    /// <summary>What every UTF-16 unit folds to. 128 KB, made once from the table.</summary>
     private static readonly char[] s_table = BuildTable();
 
     /// <summary>The most bytes Fold can write for this many UTF-16 units.</summary>
@@ -19,38 +25,29 @@ internal static class Folding
     private static bool InStripRange(int c) =>
         (c >= 0xC0 && c <= 0x24F) || (c >= 0x370 && c <= 0x3FF) || (c >= 0x400 && c <= 0x52F) || (c >= 0x1E00 && c <= 0x1FFF);
 
-    private static bool IsBase(char c) => (c >= 'a' && c <= 'z') || InStripRange(c);
-
     private static char[] BuildTable()
     {
-        var table = new char[TableSize];
-        for (int c = 0; c < TableSize; c++)
-        {
-            char lower = char.ToLowerInvariant((char)c);
-            char folded = lower;
-            if (InStripRange(lower))
-            {
-                try
-                {
-                    // The system's own decomposition says which letters are a base letter plus marks.
-                    string parts = lower.ToString().Normalize(NormalizationForm.FormD);
-                    if (parts.Length > 1 && IsBase(parts[0]))
-                    {
-                        bool onlyMarks = true;
-                        for (int i = 1; i < parts.Length; i++)
-                            if (CharUnicodeInfo.GetUnicodeCategory(parts[i]) != UnicodeCategory.NonSpacingMark) onlyMarks = false;
-                        if (onlyMarks) folded = parts[0];
-                    }
-                }
-                catch (ArgumentException) { }
-            }
-            table[c] = folded;
-        }
-        // Letters with a stroke have no decomposition, and people type them without.
-        foreach ((char from, char to) in new[] { ('ø', 'o'), ('Ø', 'o'), ('đ', 'd'), ('Đ', 'd'), ('ł', 'l'), ('Ł', 'l'),
-                     ('ħ', 'h'), ('Ħ', 'h'), ('ı', 'i'), ('ς', 'σ') })
-            table[from] = to;
+        var table = new char[0x10000];
+        for (int c = 0; c < table.Length; c++) table[c] = (char)c;
+        ReadOnlySpan<ushort> pairs = FoldTable.OneUnit;
+        for (int i = 0; i + 1 < pairs.Length; i += 2) table[pairs[i]] = (char)pairs[i + 1];
         return table;
+    }
+
+    /// <summary>The small letter of a letter that takes two UTF-16 units, or itself.</summary>
+    private static int Small(int letter)
+    {
+        ReadOnlySpan<int> pairs = FoldTable.TwoUnits;
+        int low = 0, high = pairs.Length / 2 - 1;
+        while (low <= high)
+        {
+            int middle = (low + high) >> 1;
+            int from = pairs[2 * middle];
+            if (from == letter) return pairs[2 * middle + 1];
+            if (from < letter) low = middle + 1;
+            else high = middle - 1;
+        }
+        return letter;
     }
 
     /// <summary>
@@ -75,7 +72,7 @@ internal static class Folding
                 strip = true;
                 continue;
             }
-            if (c < TableSize)
+            if (c < WithAccents)
             {
                 if (c - 0x300 < 0x70)
                 {
@@ -109,7 +106,7 @@ internal static class Folding
             strip = false;
             if (char.IsHighSurrogate((char)c) && i + 1 < source.Length && char.IsLowSurrogate(source[i + 1]))
             {
-                int cp = Rune.ToLowerInvariant(new Rune((char)c, source[i + 1])).Value;
+                int cp = Small(char.ConvertToUtf32((char)c, source[i + 1]));
                 if (wantMap) { map[n] = i; map[n + 1] = i; map[n + 2] = i; map[n + 3] = i; }
                 destination[n++] = (byte)(0xF0 | (cp >> 18));
                 destination[n++] = (byte)(0x80 | ((cp >> 12) & 0x3F));
@@ -119,7 +116,7 @@ internal static class Folding
                 continue;
             }
             // Half a surrogate pair cannot be written as UTF-8: it is searched as the replacement character.
-            c = char.IsSurrogate((char)c) ? 0xFFFDu : char.ToLowerInvariant((char)c);
+            c = char.IsSurrogate((char)c) ? 0xFFFDu : s_table[c];
             if (wantMap) { map[n] = i; map[n + 1] = i; map[n + 2] = i; }
             destination[n++] = (byte)(0xE0 | (c >> 12));
             destination[n++] = (byte)(0x80 | ((c >> 6) & 0x3F));

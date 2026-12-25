@@ -17,7 +17,7 @@ lost, are in `docs-internal/SPEED.md` and `docs-internal/ENGINE-NOTES.md`.
 | Part | Rust | Called from |
 |---|---|---|
 | Reading folders | `engine/src/list.rs` (one folder), `scan.rs` (a whole tree, several threads), `rules.rs` (which folders stay closed) | `src/OddExplorer.Engine/Core.cs`, used by `Scanner.cs` |
-| Folding names (capitals, accents, the letters that search treats alike) | `engine/src/fold.rs`, tables in `fold_table.rs` (made by `OddExplorer.Bench fold-table` from what .NET says, never by hand) | `Core.Fold`, so far only by tests |
+| Folding names (capitals, accents, the letters that search treats alike) | `engine/src/fold.rs`, tables in `fold_table.rs` (made by `OddExplorer.Bench fold-table`, never by hand; the same table is in `src/OddExplorer.Engine/FoldTable.cs` for C#, and the app never asks the system it runs on) | `Core.Fold`, so far only by tests |
 | The index in memory | `engine/src/index.rs` (the entries), `fill.rs` (a scan puts what it reads straight into it), `kept.rs` (how C# holds one and asks it) | `src/OddExplorer.Engine/CoreIndex.cs`, so far only by tests and the measuring program |
 | The index on disk | `engine/src/store.rs` | the same |
 

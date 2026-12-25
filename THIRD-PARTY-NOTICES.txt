@@ -17,6 +17,7 @@ MIT License
   Tmds.DBus.Protocol (Tom Deseyn)
   tinyvec (Lokathor) and unicode-normalization (kwantam, Manish Goregaokar and the unicode-rs developers), only on macOS;
   it contains tables of Unicode, Inc. (Unicode License v3)
+  memchr (Andrew Gallant)
   Velopack (Velopack Ltd.)
   WPF UI (Leszek Pomianowski and WPF UI Contributors); its Fluent System Icons are by Microsoft Corporation
 

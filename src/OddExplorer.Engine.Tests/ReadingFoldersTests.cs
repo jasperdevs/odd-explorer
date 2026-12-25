@@ -183,8 +183,8 @@ public class ReadingFoldersTests
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             };
             using Process process = Process.Start(start)!;
-            process.WaitForExit(10_000);
-            if (process.ExitCode == 0) undo.Add(() => Directory.Delete(junction)); // the junction, not what it points to
+            // On a busy computer starting a program can take long. One that never ends counts as "no junction".
+            if (process.WaitForExit(60_000) && process.ExitCode == 0) undo.Add(() => Directory.Delete(junction)); // the junction, not what it points to
         }
         else
         {

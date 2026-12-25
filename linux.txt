@@ -1,17 +1,8 @@
-20261225-150540
-key Ctrl+L
-type /home/runner/Files
+20261225-150645
+click 954 740
+wait 1500
 key Enter
-wait 600
-key End
-key Ctrl+C
-key Ctrl+L
-type /home/runner/Files/Target
-key Enter
-wait 500
-key Ctrl+V
-wait 300
-shell kill -9 5646; sleep 1; ls -la Target
-start
-wait 2500
-shell ls -la Target
+wait 9000
+shell ls -la Target; cmp big.bin 'Target/big (2).bin' && echo SAME
+key Ctrl+T
+wait 900

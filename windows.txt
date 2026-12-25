@@ -1,31 +1,29 @@
-20261225-192247
+20261225-192352
 key Ctrl+L
-type %USERPROFILE%\Files\Many
+type %USERPROFILE%\Files\Words
 key Enter
-wait 700
-key End
-wait 500
-key Home
-wait 500
-type f399
-wait 700
-key Ctrl+A
-wait 700
-click 1265 170
-wait 1000
-click 1265 170
-wait 1000
-wheel 700 500 -100
-wait 200
-wheel 700 500 -100
-wait 700
-drag 1296 300 1296 600
-wait 700
-click 470 400
-wait 500
-shell "a" | Set-Content "Many/AAA new.txt"; rm Many/f1.txt; mv Many/f2.txt Many/zz-renamed.txt
+wait 900
+press 470 426
+move 480 400
+move 480 332
+wait 900
+release 480 332
 wait 1500
-shell $m=(Resolve-Path Many).Path; 1..2000 | % { [IO.File]::WriteAllText("$m\extra$_.txt","x") }
-wait 2000
-key F5
-wait 1500
+shell tar -tf "Words/note3 (2).zip"; ls Words -Name
+key Ctrl+Z
+wait 1000
+press 470 426
+move 480 440
+move 223 302
+wait 800
+key Escape
+wait 600
+release 223 302
+wait 800
+drag 470 426 223 302
+wait 1200
+key Ctrl+Z
+wait 800
+drag 470 426 223 302 Ctrl
+wait 1200
+shell ls ~/Documents -Name; ls Words -Name

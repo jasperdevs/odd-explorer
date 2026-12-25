@@ -1,24 +1,10 @@
-20261225-193556
-key Ctrl+Shift+F
-type 3
+20261225-193650
+key Ctrl+L
+type ~/Files/Many
+key Enter
+wait 900
+key Ctrl+W
+wait 900
+click 1140 118
 wait 900
 key Escape
-wait 600
-click 1040 160
-type beach 0
-wait 1200
-click 460 200
-wait 1200
-key Escape
-wait 600
-key Ctrl+A
-key Ctrl+Shift+A
-wait 600
-key Ctrl+Shift+N
-type Neu
-key Return
-wait 900
-key Alt+Up
-wait 700
-key Alt+Down
-wait 700

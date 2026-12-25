@@ -31,8 +31,7 @@ internal static partial class Installation
     public static void Forget()
     {
         File.Delete(StartupEntry);
-        if (HasCommand)
-            SetCommand(false);
+        SetCommand(false);
         if (!OperatingSystem.IsLinux())
             return;
         Shell.DefaultForFolders.TurnOff();
@@ -59,45 +58,6 @@ internal static partial class Installation
             return;
         Forget();
         AppStoragePaths.RemoveAll();
-    }
-
-    private const string CommandMark = "# Made by OddExplorer";
-    private static string Command => Path.Combine(Home, ".local", "bin", "oddex");
-    public static bool CanHaveCommand => File.Exists(Path.Combine(AppContext.BaseDirectory, "oddex"));
-
-    /// <summary>Another program with this name is not ours to replace or remove.</summary>
-    public static bool HasCommand
-    {
-        get
-        {
-            try
-            {
-                return File.Exists(Command) && new FileInfo(Command).Length < 4096 && File.ReadAllText(Command).Contains(CommandMark);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return false;
-            }
-        }
-    }
-
-    /// <summary>A small script where terminals look: an AppImage is a single file, so it has to be asked for its oddex.</summary>
-    public static void SetCommand(bool available)
-    {
-        if (IsDevelopmentCopy || HasCommand == available)
-            return;
-        if (!available)
-        {
-            File.Delete(Command);
-            return;
-        }
-
-        if (File.Exists(Command))
-            throw new IOException(Words.T("Another program is already called {0}.", Command));
-        Directory.CreateDirectory(Path.GetDirectoryName(Command)!);
-        File.WriteAllText(Command, $"#!/bin/sh\n{CommandMark}\nexec '{Program.Replace("'", "'\\''")}' cli \"$@\"\n");
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(Command, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
     }
 
     /// <summary>An AppImage is one file that no menu knows about. A Mac shows everything in Applications by itself.</summary>

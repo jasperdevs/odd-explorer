@@ -6,8 +6,8 @@ using System.Text.Json;
 
 namespace OddExplorer.Engine;
 
-// The door for `oddex`: a named pipe only the same user can open. A request is the command line's words, the
-// answer is what the command would have printed. Both sides run the same code (CommandLine.Execute).
+// The door for other programs, such as `oddexplorer`: a named pipe only the same user can open. A question is an
+// EngineRequest, the answer one or more EngineAnswers. See Requests.cs.
 public sealed partial class SearchEngine
 {
     private readonly object _pipeGate = new();
@@ -61,20 +61,22 @@ public sealed partial class SearchEngine
                 await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
                 failures = 0;
                 NamedPipeServerStream connected = server;
+                // The next one listens before this one is answered: in a moment with none, a command would take the app for closed.
+                server = PipeTalk.Listen(PipeName);
                 _ = Task.Run(() => Serve(connected, ct), CancellationToken.None);
             }
             catch (OperationCanceledException)
             {
-                server.Dispose();
+                server?.Dispose();
                 return;
             }
             catch (Exception e) when (e is IOException or ObjectDisposedException or UnauthorizedAccessException)
             {
                 // Someone connected and left at once, or is not allowed: this instance is used up.
                 failures++;
-                server.Dispose();
+                server?.Dispose();
+                server = null;
             }
-            server = null;
         }
     }
 
@@ -88,24 +90,14 @@ public sealed partial class SearchEngine
                 limit.CancelAfter(TimeSpan.FromSeconds(10)); // for the request to arrive; the work may take longer
                 byte[]? request = await PipeTalk.ReadAsync(pipe, limit.Token).ConfigureAwait(false);
                 if (request is null) return;
-                string[] args = PipeTalk.ParseRequest(request);
-                var output = new StringWriter();
-                var error = new StringWriter();
-                int exit;
-                try
-                {
-                    exit = _disposed ? 2 : CommandLine.Execute(this, args, output, error, ct);
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
-                catch (ObjectDisposedException)
-                {
-                    exit = 2;
-                    error.WriteLine("The app is closing.");
-                }
-                await PipeTalk.WriteAsync(pipe, PipeTalk.MakeAnswer(exit, output.ToString(), error.ToString()), ct).ConfigureAwait(false);
+                var question = JsonSerializer.Deserialize(request, EngineTalk.Default.EngineRequest);
+                if (question is null || _disposed) return;
+
+                // Whoever asked says nothing more. When that side closes, nobody waits for the answer any longer.
+                using var gone = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                _ = pipe.ReadAsync(new byte[1], gone.Token).AsTask().ContinueWith(_ => { try { gone.Cancel(); } catch (ObjectDisposedException) { } }, TaskScheduler.Default);
+                Answer(question, part => PipeTalk.WriteAsync(pipe, JsonSerializer.SerializeToUtf8Bytes(part, EngineTalk.Default.EngineAnswer), gone.Token).GetAwaiter().GetResult(), gone.Token);
+                gone.Cancel();
             }
             catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException or JsonException or InvalidOperationException)
             {
@@ -137,7 +129,7 @@ internal static class PipeTalk
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException or NotSupportedException)
         {
-            return null; // no pipes here: `oddex` reads the saved index itself
+            return null; // no pipes here: whoever asks reads the saved index itself
         }
     }
 
@@ -172,69 +164,44 @@ internal static class PipeTalk
         await stream.FlushAsync(ct).ConfigureAwait(false);
     }
 
-    public static byte[] MakeRequest(IReadOnlyList<string> args)
+    /// <summary>Whether somebody listens there. Connecting to a pipe that is not there would only wait for it.</summary>
+    private static bool IsThere(string pipeName)
     {
-        using var stream = new MemoryStream();
-        using (var json = new Utf8JsonWriter(stream))
+        try
         {
-            json.WriteStartObject();
-            json.WriteStartArray("args");
-            foreach (string arg in args) json.WriteStringValue(arg);
-            json.WriteEndArray();
-            json.WriteEndObject();
+            return OperatingSystem.IsWindows() ? Directory.EnumerateFiles(@"\\.\pipe\", pipeName).Any() : File.Exists(Path.Combine(Path.GetTempPath(), "CoreFxPipe_" + pipeName));
         }
-        return stream.ToArray();
-    }
-
-    public static string[] ParseRequest(byte[] body)
-    {
-        using JsonDocument document = JsonDocument.Parse(body);
-        if (document.RootElement.ValueKind != JsonValueKind.Object ||
-            !document.RootElement.TryGetProperty("args", out JsonElement args) || args.ValueKind != JsonValueKind.Array)
-            throw new JsonException("no args");
-        var list = new List<string>();
-        foreach (JsonElement arg in args.EnumerateArray())
-            if (arg.ValueKind == JsonValueKind.String) list.Add(arg.GetString() ?? "");
-        return [.. list];
-    }
-
-    public static byte[] MakeAnswer(int exit, string output, string error)
-    {
-        using var stream = new MemoryStream();
-        using (var json = new Utf8JsonWriter(stream))
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            json.WriteStartObject();
-            json.WriteNumber("exit", exit);
-            json.WriteString("out", output);
-            json.WriteString("err", error);
-            json.WriteEndObject();
+            return true;
         }
-        return stream.ToArray();
     }
 
     /// <summary>Asks a running app. False when there is none (or it does not answer): the caller then works alone.</summary>
-    public static bool TryAsk(string pipeName, IReadOnlyList<string> args, out int exit, out string output, out string error)
+    public static bool Ask(string pipeName, EngineRequest request, Action<EngineAnswer> tell, CancellationToken ct)
     {
-        exit = 2;
-        output = error = "";
+        if (!IsThere(pipeName)) return false;
+        bool answered = false;
+        using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         try
         {
-            using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            pipe.Connect(120);
-            WriteAsync(pipe, MakeRequest(args), CancellationToken.None).GetAwaiter().GetResult();
-            byte[]? answer = ReadAsync(pipe, CancellationToken.None).GetAwaiter().GetResult();
-            if (answer is null) return false;
-            using JsonDocument document = JsonDocument.Parse(answer);
-            JsonElement root = document.RootElement;
-            exit = root.GetProperty("exit").GetInt32();
-            output = root.GetProperty("out").GetString() ?? "";
-            error = root.GetProperty("err").GetString() ?? "";
-            return true;
+            // Elsewhere than on Windows an app that was ended the hard way leaves its name behind, and connecting takes no time.
+            pipe.Connect(OperatingSystem.IsWindows() ? 2000 : 300);
+            WriteAsync(pipe, JsonSerializer.SerializeToUtf8Bytes(request, EngineTalk.Default.EngineRequest), ct).GetAwaiter().GetResult();
+            while (true)
+            {
+                byte[]? body = ReadAsync(pipe, ct).GetAwaiter().GetResult();
+                if ((body is null ? null : JsonSerializer.Deserialize(body, EngineTalk.Default.EngineAnswer)) is not { } part) break;
+                answered = true;
+                tell(part);
+                if (part.IsEnd) return true;
+            }
         }
-        catch (Exception e) when (e is TimeoutException or IOException or UnauthorizedAccessException or JsonException or InvalidOperationException
-                                      or KeyNotFoundException or PlatformNotSupportedException or FormatException)
+        catch (Exception e) when (!answered && e is TimeoutException or IOException or UnauthorizedAccessException or JsonException or InvalidOperationException
+                                      or PlatformNotSupportedException)
         {
             return false;
         }
+        return answered ? throw new IOException("OddExplorer was closed in the middle of the answer.") : false;
     }
 }

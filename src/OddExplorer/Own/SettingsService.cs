@@ -43,7 +43,7 @@ public sealed class SettingsService : IDisposable
         try
         {
             path ??= AppStoragePaths.SettingsPath;
-            return File.Exists(path) ? Read(File.ReadAllText(path)) : null;
+            return File.Exists(path) ? Read(TextOf(path)) : null;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -61,9 +61,10 @@ public sealed class SettingsService : IDisposable
 
         try
         {
-            string text = File.ReadAllText(_path);
+            string text = TextOf(_path);
             Settings = Read(text);
-            WriteWhole(BackupPath, text);
+            // Without a new copy the settings are still the right ones.
+            try { WriteWhole(BackupPath, text); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppDiagnostics.LogError("settings.backup", ex); }
         }
         catch (Exception ex)
         {
@@ -72,7 +73,7 @@ public sealed class SettingsService : IDisposable
             try
             {
                 if (File.Exists(BackupPath))
-                    Settings = Read(File.ReadAllText(BackupPath));
+                    Settings = Read(TextOf(BackupPath));
             }
             catch (Exception backup)
             {
@@ -198,13 +199,39 @@ public sealed class SettingsService : IDisposable
 
     private static void WriteWhole(string path, string text)
     {
-        string temporary = path + ".tmp";
-        using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+        // A name of its own: the app and a command can write at the same time.
+        string temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
         {
-            stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
-            stream.Flush(flushToDisk: true);
-        }
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
+                stream.Flush(flushToDisk: true);
+            }
 
-        File.Move(temporary, path, overwrite: true);
+            Patiently(() => { File.Move(temporary, path, overwrite: true); return true; });
+        }
+        catch
+        {
+            File.Delete(temporary);
+            throw;
+        }
+    }
+
+    private static string TextOf(string path) => Patiently(() =>
+    {
+        // Whoever reads must not stand in the way of somebody who replaces the file.
+        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return reader.ReadToEnd();
+    });
+
+    /// <summary>A virus scanner or another program holds a file for a moment. That is no reason to go on without the settings.</summary>
+    private static T Patiently<T>(Func<T> work)
+    {
+        for (int wait = 10; ; wait *= 2)
+        {
+            try { return work(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && ex is not (FileNotFoundException or DirectoryNotFoundException) && wait < 700) { Thread.Sleep(wait); }
+        }
     }
 }

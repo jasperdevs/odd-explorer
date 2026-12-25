@@ -11,6 +11,8 @@ namespace OddExplorer.Bench;
 /// Measurements of the engine, to repeat on any machine:
 ///   speed names &lt;count&gt; [rounds]            the numbers of docs-internal/SPEED.md without a disk: each one repeated, the middle counts
 ///   speed tree &lt;count&gt; &lt;folder&gt; [rounds]    the numbers of SPEED.md with real made-up files (the tree stays until `clean`)
+///   speed make &lt;count&gt; &lt;folder&gt;            only makes the made-up files, for `speed walk` and core/engine/examples/walks.rs
+///   speed walk &lt;folder&gt; [rounds]            reading folders in C# beside Rust, in turns, on the tree that `speed tree` made
 ///   speed serve &lt;folder&gt;                    indexes the tree and answers on the pipe until a file "stop" is in the data folder (compare-everything.ps1)
 ///   names &lt;count&gt;            made-up names straight into the index (no disk): search per typed letter, memory, save, load
 ///   tree &lt;count&gt; &lt;folder&gt;    made-up empty files in a folder under the temp folder: first index, restart, idle CPU, search
@@ -68,6 +70,16 @@ internal static partial class Program
                     title = $"speed tree {count}";
                     Machine();
                     SpeedTree(count, SafeFolder(words[3]), RoundsOf(words, 4));
+                    break;
+                case "speed" when words.Count == 4 && words[1] == "make" && int.TryParse(words[2], out int count) && count is >= 100 and <= 5_000_000:
+                    if (Directory.Exists(SafeFolder(words[3]))) throw new ArgumentException("That folder is there already. `clean` it first.");
+                    MakeTree(count, SafeFolder(words[3]));
+                    Console.WriteLine("Made.");
+                    return 0;
+                case "speed" when words.Count is 3 or 4 && words[1] == "walk":
+                    title = "speed walk";
+                    Machine();
+                    SpeedWalk(SafeFolder(words[2]), RoundsOf(words, 3));
                     break;
                 case "temp" when words.Count == 1:
                     Console.Write(Path.GetTempPath()); // where `tree` and `speed tree` may make their folder, for scripts

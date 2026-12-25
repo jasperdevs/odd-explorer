@@ -1,0 +1,127 @@
+# Everything the window does, as a command
+
+[COMMANDS.md](COMMANDS.md) explains each command. A test reads these tables: it fails when a button, an entry of a menu or a
+setting of the window is not here, and when a command here does not exist.
+
+## Search
+
+| In the window | Command |
+|---|---|
+| `Search files`: typing words, `ext:pdf`, `date:week`, `-draft`, and quotes | `search WORDS`. The same words mean the same |
+| Everything, Folders, Documents, Pictures, and the other kinds | `search --kind picture` |
+| `Inside files` | `search WORDS --inside`, with the words around it by `--excerpts` |
+| When it was changed, and how large it is | `search --changed week`, `--changed-after DATE`, `--larger 10MB`, `--smaller SIZE` |
+| `Everywhere`, `Search only in this folder`, `Choose a folder` | `search --in FOLDER`. Works for a stick or a network drive too |
+| `Best match` and the other orders | `search --sort best`, `name`, `folder`, `size`, `date`, with `--reverse` |
+| The number of results | `search --count` |
+| Names that are only similar | on by itself. `search --exact` turns it off |
+| `Open`, `Shows it in its folder`, `Show in folder`, `Show in its folder` | `open FILE`, `open FILE --show` |
+| Files that were opened last | `recent` |
+| `Clear` | not needed: each search starts empty |
+
+## Folders and tabs
+
+| In the window | Command |
+|---|---|
+| A folder with its files, `Details`, `List`, `Grid`, `Columns` | `list FOLDER`, `list FOLDER --details`. The forms themselves are only a look |
+| `Sort`, `Sort by`, `Turned around` | `list --sort size --reverse` |
+| `Group by`, `Together` | `list --json` has the kind, the date, and the size, so a script can group by them |
+| `Open OddExplorer`, `New window` | `open`, `open FOLDER --new-window` |
+| `New tab`, `Open in a new tab` | `open FOLDER` opens a tab in the window that is there |
+| `Close tab`, `Close the other tabs`, `Open a closed tab again`, `Duplicate tab`, `Move to a new window`, `Close this side`, `Open beside`, `Two sides`, `One side` | not here: they only arrange the window |
+| `Back`, `Forward`, `Up`, `Refresh`, `View`, `More` | not needed: each command reads the folder anew, and starts in the one you name |
+| `Select all`, `Turn the selection around` | `*` takes all. `search -word` finds what does not have a word |
+| `Computer`, `Drives`, `Folders`, `Cloud`, `Network` | `places`, `places --kind drive` |
+| `Eject` | `eject DRIVE` |
+| `Connect a network drive` | not here: Windows asks for the name and the password in a window of its own. In a terminal it is `net use` |
+| `Add to favorites`, `Remove from favorites`, `Move up`, `Move down` | `favorites add FOLDER`, `favorites remove FOLDER`, `favorites add FOLDER --at 1` |
+| `Preview`, `Quick preview`, `Full screen` | `facts FILE` has what stands beside the picture, and `text FILE` the words. The picture itself needs a window |
+| `Next page`, `Page before`, `Play or pause`, `Sound` | not here: reading, looking, and listening need a window. `open FILE` does it with the app for it |
+| `Properties` | `facts FILE` |
+| `Open with`, `Choose another app` | `open FILE --with APP` |
+| `Run as administrator` | not here: Windows has to ask on the screen. A terminal that runs as administrator does the same |
+| `Open in the terminal` | not needed: you are in it |
+| `More from Windows`, `More from other apps` | not here: other apps put these into menus, and they open windows |
+
+## Files
+
+| In the window | Command |
+|---|---|
+| `Copy`, then `Paste`, `Copy here`, `Copy to the other side` | `copy FILE -o FOLDER` |
+| `Cut`, then `Paste`, `Move here`, `Move to the other side` | `move FILE -o FOLDER` |
+| `Paste as links`, `Link here` | `link FILE -o FOLDER` |
+| `Duplicate` | `duplicate FILE` |
+| `Copy path` | every command writes full paths. `list` and `search` give them to the next command |
+| `New folder`, `New text file` | `new-folder PATH`, `new-file PATH` |
+| `New folder with these` | `new-folder PATH`, then `move FILE -o PATH` |
+| `Rename` | `rename FILE NAME` |
+| `Rename them all`: `Find`, `Replace with`, `Regular expression`, `Match case` | `rename-many FILE --find TEXT --replace TEXT`, `--regex`, `--match-case` |
+| `Text in front`, `Text at the end`, `Capitals`, `Leave the old name out` | `rename-many FILE --front TEXT --end TEXT --capitals words --drop-name` |
+| `Number them`, `Start at`, `Digits` | `rename-many FILE --number --start 1 --digits 3` |
+| `Put the date in front` | `rename-many FILE --date` |
+| The list of the new names, before anything happens | `rename-many FILE --dry-run` |
+| `Delete`, `Delete forever`, and Shift+Delete | `delete FILE`, `delete FILE --forever` |
+| `Replace`, `Skip`, `Keep both`, `Merge`, only if newer | `copy --if-exists replace`, `skip`, `keep-both`, `newer`. `--yes` replaces, and puts folders together |
+| `Download`, for a file that is only online | `copy --yes` |
+| `Leave it there`, when a drive has no Recycle Bin | what `delete` does. Only `delete --forever` deletes it for good |
+| `Pause`, `Go on` | not here: Ctrl+C stops, and `unfinished go-on` does the rest |
+| `Cancel`, `Close` | Ctrl+C. Nothing half made stays |
+| `Try these again` | the same command again |
+| `Undo`, `Do it again` | `undo`, `redo`. The window and the commands share one list |
+| What was cut off: `Go on`, `Delete the rest`, `Undo it`, `Leave it` | `unfinished go-on`, `unfinished undo`, `unfinished leave` |
+| The page of the Recycle Bin or Trash | `trash`, `trash TEXT` |
+| `Put back` | `put-back FILE` |
+| `Empty the Recycle Bin`, `Empty the Trash` | `empty-trash`, `empty-trash FILE` |
+| `Copy as command` | not needed: it is one |
+
+## Room on the drive
+
+| In the window | Command |
+|---|---|
+| `Large files` | `largest`, `largest FOLDER --limit 20` |
+| Large folders | `largest --folders`, `sizes FOLDER` |
+| `Sizes of folders` | `list --sizes`. In the window: `settings folder-sizes on` |
+| `Duplicates`, `Look for duplicates` | `duplicates FOLDER`, `duplicates --delete --keep oldest` |
+| `Check copies` | `copy --check on`, `compare FILE COPY`. Always: `settings check-copies on` |
+
+## Settings
+
+| In the window | Command |
+|---|---|
+| `Settings` | `settings`, `open --settings` |
+| `Start with the computer` | `settings start-with-computer on` |
+| `Language` | `settings language CODE` |
+| `Size` | `settings size 120` |
+| `Animations` | `settings animations off` |
+| `Shortcut` | `settings shortcut Win+Shift+F` |
+| `Enter`: `Opens it`, `Shows it in its folder` | `settings enter show` |
+| `Preview` beside the results, `Preview` beside a folder | `settings preview off`, `settings preview-pane on` |
+| `Keep the last search` | `settings keep-last-search on` |
+| `Stay open` | `settings stay-open on` |
+| `Learn what you open` | `settings learn off` |
+| `What it has learned`, `Forget` | `recent --forget` |
+| `Hidden files` | `list --hidden`, `settings hidden-files on` |
+| `File extensions` | `settings extensions off` |
+| `Folders first` | `settings folders-first off` |
+| `Places on the left` | `settings sidebar off` |
+| `Use this view for all folders` | `settings view grid`, `settings sort size`, `settings descending on`, `settings group kind`, `settings picture-size 144`, `settings columns modified,size` |
+| `Views of single folders` | `settings --forget-views` |
+| `Open the tabs of last time` | `settings open-last-tabs off` |
+| `Ask before deleting` | `settings ask-before-deleting on` |
+| `Open folders of other apps` | `settings open-folders-here on` |
+| `Files and folders`, `Look again` | `index`, `index build` |
+| `Add a folder`, and all drives | `folders`, `folders add FOLDER`, `folders remove FOLDER` |
+| `Leave out a folder` | `left-out add FOLDER` |
+| `Search inside files`, `Browse` | `inside-files add FOLDER` |
+| `Words in pictures` | `settings words-in-pictures on`. The app reads them while it is open, `index build` does not |
+| `Back up settings`, `Export` | `settings --export FILE` |
+| `Restore settings`, `Import` | `settings --import FILE` |
+| `Reset settings`, `Reset` | `settings --reset` |
+| `Look for updates`, `Update` | `settings look-for-updates off`, `update`, `update --check` |
+| `Tell what's new`, `What's new` | `settings tell-whats-new off`, `news` |
+| `Write a log`, `Folder with the log`, `The list of your files` | `settings log on`, `about` |
+| `Use in the terminal` | `settings terminal on` |
+| `Website`, `GitHub`, `Discord`, `Ko-fi`, `PayPal` | `about` |
+| `Uninstall OddExplorer` | not here: the command would have to remove itself while it runs. The settings of the system do it as well |
+| `Quit` | `quit` |
+| The questions of the first start | not needed: `folders add FOLDER` and `index build` work without them |

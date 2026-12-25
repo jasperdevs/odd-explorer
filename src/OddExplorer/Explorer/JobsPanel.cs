@@ -73,14 +73,20 @@ internal sealed class JobsPanel : Border
             _interrupted.Children.Add(title);
             _interrupted.Children.Add(about);
             // What was deleted forever does not come back.
-            var undo = WindowParts.Answer("Undo it", () => { job.Undo(); ShowInterrupted(); });
+            var undo = WindowParts.Answer("Undo it", () => Answer(() => job.Undo()));
             undo.Visibility = job.Kind == JobKind.DeleteForever ? Visibility.Collapsed : Visibility.Visible;
-            _interrupted.Children.Add(WindowParts.Row(8, WindowParts.Answer(job.Kind == JobKind.DeleteForever ? "Delete the rest" : "Go on", () => { job.Continue(); ShowInterrupted(); }, does: true), undo, WindowParts.Answer("Leave it", () => { job.Forget(); ShowInterrupted(); })));
+            _interrupted.Children.Add(WindowParts.Row(8, WindowParts.Answer(job.Kind == JobKind.DeleteForever ? "Delete the rest" : "Go on", () => Answer(() => job.Continue()), does: true), undo, WindowParts.Answer("Leave it", () => Answer(job.Forget))));
         }
 
         if (_interrupted.Parent is null)
             _lines.Children.Insert(0, _interrupted);
         Update();
+    }
+
+    private void Answer(Action answer)
+    {
+        try { answer(); } catch (InvalidOperationException) { } // another window or a command was first, and it is not in the list any more
+        ShowInterrupted();
     }
 
     /// <summary>A question was asked. The window shows it, one after the other.</summary>

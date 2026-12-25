@@ -1,0 +1,24 @@
+[workspace]
+members = ["border", "walk", "engine"]
+resolver = "3"
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-only"
+repository = "https://github.com/jasperdevs/odd-suite"
+publish = false
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+# "panic" has to stay "unwind": only then a panic can be caught at the border.
+[profile.release]
+panic = "unwind"
+lto = "fat"
+codegen-units = 1
+strip = true

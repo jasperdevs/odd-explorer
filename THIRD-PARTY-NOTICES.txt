@@ -5,6 +5,7 @@ It is made with the software below.
 
 GNU General Public License, version 3
   OddSnap (jasperdevs), https://github.com/jasperdevs/odd-snap: the look of the app, its windows and controls
+  OddSuite (jasperdevs), https://github.com/jasperdevs/odd-suite: the base of the command line and of the Rust side of the search
 
 MIT License
   .NET, Windows Presentation Foundation, Windows Forms, C#/WinRT, Microsoft.Data.Sqlite, System.IO.Hashing and

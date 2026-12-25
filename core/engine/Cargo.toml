@@ -1,0 +1,23 @@
+[package]
+name = "odd-engine"
+description = "OddExplorer's engine: reading folders, the index and the search."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "odd_engine"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+odd-border = { path = "../border" }
+
+# Only to measure our own walk beside the shared one: examples/walks.rs.
+[dev-dependencies]
+odd-walk = { path = "../walk" }
+
+[lints]
+workspace = true

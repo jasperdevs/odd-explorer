@@ -82,4 +82,47 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal("Discord, About > Links", System.Windows.Automation.AutomationProperties.GetName(found));
         window.Close();
     });
+
+    [Fact]
+    public void A_backup_that_cannot_be_written_does_not_bring_old_settings_back()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Skip("Only Windows keeps others from a file that is open.");
+        string path = Path.Combine(_folder, "held.json");
+        Save(true);
+        using (var again = new SettingsService(path))
+            again.Load(); // this one makes the copy
+        Save(false);
+        using (new FileStream(path + ".bak", FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var service = new SettingsService(path))
+        {
+            service.Load();
+            Assert.False(service.Settings.HasSetUp);
+        }
+
+        Assert.Empty(Directory.GetFiles(_folder, "*.tmp"));
+
+        void Save(bool value)
+        {
+            using var service = new SettingsService(path);
+            service.Load();
+            service.Settings.HasSetUp = value;
+            service.Save();
+        }
+    }
+
+    [Fact]
+    public void A_file_that_is_held_for_a_moment_is_still_read()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Skip("Only Windows keeps others from a file that is open.");
+        string path = Path.Combine(_folder, "busy.json");
+        File.WriteAllText(path, """{"HasSetUp":true}""");
+        var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        var letGo = Task.Delay(150, TestContext.Current.CancellationToken).ContinueWith(_ => held.Dispose(), TaskScheduler.Default);
+        using var service = new SettingsService(path);
+        service.Load();
+        Assert.True(service.Settings.HasSetUp);
+        letGo.Wait(TestContext.Current.CancellationToken);
+    }
 }

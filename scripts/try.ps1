@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 $data = Join-Path $env:APPDATA 'OddExplorer'
 $app = Join-Path $env:LOCALAPPDATA 'JasperDevs.OddExplorer'
 $program = Join-Path $app 'current\OddExplorer.exe'
-$oddex = Join-Path $app 'current\oddex.exe'
+$commandFolder = Join-Path $app 'current\command'
 $files = Join-Path $env:USERPROFILE 'Files'
 if ((Test-Path $data) -or (Test-Path $app)) { throw "OddExplorer is already in use here: $data, $app" }
 
@@ -48,8 +48,24 @@ function Stop-App {
     }
 }
 
+# What a terminal gets that is opened now: the path as Windows has it, and not the one of this script.
+function Get-NewPath { @('Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('Path', $_) }) -join ';' }
+
+function Invoke-InNewTerminal {
+    $before = $env:PATH
+    $env:PATH = Get-NewPath
+    try { & oddexplorer @args } finally { $env:PATH = $before }
+}
+
+function Assert-Command([string] $when) {
+    $times = @([Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | Where-Object { $_.TrimEnd('\') -eq $commandFolder }).Count
+    if ($times -ne 1) { Fail "The command is $times times on the path $when." }
+    $said = Invoke-InNewTerminal '--version'
+    if ($LASTEXITCODE -ne 0 -or "$said" -notlike 'oddexplorer *') { Fail "A new terminal does not find the command $when, but: $said" }
+}
+
 function Assert-Finds([string] $words, [string] $name) {
-    $found = & $oddex $words
+    $found = Invoke-InNewTerminal 'search' $words
     if ("$found" -notlike "*$name*") { Fail "'$words' did not find '$name' but: $found" }
 }
 
@@ -58,6 +74,9 @@ Get-ChildItem Env:DOTNET_ROOT* | Remove-Item
 
 $run = Start-Process $Setup -ArgumentList '--silent' -Wait -PassThru
 if ($run.ExitCode -ne 0 -or -not (Test-Path $program)) { throw "Setup ended with $($run.ExitCode)." }
+Assert-Command 'after setup'
+$clocks = 1..20 | ForEach-Object { $clock = [Diagnostics.Stopwatch]::StartNew(); Invoke-InNewTerminal '--version' | Out-Null; $clock.Elapsed.TotalMilliseconds } | Sort-Object
+"The command starts in $([int](($clocks[9] + $clocks[10]) / 2)) ms (median of 20)"
 Save-Look '1-first-start' 8
 if (Get-Process OddExplorer -ErrorAction Ignore) { Stop-App }
 
@@ -93,13 +112,27 @@ Assert-Finds 'invoice' 'Invoice 2026-03 Lindner.txt'
 Set-Content (Join-Path $files 'Documents\A brandnew note.txt') 'new'
 Start-Sleep 3
 Assert-Finds 'brandnew' 'A brandnew note.txt'
-Stop-App
+
+# The window and the command share the settings, the files, and what can be undone.
+$copies = (New-Item -ItemType Directory -Force (Join-Path $files 'Copies')).FullName
+Invoke-InNewTerminal copy (Join-Path $files 'Documents\A brandnew note.txt') -o $copies
+Invoke-InNewTerminal delete (Join-Path $copies 'A brandnew note.txt')
+if ((Get-ChildItem $copies).Count) { Fail 'The command did not delete the copy.' }
+Invoke-InNewTerminal undo
+if (-not (Test-Path (Join-Path $copies 'A brandnew note.txt'))) { Fail 'Undo did not bring the copy back from the Recycle Bin.' }
+Invoke-InNewTerminal open $copies
+if ($LASTEXITCODE -ne 0) { Fail 'The command could not open a folder in the window.' }
+Save-Look '4-opened-by-command' 3
+Invoke-InNewTerminal quit
+for ($i = 0; Get-Process OddExplorer -ErrorAction Ignore; $i++) { if ($i -ge 40) { Fail 'OddExplorer did not quit when the command said so.' }; Start-Sleep -Milliseconds 250 }
+Assert-Finds 'invoice' 'Invoice 2026-03 Lindner.txt' # from the saved list
 
 $run = Start-Process (Join-Path $app 'Update.exe') -ArgumentList '--silent', 'apply', '--norestart', '--package', "`"$(Resolve-Path $Update)`"" -Wait -PassThru
 if ($run.ExitCode -ne 0) { throw "The update ended with $($run.ExitCode)." }
 Start-Process $program -ArgumentList '--background'
 Start-Sleep 5
 Assert-Runs 'after an update'
+Assert-Command 'after an update'
 Assert-Finds 'invoice' 'Invoice 2026-03 Lindner.txt'
 Stop-App
 
@@ -110,6 +143,7 @@ if ($errors) { $errors | ForEach-Object { $_.Line }; throw 'There are errors in 
 $run = Start-Process (Join-Path $app 'Update.exe') -ArgumentList '--silent', 'uninstall' -Wait -PassThru
 Start-Sleep 5
 if (Test-Path $program) { throw 'The program is still there after removing it.' }
+if ([Environment]::GetEnvironmentVariable('Path', 'User') -like "*$app*") { throw 'The command is still on the path after removing it.' }
 # The list of the files, the settings and the logs say a lot about a person, so they go too.
 foreach ($left in $data, (Join-Path $env:LOCALAPPDATA 'OddExplorer')) { if (Test-Path $left) { throw "Removing it left $left behind: $(Get-ChildItem $left -Recurse -Name)" } }
 $start = (Get-ItemProperty 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -ErrorAction Ignore).OddExplorer

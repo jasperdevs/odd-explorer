@@ -26,8 +26,7 @@ internal static partial class Installation
     {
         using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
         key?.DeleteValue(Name, throwOnMissingValue: false);
-        if (HasCommand)
-            SetCommand(false);
+        SetCommand(false);
         Shell.DefaultForFolders.TurnOff();
     }
 
@@ -39,27 +38,6 @@ internal static partial class Installation
         string uninstaller = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Program)!, "..", "Update.exe"));
         if (!IsDevelopmentCopy && File.Exists(uninstaller))
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uninstaller, "--uninstall --silent") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() })?.Dispose();
-    }
-
-    private static string CommandFolder => Path.GetDirectoryName(Program) ?? "";
-    public static bool CanHaveCommand => File.Exists(Path.Combine(CommandFolder, "oddex.exe"));
-    private static List<string> SearchedFolders => [.. (Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)];
-    public static bool HasCommand => SearchedFolders.Contains(CommandFolder, StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>Whether a terminal finds "oddex". Terminals that are open already learn it when they are opened again.</summary>
-    public static void SetCommand(bool available)
-    {
-        if (IsDevelopmentCopy || HasCommand == available)
-            return;
-        // Read as it is written: other programs put %NAMES% there, which must not be replaced by what they stand for now.
-        using var key = Registry.CurrentUser.CreateSubKey("Environment") ?? throw new IOException("Windows did not open your environment.");
-        string before = key.GetValue("Path", "", RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? "";
-        var folders = before.Split(';', StringSplitOptions.RemoveEmptyEntries).Where(folder => !folder.Equals(CommandFolder, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (available)
-            folders.Add(CommandFolder);
-        key.SetValue("Path", string.Join(';', folders), RegistryValueKind.ExpandString);
-        // Setting any value through .NET also tells the running programs. This one is gone again at once.
-        Environment.SetEnvironmentVariable("ODDEXPLORER_PATH_CHANGED", null, EnvironmentVariableTarget.User);
     }
 
     /// <summary>The installed one makes its shortcut in the Start menu with the installer.</summary>

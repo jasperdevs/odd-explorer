@@ -45,15 +45,25 @@ built only for the window that is asked for.
   paths pair by pair took seconds for half a million results.
 - Buffers for hits come from the shared array pool. A one-letter query at a million files has half a million hits.
 
-**Scanning** (`Scanner.cs`). One folder is listed at a time with `FileSystemEnumerable`, by a few threads taking
-folders from a shared pile, and compared with what the index has for it. Links (symbolic links, junctions) are
-entries but are never followed. Mount points, excluded folders and online-only cloud folders are listed as entries
-and not opened.
+**Scanning** (`Scanner.cs`, and in Rust `core/engine`). Folders are read by Rust: a first index or a full scan is
+one call (`walk` in `scan.rs`), in which a few threads take folders from a shared pile, decide by the rules
+(`rules.rs`) which folders stay closed, and send what they found in batches, a folder always before the folders
+inside it. C# puts each folder into the index in a short write lock and compares it with what the index had for it.
+Catching up and the watcher ask for one folder at a time (`list`). Links (symbolic links, junctions) are entries but
+are never followed. Mount points, excluded folders and online-only cloud folders are listed as entries and not
+opened.
 
 - On Windows a folder is opened once: the same handle gives the folder's own time and its listing
-  (`GetFileInformationByHandleEx`). Opening is the expensive part of a scan there, because every open passes the
-  virus scanner; asking for the time by path and then listing opened each folder twice. If that way fails for any
-  reason, the ordinary .NET listing is used, which also gives the proper error.
+  (`GetFileInformationByHandleEx`, in `core/border/src/folder.rs`, the only `unsafe` this needed). Opening is the
+  expensive part of a scan there, because every open passes the virus scanner; asking for the time by path and
+  then listing opened each folder twice.
+- On Linux and macOS the parent's listing already gave the folder's time exactly, so the walk passes it down and
+  does not ask again.
+- Names cross to C# as the system gave them (UTF-16 on Windows, so a name that is no proper text stays whole), all
+  names of a folder in one piece of memory, no string for each name.
+- The same reading still exists in C# (`ListInCSharp`): a program that starts without the Rust library beside it
+  uses that (`Core.Use`), and `ReadingFoldersTests` reads the same awkward files both ways and compares every
+  entry. It goes when every program that starts brings the library.
 - Catching up after a restart: a folder whose own modified time is the same as last time is not listed, only its
   subfolders are looked at the same way. The time is asked from the folder itself, before listing it (the time in the
   parent's listing can be stale on NTFS). Only on file systems known to keep that time finely (NTFS, ReFS, APFS,
@@ -94,10 +104,10 @@ while searches come in. Files that cannot be read are remembered with their size
 again until they change. The FTS5 table is contentless (`content=''`, `contentless_delete=1`): the text is not
 stored a second time. Text is folded like names before it goes in.
 
-**The pipe and `oddex`** (`SearchEngine.Pipe.cs`, `CommandLine.cs`). A named pipe that only the same user can open,
-named after a hash of the data folder. A request is the command line's words as JSON; the answer is exit code,
-output and error text. `oddex` and the pipe server run the same `CommandLine.Execute`, so the answers are the same
-with and without the app.
+**The pipe and the command `oddexplorer`** (`SearchEngine.Pipe.cs`, `Requests.cs`). A named pipe that only the same user
+can open, named after a hash of the data folder. A request is an `EngineRequest` as JSON; the answer is any number of
+`EngineAnswer`s, each with its length in front. The pipe and a command without the app both call `SearchEngine.Answer`, so
+the answers are the same. The engine knows nothing about command lines.
 
 **Threads.** One work thread does loading, scans, compaction and saves in order. Searches run on the caller's thread
 plus pool threads. The watcher's batches run on a timer thread. The content worker and the pipe have their own.
@@ -208,6 +218,12 @@ thread and the count, and to search again when someone really scrolls past them;
 | a new file is in the results after | 267 to 902 ms (events are collected for 200 ms, on purpose) | |
 | new process, saved index: first results after | 73 to 319 ms | |
 | new process: caught up with the disk after / processor time | 0.27 to 1.5 s / 0.6 to 1.9 s | |
+
+Reading folders moved to Rust on December 25, 2026. Measured in turns on the same tree (the middle of 5, other
+programs using 79 % of the processors): the first index with 8 threads took 0.54 s with C# and 0.42 s with Rust,
+reading into the index alone 0.40 s and 0.30 s. With one thread, and with one question for each folder, both take
+the same time. The whole table, the try that lost, and the comparison with odd-suite's walk are in
+[SPEED.md](SPEED.md#the-move-to-rust-part-by-part).
 | the reread of every folder after that, one slow thread | 1.1 to 13.7 s more, 1.1 to 4.2 s of processor time | |
 
 **Text inside files**: 5000 made-up documents, 27.6 MB of text, one run
@@ -289,6 +305,12 @@ rename, fixed as described under Watching, not run there again yet). Read throug
 ## Limits and things not done
 
 - Developed and measured on Windows only. Linux and macOS run the tests on Actions; nothing was measured there.
+- Results that are equally good (the same score, or the same size when sorted by size) come in the order in which
+  their folders were read. Several threads read in an order that is new every time, so after an index is built
+  again such rows can change places. It was so before the move to Rust and is so after it; with one thread C#
+  and Rust read in the same order (`ReadingFoldersTests`). Ranking should break such ties by path when it moves.
+- The Rust side of reading folders has only run on Windows. For Linux and macOS it builds and passes the linter,
+  and the tests that compare it with C# run there on Actions.
 - After every start that loads a saved index, all folders are listed once more on one slow thread, because a file
   that only grew does not change its folder's time. That is processor time after each start (see the numbers);
   `EngineOptions.BackgroundRefresh = false` switches it off at the price of stale sizes until a file is touched.
@@ -304,8 +326,8 @@ rename, fixed as described under Watching, not run there again yet). Read throug
   `\'hh` and `\uN`); bytes in `\'hh` are read as Latin-1. PDF text comes in PdfPig's word order.
 - Sorting a result of more than 100 000 by name and then scrolling far sorts everything at that moment (about a
   third of a second per million results).
-- Names that are not valid Unicode on Linux come out of .NET with replacement characters; such a file is listed
+- Names that are not valid Unicode on Linux come out of .NET and of Rust with replacement characters; such a file is listed
   but cannot be opened by that path, and a change event for it removes and re-adds the entry.
-- `oddex` reaches the running app only when both see the same temp folder (the pipe is a socket there on Linux and
+- The command `oddexplorer` reaches the running app only when both see the same temp folder (the pipe is a socket there on Linux and
   macOS). In a sandbox (Flatpak, Snap) it reads the saved index instead.
-- The pipe has no version number in its messages. App and `oddex` come from the same package.
+- The pipe has no version number in its messages. App and command come from the same package.

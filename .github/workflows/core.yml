@@ -1,0 +1,91 @@
+name: Core
+
+# Tests the Rust side of the search (core/) and its border to C# on all six systems, and keeps the finished libraries.
+on:
+  push:
+    branches: [main]
+    paths: ['core/**', 'src/OddExplorer.Engine/**', 'src/OddExplorer.Engine.Tests/**', '.github/workflows/core.yml']
+  pull_request:
+    paths: ['core/**', 'src/OddExplorer.Engine/**', 'src/OddExplorer.Engine.Tests/**', '.github/workflows/core.yml']
+  schedule:
+    - cron: '20 5 * * 1' # New holes in libraries are found without a change here.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST: '1.95.0'
+  # They hold the tests that read the same made-up files in C# and in Rust and compare.
+  CSHARP_TESTS: ../src/OddExplorer.Engine.Tests/OddExplorer.Engine.Tests.csproj
+
+defaults:
+  run:
+    shell: bash
+    working-directory: core
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    name: Format, libraries, memory
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Rust
+        run: |
+          rustup toolchain install "$RUST" --profile minimal -c rustfmt
+          rustup toolchain install nightly --profile minimal -c miri,rust-src
+          rustup default "$RUST"
+      - run: cargo fmt --all --check
+      - name: Known holes and licenses of the libraries
+        run: |
+          get() { curl -sSfL "https://github.com/$1" | tar xz --strip-components=1 -C "$RUNNER_TEMP"; }
+          get rustsec/rustsec/releases/download/cargo-audit%2Fv0.22.0/cargo-audit-x86_64-unknown-linux-gnu-v0.22.0.tgz
+          get EmbarkStudios/cargo-deny/releases/download/0.18.9/cargo-deny-0.18.9-x86_64-unknown-linux-musl.tar.gz
+          "$RUNNER_TEMP/cargo-audit" audit --deny warnings
+          "$RUNNER_TEMP/cargo-deny" check licenses sources
+      # Miri runs the tests of the border in a slow machine that notices every wrong use of memory.
+      - name: Memory at the border
+        run: cargo +nightly miri test -p odd-border
+
+  system:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64, os: windows-latest }
+          - { rid: win-arm64, os: windows-11-arm }
+          - { rid: osx-arm64, os: macos-15 }
+          - { rid: osx-x64, os: macos-15-intel }
+          - { rid: linux-x64, os: ubuntu-22.04 }
+          - { rid: linux-arm64, os: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.rid }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Get Rust
+        run: |
+          rustup toolchain install "$RUST" --profile minimal -c clippy
+          rustup default "$RUST"
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Tests from C#
+        run: dotnet test "$CSHARP_TESTS" -c Release --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
+      # This is what -p:OddEngineFolder takes.
+      - name: Keep the library
+        run: |
+          mkdir -p target/finished/${{ matrix.rid }}
+          target=$(rustc -vV | sed -n 's/host: //p')
+          cargo build --release --locked -p odd-engine --target "$target"
+          cp target/$target/release/*odd_engine.{dll,dylib,so} target/finished/${{ matrix.rid }}/ 2>/dev/null || true
+          ls -l target/finished/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-${{ matrix.rid }}
+          path: core/target/finished
+          if-no-files-found: error

@@ -93,6 +93,11 @@
     <ProjectReference Include="$(EngineProject)" />
     <ProjectReference Include="$(FilesProject)" />
     <ProjectReference Include="$(ShellProject)" />
+    <!-- The path of terminals, and lines that can be pasted there. The commands themselves are in OddExplorer.Commands. -->
+    <ProjectReference Include="..\..\cli\Odd.Commands\Odd.Commands.csproj" />
   </ItemGroup>
+
+  <!-- The Rust side of the search. -->
+  <Import Project="..\..\core\csharp\Native.targets" />
 
 </Project>

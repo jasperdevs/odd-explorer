@@ -1,0 +1,40 @@
+<!--
+  Puts the engine beside the program. Import it in every project that starts: the Windows app, the desktop app, tests.
+    <Import Project="..\..\core\csharp\Native.targets" />
+  It builds the library with cargo for the system the project is for (dotnet publish -r win-arm64), always as a release.
+  With -p:OddEngineFolder=<folder> it takes finished ones from <folder>/<rid>/ instead, and cargo is not needed.
+-->
+<Project>
+  <!-- All of it runs late, because a publish profile sets the system after this file is read. -->
+  <Target Name="FindOddEngine" BeforeTargets="PrepareForBuild;AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <OddRid>$(RuntimeIdentifier)</OddRid>
+      <OddRid Condition="'$(OddRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</OddRid>
+      <OddTriple Condition="'$(OddRid)' == 'win-x64'">x86_64-pc-windows-msvc</OddTriple>
+      <OddTriple Condition="'$(OddRid)' == 'win-x86'">i686-pc-windows-msvc</OddTriple>
+      <OddTriple Condition="'$(OddRid)' == 'win-arm64'">aarch64-pc-windows-msvc</OddTriple>
+      <OddTriple Condition="'$(OddRid)' == 'osx-arm64'">aarch64-apple-darwin</OddTriple>
+      <OddTriple Condition="'$(OddRid)' == 'osx-x64'">x86_64-apple-darwin</OddTriple>
+      <OddTriple Condition="'$(OddRid)' == 'linux-x64'">x86_64-unknown-linux-gnu</OddTriple>
+      <OddTriple Condition="'$(OddRid)' == 'linux-arm64'">aarch64-unknown-linux-gnu</OddTriple>
+      <OddFile>libodd_engine.so</OddFile>
+      <OddFile Condition="$(OddRid.StartsWith('win'))">odd_engine.dll</OddFile>
+      <OddFile Condition="$(OddRid.StartsWith('osx'))">libodd_engine.dylib</OddFile>
+      <OddCore>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</OddCore>
+      <OddLibrary Condition="'$(OddEngineFolder)' == ''">$(OddCore)target/$(OddTriple)/release/$(OddFile)</OddLibrary>
+      <OddLibrary Condition="'$(OddEngineFolder)' != ''">$([System.IO.Path]::GetFullPath('$(OddEngineFolder)/$(OddRid)/$(OddFile)'))</OddLibrary>
+    </PropertyGroup>
+    <!-- Always, because a library for another system can be the newer one. -->
+    <ItemGroup>
+      <None Include="$(OddLibrary)" Link="$(OddFile)" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" ExcludeFromSingleFile="true" Visible="false" />
+    </ItemGroup>
+  </Target>
+  <Target Name="BuildOddEngine" AfterTargets="FindOddEngine" Condition="'$(OddEngineFolder)' == '' and '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(OddTriple)' == ''" Text="The engine can't be built for $(OddRid)." />
+    <Exec Command="cargo build --release --locked --quiet -p odd-engine --target $(OddTriple) --target-dir target" WorkingDirectory="$(OddCore)" IgnoreStandardErrorWarningFormat="true" ContinueOnError="true">
+      <Output TaskParameter="ExitCode" PropertyName="OddExit" />
+    </Exec>
+    <Error Condition="'$(OddExit)' == '9009' or '$(OddExit)' == '127'" Text="Rust is missing. Get it from https://rustup.rs, or give finished libraries with -p:OddEngineFolder." />
+    <Error Condition="'$(OddExit)' != '0'" Text="The engine doesn't build, see above. If a target is missing: rustup target add $(OddTriple). If the lock file is old: cargo build in core." />
+  </Target>
+</Project>

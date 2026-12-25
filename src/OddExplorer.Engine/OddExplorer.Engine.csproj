@@ -23,6 +23,17 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The way to the Rust side of the engine (core/). A project that starts also imports core/csharp/Native.targets. -->
+    <ProjectReference Include="..\..\core\csharp\Odd.Core\Odd.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Packages have no files for debuggers in them. core/csharp has its own Directory.Build.props, so the rule of this
+       repository does not reach Odd.Core by itself. -->
+  <ItemGroup Condition="'$(Configuration)' == 'Release'">
+    <ProjectReference Update="..\..\core\csharp\Odd.Core\Odd.Core.csproj" AdditionalProperties="DebugType=none;DebugSymbols=false" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="OddExplorer.Engine.Tests" />
     <InternalsVisibleTo Include="OddExplorer.Bench" />
   </ItemGroup>

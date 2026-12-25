@@ -36,7 +36,7 @@ public partial class SettingsWindow
     private void BuildGeneral(StackPanel page)
     {
         Section(page, "Startup");
-        Card(page, "\uE7E8", "Start with the computer", OperatingSystem.IsWindows() ? "Starts OddExplorer quietly when you sign in to Windows." : "Starts OddExplorer quietly when you sign in.",
+        Card(page, "\uE7E8", "Start with the computer", Words.OnWindows ? "Starts OddExplorer quietly when you sign in to Windows." : "Starts OddExplorer quietly when you sign in.",
             Switch(Settings.StartWithSystem, on => Settings.StartWithSystem = on));
 
         Section(page, "Appearance");
@@ -143,7 +143,7 @@ public partial class SettingsWindow
 
         Section(page, "Safety");
         Card(page, "\uE73E", "Check copies", "Reads every copy back and compares it. It takes longer. When something moves to another drive, this is always done.", Switch(explorer.CheckCopies, on => explorer.CheckCopies = on));
-        Card(page, "\uE74D", "Ask before deleting", OperatingSystem.IsWindows() ? "Without asking, what you delete goes to the Recycle Bin, and Undo brings it back." : "Without asking, what you delete goes to the Trash, and Undo brings it back.", Switch(explorer.AskBeforeDelete, on => explorer.AskBeforeDelete = on));
+        Card(page, "\uE74D", "Ask before deleting", Words.OnWindows ? "Without asking, what you delete goes to the Recycle Bin, and Undo brings it back." : "Without asking, what you delete goes to the Trash, and Undo brings it back.", Switch(explorer.AskBeforeDelete, on => explorer.AskBeforeDelete = on));
 
         Wpf.Ui.Controls.ToggleSwitch Seen(bool isOn, Action<bool> set) => Switch(isOn, on => { set(on); _space?.Changed(); });
     }
@@ -333,7 +333,7 @@ public partial class SettingsWindow
         if (Installation.CanHaveCommand)
         {
             Section(page, "Terminal");
-            Card(page, "\uE943", "oddexplorer", "Does on the command line what the windows do. Try oddexplorer --help in a new terminal.", CommandSwitch());
+            Card(page, "\uE943", "Use in the terminal", "Type oddexplorer in any new terminal.", CommandSwitch());
         }
 
         Section(page, "Links");
@@ -396,6 +396,8 @@ public partial class SettingsWindow
             Try(() => Installation.SetCommand(toggle.IsChecked == true));
             if (toggle.IsChecked != Installation.HasCommand)
                 toggle.IsChecked = Installation.HasCommand;
+            else if (toggle.IsChecked == true)
+                App.OfferTerminal(this);
         };
         toggle.Checked += happened;
         toggle.Unchecked += happened;

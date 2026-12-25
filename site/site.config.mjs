@@ -12,8 +12,8 @@ export const oddSuite = "https://jasperdevs.github.io/odd-suite/";
 /** One server for all apps of the family. Bugs still go to the issues on GitHub. */
 export const discord = "https://discord.gg/SbqR2C2wBC";
 export const issues = `${repo}/issues`;
-/** The commands on the home page are in src/data/commands.json. `${repo}/blob/main/docs/COMMANDS.md` once that page is on GitHub: without it there is no link. */
-export const allCommands = "";
+/** The commands on the home page are in src/data/commands.json. */
+export const allCommands = `${repo}/blob/main/docs/COMMANDS.md`;
 
 /** false: a button "Coming soon" that does nothing. true: real downloads everywhere. */
 export const released = false;

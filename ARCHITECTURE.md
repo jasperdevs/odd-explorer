@@ -4,7 +4,9 @@
 src/OddExplorer.Files          reads folders, copies, moves, deletes, renames and undoes. Drives and places
 src/OddExplorer.Engine         finds files: the list of names, the order, staying current, inside files, sizes, duplicates
 src/OddExplorer.Shell          what the system adds: its menu, icons, thumbnails, "Open with", facts, default for folders
-src/OddExplorer.Cli            oddex, the search on the command line
+src/OddExplorer.Commands       everything the window does, as commands. docs/COMMANDS.md is made from them
+src/OddExplorer.Cli            the program `oddexplorer` for terminals and scripts: one line that calls them
+cli/Odd.Commands               how a command line behaves, the same in all apps of the family. A copy, not changed here
 src/OddExplorer                the app: Windows (WPF), and the source of the others
 src/OddExplorer/Explorer       the explorer window
 src/OddExplorer.Desktop        the Linux and macOS version: compiles src/OddExplorer again, plus what each system needs
@@ -57,8 +59,9 @@ site                           the website
   read the usual way, on several threads, and the first list takes a little longer. Afterwards only what changed is read.
 - **An own list and not SQLite for names.** A million names have to be compared between two key presses. They lie in one
   piece of memory and are gone through on all processors. SQLite holds the texts from inside files, where it is good.
-- **`oddex` is its own program,** because on Windows a program is either for the terminal or for windows. It asks the app
-  that runs, and reads the saved list when none does.
+- **`oddexplorer` is its own program,** because on Windows a program is either for the terminal or for windows. It lies in
+  `command` beside the app, and only that folder goes on the path. It asks the app that runs, and reads the saved list when
+  none does. Settings go through the app too, so that both never write the same file.
 - **A list of our own** instead of WPF's: the same code has to run on the toolkit for Linux and macOS, and a grid that only makes
   what can be seen is not part of WPF.
 - **Folders and files are not tied to the search.** The explorer works before the list of names is ready, and without it.

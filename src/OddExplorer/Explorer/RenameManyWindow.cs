@@ -23,7 +23,7 @@ internal sealed class RenameManyWindow : Window
     private readonly TextBox _find = Box("Find"), _replace = Box("Replace with"), _before = Box("Text in front"), _after = Box("Text at the end"), _start = Box("Start at"), _digits = Box("Digits");
     private readonly CheckBox _number = new(), _drop = new(), _date = new(), _regex = new(), _capitalsCount = new();
     private readonly ComboBox _capitals = new() { Height = Sizes.ControlHeight, FontSize = Sizes.Text };
-    private readonly Wpf.Ui.Controls.Button _do;
+    private readonly Wpf.Ui.Controls.Button _do, _copy;
     private IReadOnlyList<RenamePreview> _preview = [];
     private int _turn;
 
@@ -88,7 +88,9 @@ internal sealed class RenameManyWindow : Window
         body.Children.Add(frame);
 
         _do = WindowParts.Answer("Rename", Rename, does: true);
-        var footer = WindowParts.Footer(_about, WindowParts.Answer("Cancel", Close, cancels: true), _do);
+        _copy = WindowParts.Answer("Copy as command", CopyCommand);
+        _copy.Visibility = Installation.CanHaveCommand ? Visibility.Visible : Visibility.Collapsed;
+        var footer = WindowParts.Footer(_about, _copy, WindowParts.Answer("Cancel", Close, cancels: true), _do);
         var root = new DockPanel();
         DockPanel.SetDock(footer, Dock.Bottom);
         root.Children.Add(footer);
@@ -165,7 +167,7 @@ internal sealed class RenameManyWindow : Window
         if (rules.Mistake is { } mistake)
         {
             _about.Text = mistake;
-            _do.IsEnabled = false;
+            _do.IsEnabled = _copy.IsEnabled = false;
             return;
         }
 
@@ -202,7 +204,7 @@ internal sealed class RenameManyWindow : Window
             : changed == 0 ? Words.T("Nothing changes yet")
             : Words.Count(changed, "One file gets another name", "{0} files get another name") + (preview.Count > MostShown ? ". " + Words.T("The first {0} are shown.", Words.Number(MostShown)) : "");
         _about.SetResourceReference(TextBlock.ForegroundProperty, bad > 0 ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush");
-        _do.IsEnabled = changed > 0 && bad == 0;
+        _do.IsEnabled = _copy.IsEnabled = changed > 0 && bad == 0;
 
         static TextBlock Text(string text, string brush)
         {
@@ -211,6 +213,15 @@ internal sealed class RenameManyWindow : Window
             LocalizationService.SetIsLeftToRight(made, true);
             return made;
         }
+    }
+
+    internal void CopyCommand()
+    {
+        string line = CopyAsCommand.RenameMany(_items.Select(item => item.Path), Rules);
+        bool fits = CopyAsCommand.Fits(line);
+        if (fits)
+            FileClipboard.Current.PutText(line);
+        _about.Text = Words.T(fits ? "Copied the command" : "These are too many files for one line");
     }
 
     private async void Rename()

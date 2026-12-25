@@ -121,6 +121,65 @@ A first index of a real million files was not measured: this computer is shared,
 files on its disk is 200,000. At the measured rate a million would take about 2 s here. That is a sum, not a
 measurement. The manual workflow below can make more files on a machine that belongs to nobody.
 
+## The move to Rust, part by part
+
+The search moves from C# to Rust (`core/`), one part after the other. A part only moves when Rust gives the same as
+C# on the same made-up files (`ReadingFoldersTests` for this part) and is not slower. Both are measured in turns in
+one run, so that a computer that gets busier or quieter in between does not decide it.
+
+### 1. Reading folders: Rust kept
+
+The same 200,000 empty files in 12,001 folders as above. Measured on December 25, 2026, on the same computer, 5 times
+each, in turns: the middle, with the lowest and highest in brackets. Other programs used 79 % of all processors
+meanwhile (up to 97 %), and everything ran hidden at below-normal priority. "C#" is the code as it was: each folder
+opened once.
+
+| | C# | Rust | |
+|---|---|---|---|
+| First index: every folder read, everything in the index, the index saved. 8 threads | 0.541 s (0.471 to 0.622) | 0.423 s (0.361 to 0.485) | Rust is a fifth faster |
+| The same with 1 thread, as the slow reread in the background does it | 1.208 s (1.081 to 2.328) | 1.082 s (1.039 to 2.683) | no difference that this computer can show |
+| Reading into the index alone, nothing saved, 8 threads | 0.397 s (0.333 to 0.42) | 0.302 s (0.244 to 0.331) | Rust is a quarter faster |
+| The same, 1 thread | 1.52 s (1.427 to 1.763) | 1.558 s (1.337 to 1.634) | the same |
+| One question for each folder, as the watcher and catching up ask. 8 threads | 0.358 s (0.342 to 0.381) | 0.383 s (0.322 to 0.974) | the same |
+| The same, 1 thread | 1.619 s (1.205 to 2.403) | 1.448 s (1.245 to 2.124) | the same |
+| Only reading, nothing kept: what Rust found crosses to C# and is thrown away. 8 threads / 1 thread | | 0.269 s (0.249 to 0.292) / 1.51 s (1.18 to 1.553) | |
+| For comparison, C# the way .NET lists (each folder opened twice), first index, 8 threads / 1 thread | 0.827 s (0.753 to 1.002) / 1.55 s (1.505 to 2.862) | | |
+
+What it says, plainly:
+
+- **Reading a folder is not faster in Rust.** Both make the same calls to the system: open the folder once, ask that
+  handle for the folder's time, list through it in blocks of 64 KB. With one thread, and with one question for each
+  folder, C# and Rust take the same time.
+- **Rust wins where several threads read a whole tree**, because there reading goes on while the app puts what was
+  read into the index. In C# every thread reads a folder and then waits its turn for the index. The first try in
+  Rust did not have this (a thread that had a block ready waited until the app had taken it) and **lost**: 0.19 s
+  against 0.167 s for C# in the row "reading into the index alone, 8 threads", in a run where other programs used
+  54 %. With blocks waiting in a line it was 0.21 s against 0.253 s in the next run (76 % used by others) and
+  0.302 s against 0.397 s in the run of the table.
+- **Reading is no longer what takes the time.** On 8 threads Rust reads the 212,000 entries in 0.11 s when the
+  computer is less busy (0.111 s in the run with 54 %). Putting them into the index in C# takes longer than
+  reading them. That is the next part to move.
+- Asking for the folder's time by path and listing it the way .NET does, which opens each folder twice, was already
+  gone in C# before the move. It stays in the table to show what the one open is worth.
+- A root that was never listed is now always read in one go. Before, when the index already held another root,
+  each of its folders was first asked for its time by path, which is a second open for every folder.
+
+**Rust's walk beside the shared one of odd-suite** (`core/walk`), reading alone, without C#
+(`core/engine/examples/walks.rs`, three runs of 5 rounds each, in turns):
+
+| | The engine's walk | odd-suite's `walk` |
+|---|---|---|
+| 8 threads | 0.114 s, 0.209 s, 0.281 s | 0.128 s, 0.218 s, 0.316 s |
+| 1 thread | 0.774 s, 0.693 s, 1.300 s | 0.908 s, 1.129 s, 1.414 s |
+
+Ours was faster in every run: by 4 to 11 % with 8 threads, by 8 to 39 % with one. It also brings the folder's own
+time, which the shared one does not give. How: the shared walk lists with Rust's standard library, which makes a
+piece of memory for every name. Ours asks the folder's handle directly (`core/border/src/folder.rs`), in blocks of
+64 KB that are used again for every folder, and puts all names of a folder into one piece of memory.
+
+Not measured: Linux and macOS (the Rust code for them builds and passes the linter here, and has never run), a
+quiet computer, more than 200,000 files, a slow disk or a network folder.
+
 ## Against the goals
 
 | Goal | Measured | |
@@ -158,6 +217,16 @@ pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 1500 -Log $env:TEMP\spe
 pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 1500 -Log $env:TEMP\speed.txt -Run "$bench speed names 1000000"
 pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 3000 -Log $env:TEMP\speed.txt -Run "$bench speed names 5000000"
 pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 2400 -Log $env:TEMP\speed.txt -Run "$bench speed tree 200000 $tree"
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 300 -Log $env:TEMP\speed.txt -Run "$bench clean $tree"
+```
+
+Reading folders, C# beside Rust, and Rust's walk beside the shared one. `speed make` only makes the files, when
+`speed tree` has not left them there:
+
+```
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 600 -Log $env:TEMP\speed.txt -Run "$bench speed make 200000 $tree"
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 1700 -Log $env:TEMP\speed.txt -Run "$bench speed walk $tree"
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 500 -Folder core -Run "cargo run --release --locked -p odd-engine --example walks -- $tree"
 pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 300 -Log $env:TEMP\speed.txt -Run "$bench clean $tree"
 ```
 
@@ -226,5 +295,8 @@ than the tree has, and then its time must not be used.
 - The numbers above are from a busy computer. They have to be taken again when it is quiet, or from the workflow.
 - Nothing is measured on Linux or macOS yet. The workflow does it.
 - No other program is measured yet.
-- The move of the engine to Rust starts from these numbers. Every part that moves gets its row here: before,
-  after, and which one was kept.
+- The move of the engine to Rust starts from these numbers. Every part that moves gets its rows here: C# and
+  Rust in turns, and which one was kept. Reading folders has moved. The index in memory and on disk, and searching
+  and ranking, are still C#.
+- The C# way of reading folders is still in the code, for programs that start without the Rust library beside
+  them. It goes when the apps bring the library too.

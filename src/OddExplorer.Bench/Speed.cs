@@ -494,6 +494,131 @@ internal static partial class Program
     }
 
     /// <summary>
+    /// Reading folders, the old way in C# beside Rust, in turns on the same made-up tree: the whole first index
+    /// (every folder read, everything put into the index, the index saved), not watching.
+    /// </summary>
+    private static void SpeedWalk(string folder, int rounds)
+    {
+        if (!Directory.Exists(folder)) throw new ArgumentException("Run `speed tree <count> <folder>` first: it makes the files.");
+        Row("repetitions of each measurement", rounds, "", "0");
+        Text("the Rust library is there", Core.Use ? "yes" : "NO: every row below is C#");
+        (string Name, bool Rust, bool OneHandle)[] ways = OperatingSystem.IsWindows()
+            ? [("C#, each folder opened twice (as .NET lists)", false, false), ("C#, each folder opened once", false, true), ("Rust", true, true)]
+            : [("C#", false, true), ("Rust", true, true)];
+        long entries = 0;
+        foreach (int threads in new[] { 1, 8 })
+        {
+            var times = ways.Select(_ => new List<double>()).ToArray();
+            // One round more than counted: the first one warms the system's cache for all of them.
+            for (int round = 0; round <= rounds; round++)
+            {
+                for (int w = 0; w < ways.Length; w++)
+                {
+                    string data = Path.Combine(Path.GetTempPath(), "oddexplorer-benchdata-" + Guid.NewGuid().ToString("N"));
+                    Core.Allowed = ways[w].Rust;
+                    Scanner.OneHandleListing = ways[w].OneHandle;
+                    try
+                    {
+                        double seconds = Quiet(() =>
+                        {
+                            using SearchEngine engine = SearchEngine.Open(data, new EngineOptions { BackgroundRefresh = false, Watch = false, ScanThreads = threads });
+                            engine.AddRoot(folder);
+                            long start = Stopwatch.GetTimestamp();
+                            engine.Start();
+                            engine.WhenIdleAsync().GetAwaiter().GetResult();
+                            double took = Stopwatch.GetElapsedTime(start).TotalSeconds;
+                            EngineStatus status = engine.Status;
+                            entries = status.Files + status.Folders;
+                            return took;
+                        });
+                        if (round > 0) times[w].Add(seconds);
+                    }
+                    finally
+                    {
+                        Core.Allowed = true;
+                        Scanner.OneHandleListing = true;
+                        Remove(data);
+                    }
+                }
+            }
+            for (int w = 0; w < ways.Length; w++)
+                Rounds($"first index, {threads} thread{(threads == 1 ? "" : "s")}: {ways[w].Name}", times[w], "s", "0.###");
+        }
+        // Where the time goes: the reading alone (what Rust found crosses the border and is thrown away), and the
+        // reading with the index but without the engine around it (no saving, no events).
+        if (Core.Use)
+        {
+            foreach (int threads in new[] { 1, 8 })
+            {
+                var alone = new List<double>();
+                var both = new[] { new List<double>(), new List<double>() };
+                var each = new[] { new List<double>(), new List<double>() };
+                for (int round = 0; round <= rounds; round++)
+                {
+                    double seconds = Quiet(() =>
+                    {
+                        long start = Stopwatch.GetTimestamp();
+                        long found = 0;
+                        Core.Walk([folder], threads, !NameIndex.DefaultCaseSensitive, [], [], [], (_, _, _, listing) => found += listing.Entries.Count, default);
+                        GC.KeepAlive(found);
+                        return Stopwatch.GetElapsedTime(start).TotalSeconds;
+                    });
+                    if (round > 0) alone.Add(seconds);
+                    for (int w = 0; w < 2; w++)
+                    {
+                        Core.Allowed = w == 1;
+                        try
+                        {
+                            seconds = Quiet(() =>
+                            {
+                                var ix = new NameIndex(NameIndex.DefaultCaseSensitive);
+                                int root = ix.AddRoot(folder);
+                                long start = Stopwatch.GetTimestamp();
+                                new Scanner(ix, new ExcludeList([], ix.CaseSensitive)).ScanRoot(root, folder, ScanMode.Full, threads, ThreadPriority.Normal, default);
+                                return Stopwatch.GetElapsedTime(start).TotalSeconds;
+                            });
+                        }
+                        finally
+                        {
+                            Core.Allowed = true;
+                        }
+                        if (round > 0) both[w].Add(seconds);
+                    }
+                    // One question for each folder, as the watcher and catching up ask: the same tree, read that way.
+                    for (int w = 0; w < 2; w++)
+                    {
+                        Core.Allowed = w == 1;
+                        try
+                        {
+                            seconds = Quiet(() =>
+                            {
+                                var ix = new NameIndex(NameIndex.DefaultCaseSensitive);
+                                int root = ix.AddRoot(folder);
+                                long start = Stopwatch.GetTimestamp();
+                                new Scanner(ix, new ExcludeList([], ix.CaseSensitive)).Scan([(root, folder, true)], ScanMode.Shallow, threads, ThreadPriority.Normal, default);
+                                return Stopwatch.GetElapsedTime(start).TotalSeconds;
+                            });
+                        }
+                        finally
+                        {
+                            Core.Allowed = true;
+                        }
+                        if (round > 0) each[w].Add(seconds);
+                    }
+                }
+                string with = $"{threads} thread{(threads == 1 ? "" : "s")}";
+                Rounds($"reading alone, {with}: Rust, across the border, nothing kept", alone, "s", "0.###");
+                Rounds($"reading into the index, nothing saved, {with}: C#", both[0], "s", "0.###");
+                Rounds($"reading into the index, nothing saved, {with}: Rust", both[1], "s", "0.###");
+                Rounds($"the same, one question for each folder, {with}: C#", each[0], "s", "0.###");
+                Rounds($"the same, one question for each folder, {with}: Rust", each[1], "s", "0.###");
+            }
+        }
+        Row("files and folders", entries, "", "N0");
+        OthersRow();
+    }
+
+    /// <summary>
     /// Indexes the folder and then answers on the engine's pipe until a file "stop" appears in the data folder: the
     /// engine as the app runs it, for measuring `oddexplorer` from outside (compare-everything.ps1). Prints one line
     /// "ready files folders seconds" when everything is in.

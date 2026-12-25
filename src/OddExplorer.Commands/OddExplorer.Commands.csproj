@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- What the program `oddexplorer` does: everything the windows do, for the terminal and for scripts. No window code.
+       The settings are the app's own files, so both always know the same ones. The app does not reference this project. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <RootNamespace>OddExplorer.Commands</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <LangVersion>13</LangVersion>
+    <!-- Colors, dates, and sizes read the same for every script, whatever the language of the system is. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\OddExplorer\Own\AppSettings.cs" Link="Settings\AppSettings.cs" />
+    <Compile Include="..\OddExplorer\Own\SettingsService.cs" Link="Settings\SettingsService.cs" />
+    <Compile Include="..\OddExplorer\Services\SearchSettings.cs" Link="Settings\SearchSettings.cs" />
+    <Compile Include="..\OddExplorer\Services\SettingList.cs" Link="Settings\SettingList.cs" />
+    <Compile Include="..\OddExplorer\Services\EngineSettings.cs" Link="Settings\EngineSettings.cs" />
+    <Compile Include="..\OddExplorer\Services\AppTalk.cs" Link="Settings\AppTalk.cs" />
+    <Compile Include="..\OddExplorer\Services\TerminalPath.cs" Link="Settings\TerminalPath.cs" />
+    <Compile Include="..\OddExplorer\Services\CopyAsCommand.cs" Link="Settings\CopyAsCommand.cs" />
+    <Compile Include="..\OddExplorer\Explorer\ExplorerSettings.cs" Link="Settings\ExplorerSettings.cs" />
+    <Compile Include="..\OddExplorer\Explorer\ViewSettings.cs" Link="Settings\ViewSettings.cs" />
+    <Compile Include="..\OddExplorer\Explorer\NaturalOrder.cs" Link="Settings\NaturalOrder.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\cli\Odd.Commands\Odd.Commands.csproj" />
+    <ProjectReference Include="..\OddExplorer.Engine\OddExplorer.Engine.csproj" />
+    <ProjectReference Include="..\OddExplorer.Files\OddExplorer.Files.csproj" />
+    <ProjectReference Include="..\OddExplorer.Shell\OddExplorer.Shell.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OddExplorer.Commands.Tests" />
+  </ItemGroup>
+
+</Project>

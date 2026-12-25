@@ -55,6 +55,8 @@ public partial class App
         Theme.Changed += ApplyFluentControlTheme;
         SingleInstance.Listen((what, words) => Dispatcher.BeginInvoke(() => Do(what, words)));
 
+        ListenToCommands();
+
         // The first time nothing is read, and nothing starts with the computer, before the setup said so and could be told otherwise.
         bool quiet = arguments.Contains("--background");
         bool setsUp = !_settings.Settings.HasSetUp && !quiet && request == AppRequest.Open && query is null;
@@ -82,6 +84,7 @@ public partial class App
         try
         {
             Installation.AddToMenu();
+            Installation.AddCommand();
             if (!setsUp)
                 Installation.SetStartsWithSystem(_settings.Settings.StartWithSystem);
         }
@@ -135,6 +138,8 @@ public partial class App
             FollowSettings();
             if (setup.GotToTheEnd)
                 OpenFolder(null);
+            if (setup.GotToTheEnd && OperatingSystem.IsMacOS())
+                OfferTerminal(_windows.LastOrDefault());
         };
         setup.Show();
         setup.Activate();
@@ -177,6 +182,12 @@ public partial class App
     /// <summary>After an import or a reset: everything that goes by a setting looks again, and the page shows the new ones.</summary>
     private void UseOtherSettings()
     {
+        ApplyOtherSettings();
+        OpenSettings();
+    }
+
+    private void ApplyOtherSettings()
+    {
         var settings = _settings.Settings;
         AppDiagnostics.Enabled = settings.WriteDiagnosticLogs;
         LocalizationService.ApplyCurrentCulture(settings.InterfaceLanguage);
@@ -185,7 +196,9 @@ public partial class App
         FollowSettings();
         UseHotkey();
         _shared.Changed();
-        _settingsWindow?.Close();
+        if (_settingsWindow is null)
+            return;
+        _settingsWindow.Close();
         OpenSettings();
     }
 
@@ -333,14 +346,19 @@ public partial class App
         string? file = path is not null && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path)) is { Length: > 0 } && await Task.Run(() => shows || !Directory.Exists(path) && File.Exists(path)) ? Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) : null;
         if (_isClosing)
             return;
-        var place = path is null ? null : Location.Folder(file is null ? path : Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path))!);
+        OpenPlace(path is null ? null : Location.Folder(file is null ? path : Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path))!), file is null ? [] : [file]);
+    }
+
+    /// <param name="chosen">Names of what is selected there.</param>
+    private void OpenPlace(Location? place, IReadOnlyList<string> chosen)
+    {
         var window = _windows.LastOrDefault();
         if (window is null)
             window = OpenWindow(place is null ? null : [place]);
         else if (place is not null && !window.Active.Place.Equals(place))
             window.AddTab(place);
-        if (file is not null)
-            window.Active.SelectWhenThere([file]);
+        if (chosen.Count > 0)
+            window.Active.SelectWhenThere(chosen);
         if (window.WindowState == WindowState.Minimized)
             window.WindowState = WindowState.Normal;
         window.Activate();
@@ -388,6 +406,7 @@ public partial class App
     protected override void OnExit(ExitEventArgs e)
     {
         _isClosing = true;
+        _commands.Cancel();
         _hotkey?.Dispose();
         _tray?.Dispose();
         SingleInstance.Stop();

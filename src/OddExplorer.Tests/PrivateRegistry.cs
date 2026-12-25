@@ -26,6 +26,9 @@ internal static class PrivateRegistry
     {
         if (_root is null)
         {
+            // What a test left that was stopped, or that the system still held at its end.
+            foreach (string old in Directory.GetFiles(Path.GetTempPath(), "oddexplorer-test-*.hiv*"))
+                try { if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddHours(-1)) File.Delete(old); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             string file = Path.Combine(Path.GetTempPath(), $"oddexplorer-test-{Environment.ProcessId}-{Guid.NewGuid():N}.hiv");
             if (RegLoadAppKeyW(file, out var handle, AllAccess, 0, 0) is var error and not 0 || (error = RegOverridePredefKey(CurrentUser, handle)) != 0)
                 throw new Win32Exception(error);

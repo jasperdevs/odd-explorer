@@ -11,7 +11,15 @@ public partial class App : Application
     [STAThread]
     public static void Main(string[] args)
     {
+        CommandInImage.Run(args);
         var velopack = VelopackApp.Build();
+        // The folder with the command stays the same in every update, so setup alone puts it where terminals look. Whoever turned it
+        // off in Settings keeps it off.
+        if (OperatingSystem.IsWindows())
+            velopack.OnAfterInstallFastCallback(_ =>
+            {
+                try { Installation.SetCommand(true); } catch { }
+            });
         // Velopack removes its own files. What OddExplorer itself told Windows goes here, so nothing points at a program that is gone.
         if (OperatingSystem.IsWindows())
             velopack.OnBeforeUninstallFastCallback(_ =>
@@ -28,6 +36,8 @@ public partial class App : Application
             args = [.. args[..at], .. args[(at + 2)..]];
         }
 
+        if (QuietUpdate.Run(args) is { } done)
+            Environment.Exit(done);
         PrepareSystem();
         var app = new App { _arguments = args };
         app.InitializeComponent();

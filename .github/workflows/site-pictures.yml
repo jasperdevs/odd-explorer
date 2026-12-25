@@ -33,6 +33,11 @@ jobs:
         with: { submodules: true }
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '9.0.x' }
+      - name: Get Rust
+        shell: bash
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
       - name: Get what Linux needs
         if: runner.os == 'Linux'
         run: bash scripts/apt.sh fonts-cantarell fonts-noto-core tesseract-ocr libgdk-pixbuf2.0-0 librsvg2-common shared-mime-info adwaita-icon-theme-full libpoppler-glib8

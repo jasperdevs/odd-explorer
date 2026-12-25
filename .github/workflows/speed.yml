@@ -31,6 +31,12 @@ jobs:
         with: { submodules: true }
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '9.0.x' }
+      # The Rust side of the search (core/) is built with the measuring program.
+      - name: Get Rust
+        shell: bash
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
       - name: Build
         run: dotnet build src/OddExplorer.Bench -c Release
       - name: Names only, no disk (100,000, a million, five million)
@@ -45,6 +51,16 @@ jobs:
         run: |
           $tree = Join-Path ([IO.Path]::GetTempPath()) 'oddexplorer-speedtree'
           dotnet src/OddExplorer.Bench/bin/Release/net9.0/OddExplorer.Bench.dll speed tree ${{ inputs.files }} $tree ${{ inputs.rounds }} --out speed/tree.json | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+      # The same tree read the old way in C# and by Rust, in turns, and Rust's walk beside the shared one of odd-suite.
+      - name: Reading folders, C# beside Rust
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $tree = Join-Path ([IO.Path]::GetTempPath()) 'oddexplorer-speedtree'
+          dotnet src/OddExplorer.Bench/bin/Release/net9.0/OddExplorer.Bench.dll speed walk $tree ${{ inputs.rounds }} --out speed/walk.json | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+          Push-Location core
+          cargo run --release --locked -p odd-engine --example walks -- $tree | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+          Pop-Location
       - name: Beside Everything
         if: ${{ inputs.everything }}
         shell: pwsh
@@ -84,6 +100,12 @@ jobs:
         with: { submodules: true }
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '9.0.x' }
+      # The Rust side of the search (core/) is built with the measuring program.
+      - name: Get Rust
+        shell: bash
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
       - name: Build
         run: dotnet build src/OddExplorer.Bench -c Release
       - name: Names only, and real files
@@ -96,6 +118,9 @@ jobs:
           done
           tree="$($bench temp)oddexplorer-speedtree"
           $bench speed tree ${{ inputs.files }} "$tree" ${{ inputs.rounds }} --out speed/tree.json | tee -a "$GITHUB_STEP_SUMMARY"
+          # The same tree read the old way in C# and by Rust, in turns, and Rust's walk beside the shared one of odd-suite.
+          $bench speed walk "$tree" ${{ inputs.rounds }} --out speed/walk.json | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd core && cargo run --release --locked -p odd-engine --example walks -- "$tree") | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Get what the window needs on Linux
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |

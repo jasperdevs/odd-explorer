@@ -65,8 +65,41 @@
 
 It does not replace the explorer of your system unless you turn that on, and you can turn it off again.
 
-<!-- terminal -->
-<!-- /terminal -->
+## In the terminal too
+
+Everything OddExplorer does, a script can do as well. The command is `oddexplorer`.
+
+Find a file by a part of its name:
+
+```bash
+oddexplorer search invoice
+```
+
+See this week's pictures, newest first:
+
+```bash
+oddexplorer search --kind picture --changed week --sort date
+```
+
+Copy a folder and check every file:
+
+```bash
+oddexplorer copy Photos -o Backup
+```
+
+See the 10 largest files in a folder:
+
+```bash
+oddexplorer largest Downloads --limit 10
+```
+
+List duplicates as JSON, for a script:
+
+```bash
+oddexplorer duplicates Photos --json
+```
+
+[All commands](docs/COMMANDS.md)
 
 ## Private
 
@@ -80,7 +113,7 @@ Ask in the [Discord](https://discord.gg/SbqR2C2wBC). It is one server for all ap
 
 ## Build it
 
-You need the [.NET 9 SDK](https://dotnet.microsoft.com/download).
+You need the [.NET 9 SDK](https://dotnet.microsoft.com/download) and [Rust](https://rustup.rs).
 
 ```bash
 git clone --recurse-submodules --shallow-submodules https://github.com/jasperdevs/odd-explorer.git

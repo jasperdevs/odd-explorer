@@ -33,6 +33,11 @@ jobs:
         with: { submodules: true }
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '9.0.x' }
+      - name: Get Rust
+        shell: bash
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
       - name: Get what Linux needs
         if: runner.os == 'Linux'
         run: |
@@ -43,6 +48,9 @@ jobs:
       - name: Search
         if: ${{ !cancelled() }}
         run: dotnet test src/OddExplorer.Engine.Tests --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
+      - name: The command line, and the papers about it
+        if: ${{ !cancelled() }}
+        run: dotnet test src/OddExplorer.Commands.Tests --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
       - name: What the system adds
         if: ${{ !cancelled() && runner.os != 'Linux' }}
         run: dotnet test src/OddExplorer.Shell.Tests --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type none
@@ -63,6 +71,11 @@ jobs:
         with: { submodules: true }
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '9.0.x' }
+      - name: Get Rust
+        shell: bash
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
       - name: Look for known holes in what we use
         shell: bash
         run: |
@@ -99,6 +112,11 @@ jobs:
         with: { submodules: true }
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '9.0.x' }
+      - name: Get Rust
+        shell: bash
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
       - name: Get what Linux needs
         if: runner.os == 'Linux'
         run: |

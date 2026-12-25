@@ -626,6 +626,13 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
         Say(Words.T(chosen.Count == 1 ? "Copied {0}" : "Copied {0} files", chosen.Count == 1 ? chosen[0].Name : Words.Number(chosen.Count)));
     }
 
+    /// <summary>The search itself, for a terminal.</summary>
+    private void CopyCommand()
+    {
+        FileActions.CopyText(CopyAsCommand.Search(_shownFilters.ToQuery(_shownText), _shownFilters.Sort));
+        Say(Words.T("Copied the command"));
+    }
+
     private void CopyPaths()
     {
         FileActions.CopyText(string.Join(Environment.NewLine, _list.Chosen.Select(row => row.Path)));
@@ -655,7 +662,7 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
     private async void DeleteChosen()
     {
         var chosen = _list.Chosen;
-        string where = Words.T(OperatingSystem.IsWindows() ? "You can get it back from the Recycle Bin." : "You can get it back from the Trash.");
+        string where = Words.T(Words.OnWindows ? "You can get it back from the Recycle Bin." : "You can get it back from the Trash.");
         string what = chosen.Count == 1 ? chosen[0].Name : Words.T("{0} files and folders", Words.Number(chosen.Count));
         if (!Ask(chosen.Count == 1 ? "Delete this?" : "Delete these?", what + "\n\n" + where, "Delete", danger: true))
             return;
@@ -748,6 +755,8 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
         menu.Items.Add(Item("Copy path", () => Act(CopyPaths), "Ctrl+Shift+C"));
         string folder = chosen[0].IsFolder ? chosen[0].Path : chosen[0].Folder;
         menu.Items.Add(Item("Search only in this folder", () => SetFilters(_filters with { Folder = folder })));
+        if (Installation.CanHaveCommand)
+            menu.Items.Add(Item("Copy as command", CopyCommand));
         menu.Items.Add(new Separator());
         if (chosen.Count == 1)
             menu.Items.Add(Item("Rename", () => Act(RenameChosen), "F2"));

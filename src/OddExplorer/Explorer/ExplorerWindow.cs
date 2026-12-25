@@ -27,7 +27,11 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     private readonly AddressBar _address = new();
     private readonly TextBox _search = new() { FontSize = Sizes.Text, BorderThickness = new Thickness(0), Background = System.Windows.Media.Brushes.Transparent, Padding = new Thickness(4, 0, 4, 0), MinHeight = 0, Height = 30, VerticalContentAlignment = VerticalAlignment.Center, FocusVisualStyle = null };
     private readonly TextBlock _searchHint = new() { FontSize = Sizes.Text, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly Button _back, _forward, _up, _clearSearch, _viewButton, _sortButton, _split, _details, _undoLast;
+    private readonly Button _back, _forward, _up, _clearSearch, _viewButton, _sortButton, _split, _details, _undoLast, _copyCommand;
+    private string? _command;
+
+    /// <summary>For tests: "Copy as command" when it is offered.</summary>
+    internal Button? CopyCommand => _copyCommand.Visibility == Visibility.Visible ? _copyCommand : null;
     private readonly Sidebar _sidebar;
     private readonly DetailsPane _detailsPane = new();
     private readonly Splitter _sidebarSplitter, _detailsSplitter;
@@ -73,6 +77,12 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         _details = SearchWindow.IconButton("\uE90D", "Preview", ToggleDetails, OperatingSystem.IsMacOS() ? "Ctrl+Shift+P" : "Alt+P");
         _undoLast = new Button { Content = Words.T("Undo"), Appearance = ControlAppearance.Transparent, BorderThickness = new Thickness(0), Height = 22, MinWidth = 0, Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(4, 0, 0, 0), FontSize = Sizes.SmallText, FontWeight = FontWeights.SemiBold, Visibility = Visibility.Collapsed };
         _undoLast.Click += (_, _) => _commands.Undo();
+        _copyCommand = new Button { Content = Words.T("Copy as command"), Appearance = ControlAppearance.Transparent, BorderThickness = new Thickness(0), Height = 22, MinWidth = 0, Padding = new Thickness(8, 0, 8, 0), FontSize = Sizes.SmallText, Visibility = Visibility.Collapsed };
+        _copyCommand.Click += (_, _) =>
+        {
+            FileClipboard.Current.PutText(_command!);
+            Say(Words.T("Copied the command"), canUndo: true);
+        };
         _filters = new FilterBar(space.Settings.Settings);
         _filters.Changed += filters => { if (Active.Place is { Kind: PageKind.Search } place) Active.Go(place with { Filters = filters }); };
         _sidebar = new Sidebar(space);
@@ -122,7 +132,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
                     Active.Forward();
             }
         };
-        _unsay.Tick += (_, _) => { _unsay.Stop(); _said.Text = ""; _undoLast.Visibility = Visibility.Collapsed; };
+        _unsay.Tick += (_, _) => { _unsay.Stop(); _said.Text = ""; _undoLast.Visibility = _copyCommand.Visibility = Visibility.Collapsed; };
         space.Finder.StatusChanged += EngineChanged;
         space.SettingsChanged += LayOutMiddle;
         Places.Changed += PlacesChanged;
@@ -234,7 +244,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         LocalizationService.SetSkipContentLocalization(_status, true);
         LocalizationService.SetSkipContentLocalization(_said, true);
         AutomationProperties.SetLiveSetting(_said, AutomationLiveSetting.Polite);
-        return new DockPanel { Height = 28, Margin = new Thickness(16, 0, 12, 0), Children = { _status, _said, _undoLast }, LastChildFill = false };
+        return new DockPanel { Height = 28, Margin = new Thickness(16, 0, 12, 0), Children = { _status, _said, _undoLast, _copyCommand }, LastChildFill = false };
     }
 
     /// <summary>In a narrow window the files need the room more than what is beside them.</summary>
@@ -558,9 +568,12 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     private void EngineChanged(EngineStatus _) => ShowStatus();
     private void PlacesChanged() => Dispatcher.BeginInvoke(_sidebar.Refresh);
 
-    public void Say(string sentence, bool canUndo = false)
+    /// <param name="command">What does the same in a terminal.</param>
+    public void Say(string sentence, bool canUndo = false, string? command = null)
     {
         _said.Text = sentence;
+        _command = command is not null && Installation.CanHaveCommand && CopyAsCommand.Fits(command) ? command : null;
+        _copyCommand.Visibility = _command is null ? Visibility.Collapsed : Visibility.Visible;
         _undoLast.Visibility = canUndo && Space.Jobs.NextUndo is not null ? Visibility.Visible : Visibility.Collapsed;
         _unsay.Stop();
         _unsay.Start();
@@ -582,7 +595,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             if (job.Problems.FirstOrDefault(problem => !problem.IsNote) is { } problem && job.Items <= 1)
                 Say($"{Path.GetFileName(problem.Path)}: {JobsPanel.Why(problem)}");
             else if (job.State is JobState.Done or JobState.DoneWithProblems)
-                Say(JobsPanel.Done(job), canUndo: job.Kind is not (JobKind.Undo or JobKind.DeleteForever or JobKind.New));
+                Say(JobsPanel.Done(job), canUndo: job.Kind is not (JobKind.Undo or JobKind.DeleteForever or JobKind.New), CopyAsCommand.Of(job.Kind, job.Sources, job.ToFolder));
             else if (job.State == JobState.Canceled)
                 Say(Words.T("Stopped"), canUndo: job.ItemsDone > 0);
         }), TaskScheduler.Default);
@@ -839,7 +852,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
 
     public void EmptyTrash(Pane pane)
     {
-        if (!Ask(OperatingSystem.IsWindows() ? "Empty the Recycle Bin?" : "Empty the Trash?", Words.Count(pane.Items.Count, "One file is deleted forever. This can't be undone.", "{0} files and folders are deleted forever. This can't be undone."), "Delete forever", danger: true))
+        if (!Ask(Words.OnWindows ? "Empty the Recycle Bin?" : "Empty the Trash?", Words.Count(pane.Items.Count, "One file is deleted forever. This can't be undone.", "{0} files and folders are deleted forever. This can't be undone."), "Delete forever", danger: true))
             return;
         var trash = Space.Trash;
         Task.Run(() =>

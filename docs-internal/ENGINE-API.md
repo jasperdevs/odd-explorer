@@ -57,8 +57,12 @@ public sealed class SearchEngine : IDisposable
         IProgress<DuplicateProgress>? progress = null, CancellationToken ct = default);       // never deletes anything
 
     string PipeName { get; }              // depends on the data folder, so tests do not meet the real app
-    void StartPipeServer();               // lets `oddex` ask this live index; current user only
+    void StartPipeServer();               // lets the command `oddexplorer` ask this live index; current user only
     void StopPipeServer();
+
+    static SearchEngine OpenSaved(string dataFolder, ITextInPictures? textInPictures = null); // the list as it was saved, for one question: watches and changes nothing
+    void ReadInsideNow(CancellationToken ct = default);   // for a saved list: reads what is new inside files, and comes back when it is done
+    void Answer(EngineRequest request, Action<EngineAnswer> tell, CancellationToken ct = default);   // the same answers as through the pipe
 }
 ```
 
@@ -98,12 +102,13 @@ public static class FileKinds
     static FileKind OfName(string name);              // by the extension of a file name or path, any case; Other when unknown
 }
 
-public static class CommandLine                       // all of `oddex`; src/OddExplorer.Cli only calls Run
+public static class RunningEngine                     // another process, such as the command, asks the app that runs
 {
-    static int Run(string[] args, TextWriter output, TextWriter error); // asks the running app through the pipe, else opens the saved index; returns the exit code
-    static string Version { get; }
-    const string Help;
+    static bool Ask(string dataFolder, EngineRequest request, Action<EngineAnswer> tell, CancellationToken ct = default); // false: no app is there
 }
+
+public sealed record EngineRequest(AskFor What);         // Search, biggest files, folder sizes, duplicates, status, a catch-up. See Requests.cs
+public sealed record EngineAnswer;                    // comes in parts: rows, sizes, progress. The last one has IsEnd
 
 public static class CloudFiles
 {
@@ -219,7 +224,7 @@ engine.StatusChanged += s => ui.Post(() => statusText.Text = s.State == EngineSt
     ? $"{s.Files:N0} files" : $"{s.State}: {s.ScannedEntries:N0} {s.CurrentFolder}");
 engine.IndexChanged += () => ui.Post(RunSearch);        // results may have changed: ask again
 engine.Start();                                         // returns at once, results from the first second on
-engine.StartPipeServer();                               // `oddex` now answers from this index
+engine.StartPipeServer();                               // the command `oddexplorer` now answers from this index
 
 async void RunSearch()                                  // on every key
 {
@@ -244,7 +249,7 @@ engine.Dispose();                                       // on exit: stops, saves
 
 ## Hosting notes
 
-- One `SearchEngine` per data folder per process. A second process (`oddex`) talks to it through the pipe.
+- One `SearchEngine` per data folder per process. A second process (the command `oddexplorer`) talks to it through the pipe.
 - `Search` takes a few milliseconds and may be called from the UI thread; `SearchLatestAsync` runs on the thread pool.
 - Rows are built when asked for (`Rows`, `GetRows`), so only what is on screen costs anything. After `IndexChanged`
   old results stay usable; rows whose entry went away come back with `IsGone`.
@@ -255,6 +260,6 @@ engine.Dispose();                                       // on exit: stops, saves
   (what was opened), `content.db` (text inside files, only when switched on). All user-only.
 - Search inside files only reads files in `ContentFolders` that are also below an indexed root. Switching
   `ContentEnabled` off keeps `content.db`; `RemoveContentFolder` takes that folder's text out of it.
-- `oddex` (src/OddExplorer.Cli, assembly `oddex`) uses `EngineDefaults.DataFolder` unless `--data <folder>` or the
-  environment variable `ODDEXPLORER_DATA` says otherwise. Through the pipe it can also add and remove roots and start
-  a catch-up in the running app.
+- The command `oddexplorer` (src/OddExplorer.Commands) uses `EngineDefaults.DataFolder` unless the environment variable
+  `ODDEXPLORER_DATA` says otherwise. Through the pipe it can also start a catch-up in the running app. Folders are
+  settings, and go to the app through `AppTalk`.

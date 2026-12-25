@@ -2,7 +2,8 @@
 #
 #   scripts/pack.ps1 win-x64|win-arm64 [folder for the result]
 #
-# Needs the .NET SDK and "dotnet tool install -g vpk --version 0.0.1298". A package of the last release in that folder
+# Needs the .NET SDK, Rust (for win-arm64 on an x64 machine also "rustup target add aarch64-pc-windows-msvc") and
+# "dotnet tool install -g vpk --version 0.0.1298". A package of the last release in that folder
 # makes the update from it a small one.
 param(
     [Parameter(Mandatory)] [ValidateSet('win-x64', 'win-arm64')] [string] $Rid,
@@ -18,10 +19,16 @@ $publish = "artifacts/build-$Rid"
 if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
 $Out = (New-Item -ItemType Directory -Path $Out -Force).FullName
 
-# The app, and its command line next to it.
-foreach ($project in 'src/OddExplorer', 'src/OddExplorer.Cli') {
-    dotnet publish $project -c Release -r $Rid --no-self-contained -p:PublishSingleFile=true -o $publish
-    if ($LASTEXITCODE -ne 0) { throw "$project was not built ($LASTEXITCODE)." }
+# The app, and the command in a folder of its own: Windows takes oddexplorer.exe and OddExplorer.exe for the same file, and
+# only this folder goes on the path.
+foreach ($part in @('src/OddExplorer', $publish), @('src/OddExplorer.Cli', "$publish/command")) {
+    dotnet publish $part[0] -c Release -r $Rid --no-self-contained -p:PublishSingleFile=true -o $part[1]
+    if ($LASTEXITCODE -ne 0) { throw "$($part[0]) was not built ($LASTEXITCODE)." }
+}
+if (-not (Test-Path "$publish/command/oddexplorer.exe")) { throw 'The command is not in the package.' }
+# The Rust side of the search. Without it they would still work, the other way in C#, and nobody would notice.
+foreach ($folder in $publish, "$publish/command") {
+    if (-not (Test-Path "$folder/odd_engine.dll")) { throw "The library of the search is not in $folder." }
 }
 
 $packArgs = @(

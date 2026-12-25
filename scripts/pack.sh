@@ -3,7 +3,8 @@
 #
 #   scripts/pack.sh linux-x64|linux-arm64|osx-arm64|osx-x64 [folder for the result]
 #
-# Linux packages can be made on every system, those for macOS only on a Mac. Needs the .NET SDK and
+# Linux packages can be made on every system, those for macOS only on a Mac. Needs the .NET SDK, Rust (for another
+# system than this one also "rustup target add" with its name and a linker for it) and
 # "dotnet tool install -g vpk --version 0.0.1298".
 #
 # Without a certificate a Mac asks people to allow OddExplorer in System Settings. To sign, set MAC_SIGN_APP to the name of
@@ -21,8 +22,12 @@ processor=${rid#*-}
 rm -rf "$work"
 mkdir -p "$out"
 dotnet publish src/OddExplorer.Desktop -c Release -r "$rid" --self-contained -o "$work/publish"
-# The command line, next to the app. Both use the same .NET, so it only adds itself.
+# The command, in a folder of its own beside the app. Both use the same .NET, so it only adds itself.
 dotnet publish src/OddExplorer.Cli -c Release -r "$rid" --self-contained -o "$work/publish"
+[ -f "$work/publish/command/oddexplorer" ] || { echo "The command is not in the package." >&2; exit 1; }
+chmod +x "$work/publish/command/oddexplorer"
+# The Rust side of the search. Without it the command would still work, the other way in C#, and nobody would notice.
+ls "$work/publish"/libodd_engine.* > /dev/null 2>&1 || { echo "The library of the search is not in the package." >&2; exit 1; }
 
 options=(--packId JasperDevs.OddExplorer --packVersion "$version" --packTitle OddExplorer --packAuthors jasperdevs --mainExe OddExplorer
     --channel "$rid" --runtime "$rid" --releaseNotes CHANGELOG.md --outputDir "$out")

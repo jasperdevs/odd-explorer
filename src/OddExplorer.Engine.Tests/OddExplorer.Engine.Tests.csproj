@@ -19,13 +19,14 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OddExplorer.Engine\OddExplorer.Engine.csproj" />
-    <!-- So that the real program is built and lies next to the tests: one test starts it. -->
-    <ProjectReference Include="..\OddExplorer.Cli\OddExplorer.Cli.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="OddExplorer.Engine" />
   </ItemGroup>
+
+  <!-- Builds the Rust side of the engine and puts it beside this program. -->
+  <Import Project="..\..\core\csharp\Native.targets" />
 
 </Project>

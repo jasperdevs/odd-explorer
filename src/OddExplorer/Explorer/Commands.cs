@@ -11,7 +11,7 @@ internal interface ICommandsHost
 {
     Pane Active { get; }
     Pane? Other { get; }
-    void Say(string sentence, bool canUndo = false);
+    void Say(string sentence, bool canUndo = false, string? command = null);
     bool Ask(string title, string message, string answer, bool danger);
     void Follow(Job job);
     void ShowRenameMany(IReadOnlyList<Item> items);
@@ -121,7 +121,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         var paths = Chosen;
         string what = paths.Length == 1 ? Path.GetFileName(paths[0]) : Words.T("{0} files and folders", Words.Number(paths.Length));
         // Deleting forever always asks, in the queue itself.
-        if (!forever && space.Explorer.AskBeforeDelete && !host.Ask(paths.Length == 1 ? "Delete this?" : "Delete these?", what + "\n\n" + Words.T(OperatingSystem.IsWindows() ? "You can get it back from the Recycle Bin." : "You can get it back from the Trash."), "Delete", danger: true))
+        if (!forever && space.Explorer.AskBeforeDelete && !host.Ask(paths.Length == 1 ? "Delete this?" : "Delete these?", what + "\n\n" + Words.T(Words.OnWindows ? "You can get it back from the Recycle Bin." : "You can get it back from the Trash."), "Delete", danger: true))
         {
             return;
         }

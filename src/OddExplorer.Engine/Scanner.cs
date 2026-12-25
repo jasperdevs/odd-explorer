@@ -14,10 +14,10 @@ internal enum ScanMode
 }
 
 /// <summary>
-/// Reads folders from disk into the index. Several threads take folders from a shared pile; each folder is listed
-/// once with FileSystemEnumerable (on Windows that is one call per folder, no extra call per file) and its entries
-/// go into the index in one short write lock, so searches see them while the scan runs.
-/// Links are entries but are never entered, which also rules out circles.
+/// Reads folders from disk into the index. The reading itself is Rust's (core/engine): a whole tree in one call
+/// with several threads, or one folder. What is read goes into the index one folder at a time in a short write
+/// lock, so searches see it while the scan runs. Links are entries but are never entered, which also rules out
+/// circles. Where the Rust library is not beside the program, the same is done in C#, the way it was before.
 /// </summary>
 internal sealed class Scanner
 {
@@ -39,14 +39,44 @@ internal sealed class Scanner
 
     private readonly record struct Item(int Folder, string Path, bool List);
 
-    private struct DirEntry
+    internal struct DirEntry
     {
-        public string Name;
+        public int NameAt, NameLength;
         public long Size;
         public long Mtime;
         public ushort Flags;
         public bool Enter;
         public bool Skip;
+    }
+
+    /// <summary>What is in one folder. Used again for every folder, and all names lie in one piece of memory.</summary>
+    internal sealed class Listing
+    {
+        public readonly List<DirEntry> Entries = new(256);
+        private char[] _names = new char[8192];
+        private int _used;
+
+        public void Clear()
+        {
+            Entries.Clear();
+            _used = 0;
+        }
+
+        public ReadOnlySpan<char> Name(in DirEntry entry) => _names.AsSpan(entry.NameAt, entry.NameLength);
+
+        /// <summary>An entry with the flags a listing decides (F.FromDisk), and F.NoEnter for a folder nobody looks into.</summary>
+        public void Add(ReadOnlySpan<char> name, long size, long mtime, ushort flags)
+        {
+            if (_used + name.Length > _names.Length) Array.Resize(ref _names, Math.Max(_names.Length * 2, _used + name.Length));
+            name.CopyTo(_names.AsSpan(_used));
+            bool folder = (flags & F.Folder) != 0;
+            Entries.Add(new DirEntry
+            {
+                NameAt = _used, NameLength = name.Length, Size = size, Mtime = mtime,
+                Flags = (ushort)(flags & F.FromDisk), Enter = folder && (flags & F.NoEnter) == 0,
+            });
+            _used += name.Length;
+        }
     }
 
     private sealed class Run
@@ -57,6 +87,8 @@ internal sealed class Scanner
         public required HashSet<string> Roots;
         public readonly ConcurrentStack<Item> Pile = new();
         public int Pending;
+        /// <summary>Only when Rust walks: the folders it will tell of, and which entry each of them is.</summary>
+        public Dictionary<string, int>? Told;
     }
 
     /// <summary>Scans one root. A root that is not there (unplugged drive) keeps its entries and is marked offline.</summary>
@@ -65,18 +97,21 @@ internal sealed class Scanner
         bool there;
         try { there = Directory.Exists(rootPath); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { there = false; }
+        bool listed;
         _ix.Lock.EnterWriteLock();
         try
         {
             if (!_ix.IsValid(rootId)) return;
             _ix.SetFlag(rootId, F.Offline, !there);
             if (!there) return;
+            listed = (_ix.Flags[rootId] & F.Listed) != 0;
         }
         finally
         {
             _ix.Lock.ExitWriteLock();
         }
-        if (mode == ScanMode.CatchUp && !Volumes.FolderTimesTrusted(rootPath)) mode = ScanMode.Full;
+        // A root that was never listed has nothing to catch up with: all of it is read, in one go.
+        if (mode == ScanMode.CatchUp && (!listed || !Volumes.FolderTimesTrusted(rootPath))) mode = ScanMode.Full;
         Scan([(rootId, rootPath, mode != ScanMode.CatchUp)], mode, threads, priority, ct);
     }
 
@@ -99,12 +134,14 @@ internal sealed class Scanner
         {
             _ix.Lock.ExitReadLock();
         }
+        threads = Math.Max(1, threads);
+        // Everything below the seeds: Rust reads the whole tree itself and tells of each folder.
+        if (mode == ScanMode.Full && Core.Use && Walk(run, seeds, threads, priority)) return;
         foreach ((int id, string path, bool list) in seeds)
         {
             Interlocked.Increment(ref run.Pending);
             run.Pile.Push(new Item(id, path, list || run.Children is null));
         }
-        threads = Math.Max(1, threads);
         if (threads == 1 && priority == ThreadPriority.Normal)
         {
             Work(run);
@@ -119,9 +156,62 @@ internal sealed class Scanner
         foreach (Thread worker in workers) worker.Join();
     }
 
+    /// <summary>
+    /// A full scan by Rust's walk. It reads with its own threads; what it finds comes here one folder at a time, a
+    /// folder always before the folders inside it. False when it broke off for a reason of its own: then the
+    /// scan is done the other way, which finds the same.
+    /// </summary>
+    private bool Walk(Run run, IReadOnlyList<(int Id, string Path, bool List)> seeds, int threads, ThreadPriority priority)
+    {
+        var told = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach ((int id, string path, bool _) in seeds) told[path] = id;
+        run.Told = told;
+        var seen = new HashSet<int>();
+        var scratch = new List<int>();
+        void Visit(string path, int state, long time, Listing listing)
+        {
+            if (!told.Remove(path, out int folder)) return;
+            CurrentFolder = path;
+            if (state == Core.Gone) FolderGone(folder);
+            else if (state == Core.Unreadable) Interlocked.Increment(ref Unreadable);
+            else
+            {
+                CountCloudFolders(listing);
+                Apply(run, new Item(folder, path, true), listing, time, seen, scratch);
+            }
+        }
+        bool done = false;
+        void Ask()
+        {
+            try
+            {
+                Core.Walk([.. seeds.Select(seed => seed.Path)], threads, !_ix.CaseSensitive, _excludes.Patterns, _mounts, run.Roots, Visit, run.Cancel);
+                done = true;
+            }
+            catch (OperationCanceledException)
+            {
+                done = true; // stopped on purpose: what is in so far stays, as with the other way
+            }
+            catch (Odd.Core.EngineException)
+            {
+                // A bug over there. The scan below does it again from the start and finds the same.
+            }
+        }
+        if (priority == ThreadPriority.Normal) Ask();
+        else
+        {
+            // With one thread Rust reads on the thread that asks, so that thread's priority is the scan's.
+            var asker = new Thread(Ask) { IsBackground = true, Name = "OddExplorer scan", Priority = priority };
+            asker.Start();
+            asker.Join();
+        }
+        run.Told = null;
+        return done;
+    }
+
     private void Work(Run run)
     {
-        var listing = new List<DirEntry>(256);
+        var listing = new Listing();
         var seen = new HashSet<int>();
         var scratch = new List<int>();
         var spin = new SpinWait();
@@ -139,7 +229,7 @@ internal sealed class Scanner
                 if (item.List) ListFolder(run, item, listing, seen, scratch, -1);
                 else Verify(run, item, listing, seen, scratch);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException or NotSupportedException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException or NotSupportedException or Odd.Core.EngineException)
             {
                 // One odd folder must not end the scan.
                 Interlocked.Increment(ref Unreadable);
@@ -153,6 +243,12 @@ internal sealed class Scanner
 
     private static void Push(Run run, Item item)
     {
+        // When Rust walks, it comes to this folder by itself: only remember which entry it is.
+        if (run.Told is { } told)
+        {
+            told[item.Path] = item.Folder;
+            return;
+        }
         Interlocked.Increment(ref run.Pending);
         run.Pile.Push(item);
     }
@@ -171,18 +267,7 @@ internal sealed class Scanner
         ReturnSpecialDirectories = false,
     };
 
-    private static DirEntry Read(ref FileSystemEntry entry)
-    {
-        int attributes = (int)entry.Attributes;
-        long size = 0, mtime = 0;
-        try
-        {
-            if ((attributes & (int)FileAttributes.Directory) == 0) size = entry.Length;
-            mtime = entry.LastWriteTimeUtc.UtcTicks;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException) { }
-        return Make(entry.FileName, attributes, size, mtime);
-    }
+    // ---- the old way of reading a folder, in C#. Used where the Rust library is missing, and to compare. ----
 
     [ThreadStatic] private static byte[]? t_listBuffer;
 
@@ -196,7 +281,7 @@ internal sealed class Scanner
     /// which also gives the proper error, so this is only ever a shortcut.
     /// </summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static unsafe bool TryListWindows(string path, List<DirEntry> listing, out long folderTime)
+    private static unsafe bool TryListWindows(string path, Listing listing, out long folderTime)
     {
         folderTime = 0;
         // The \\?\ form takes a path exactly as it is written (long ones, names ending in a dot or a blank), so only
@@ -247,7 +332,7 @@ internal sealed class Scanner
                         int attributes = *(int*)(entry + 56);
                         long written = *(long*)(entry + 24);
                         long size = (attributes & (int)FileAttributes.Directory) == 0 ? *(long*)(entry + 40) : 0;
-                        listing.Add(Make(name, attributes, size, written >= 0 ? written + FileTimeToTicks : 0));
+                        Make(listing, name, attributes, size, written >= 0 ? written + FileTimeToTicks : 0);
                     }
                     if (next == 0) break;
                     if (next > (uint)(end - entry)) return false;
@@ -257,7 +342,7 @@ internal sealed class Scanner
         }
     }
 
-    private static DirEntry Make(ReadOnlySpan<char> name, int attributes, long size, long mtime)
+    private static void Make(Listing listing, ReadOnlySpan<char> name, int attributes, long size, long mtime)
     {
         bool folder = (attributes & (int)FileAttributes.Directory) != 0;
         ushort flags = folder ? F.Folder : (ushort)0;
@@ -277,13 +362,12 @@ internal sealed class Scanner
             else if ((attributes & CloudFiles.WinAnyRecall) != 0) flags |= F.Cloud;
         }
         else if ((attributes & (int)FileAttributes.ReparsePoint) != 0) { flags |= F.Link; enter = false; }
-        return new DirEntry { Name = name.ToString(), Size = size, Mtime = mtime, Flags = flags, Enter = enter };
+        listing.Add(name, size, mtime, (ushort)(flags | (folder && !enter ? F.NoEnter : 0)));
     }
 
-    private void ListFolder(Run run, Item item, List<DirEntry> listing, HashSet<int> seen, List<int> scratch, long folderTime)
+    /// <summary>Reads a folder in C#. Gives Core.Read, Core.Gone or Core.Unreadable, like Rust does.</summary>
+    private static int ListInCSharp(string path, Listing listing, ref long folderTime)
     {
-        listing.Clear();
-        CurrentFolder = item.Path;
         // The folder's own time is asked for directly and before listing. Directly, because the time a parent's
         // listing gives for a subfolder can be out of date on NTFS. Before, because if the folder changes while
         // it is listed, the stored time is then older than the content and the next catch-up lists it again.
@@ -291,53 +375,113 @@ internal sealed class Scanner
         bool listed = false;
         if (OperatingSystem.IsWindows() && OneHandleListing)
         {
-            listed = TryListWindows(item.Path, listing, out long time);
+            listed = TryListWindows(path, listing, out long time);
             if (!listed) listing.Clear();
             else if (time > 0) folderTime = time;
         }
-        if (folderTime < 0) folderTime = FolderTime(item.Path);
+        if (folderTime < 0) folderTime = FolderTime(path);
         try
         {
             if (!listed)
-                foreach (DirEntry entry in new FileSystemEnumerable<DirEntry>(item.Path, Read, s_options)) listing.Add(entry);
+            {
+                var entries = new FileSystemEnumerable<bool>(path, (ref FileSystemEntry entry) =>
+                {
+                    int attributes = (int)entry.Attributes;
+                    long size = 0, mtime = 0;
+                    try
+                    {
+                        if ((attributes & (int)FileAttributes.Directory) == 0) size = entry.Length;
+                        mtime = entry.LastWriteTimeUtc.UtcTicks;
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException) { }
+                    Make(listing, entry.FileName, attributes, size, mtime);
+                    return true;
+                }, s_options);
+                foreach (bool _ in entries) { }
+            }
         }
         catch (DirectoryNotFoundException)
         {
-            FolderGone(item.Folder);
-            return;
+            return Core.Gone;
         }
         catch (Exception e) when (e is UnauthorizedAccessException or IOException or System.Security.SecurityException)
         {
             // No rights (or a broken disk): skip it, count it, go on. If it is really gone, drop it.
             bool exists;
-            try { exists = Directory.Exists(item.Path); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { exists = true; }
-            if (exists) Interlocked.Increment(ref Unreadable);
-            else FolderGone(item.Folder);
+            try { exists = Directory.Exists(path); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { exists = true; }
+            return exists ? Core.Unreadable : Core.Gone;
+        }
+        if (OperatingSystem.IsMacOS())
+        {
+            // Files that are only in iCloud: the flag is not among what a listing gives.
+            Span<DirEntry> entries = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(listing.Entries);
+            for (int i = 0; i < entries.Length; i++)
+            {
+                ref DirEntry entry = ref entries[i];
+                bool folder = (entry.Flags & F.Folder) != 0;
+                if ((entry.Flags & F.Link) == 0 && (folder || entry.Size > 0) &&
+                    Posix.TryLStat(Path.Join(path, listing.Name(entry)), out Posix.Stat stat) && (stat.UserFlags & CloudFiles.MacDataless) != 0)
+                {
+                    entry.Flags |= F.Cloud;
+                    entry.Enter = false;
+                }
+            }
+        }
+        return Core.Read;
+    }
+
+    // ---- what both ways share ----
+
+    private void ListFolder(Run run, Item item, Listing listing, HashSet<int> seen, List<int> scratch, long folderTime)
+    {
+        listing.Clear();
+        CurrentFolder = item.Path;
+        int state;
+        if (Core.Use)
+        {
+            state = Core.List(item.Path, folderTime, listing, out long time);
+            if (time > 0) folderTime = time;
+            else if (folderTime < 0) folderTime = 0;
+        }
+        else state = ListInCSharp(item.Path, listing, ref folderTime);
+        if (state == Core.Gone)
+        {
+            FolderGone(item.Folder);
+            return;
+        }
+        if (state == Core.Unreadable)
+        {
+            Interlocked.Increment(ref Unreadable);
             return;
         }
 
         // Decide outside the lock which folders will be entered: that needs their full path.
-        int cloudFolders = 0;
-        Span<DirEntry> entries = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(listing);
-        bool mac = OperatingSystem.IsMacOS();
+        Span<DirEntry> entries = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(listing.Entries);
         for (int i = 0; i < entries.Length; i++)
         {
             ref DirEntry entry = ref entries[i];
-            bool folder = (entry.Flags & F.Folder) != 0;
-            if (mac && (entry.Flags & F.Link) == 0 && (folder || entry.Size > 0) &&
-                Posix.TryLStat(Path.Join(item.Path, entry.Name), out Posix.Stat stat) && (stat.UserFlags & CloudFiles.MacDataless) != 0)
-            {
-                entry.Flags |= F.Cloud;
-                entry.Enter = false;
-            }
-            if (!folder) continue;
-            if ((entry.Flags & F.Cloud) != 0) cloudFolders++;
-            string path = Path.Join(item.Path, entry.Name);
+            if ((entry.Flags & F.Folder) == 0) continue;
+            ReadOnlySpan<char> name = listing.Name(entry);
+            string path = Path.Join(item.Path, name);
             if (run.Roots.Contains(path)) { entry.Skip = true; continue; } // a root of its own: listed there, not twice
-            if (entry.Enter && (_excludes.IsExcluded(entry.Name, path) || _mounts.Contains(path))) entry.Enter = false;
+            if (entry.Enter && (_excludes.IsExcluded(name, path) || _mounts.Contains(path))) entry.Enter = false;
         }
-        if (cloudFolders > 0) Interlocked.Add(ref CloudFoldersNotEntered, cloudFolders);
+        CountCloudFolders(listing);
+        Apply(run, item, listing, folderTime, seen, scratch);
+    }
 
+    private void CountCloudFolders(Listing listing)
+    {
+        int cloudFolders = 0;
+        foreach (DirEntry entry in listing.Entries)
+            if ((entry.Flags & (F.Folder | F.Cloud)) == (F.Folder | F.Cloud) && !entry.Skip) cloudFolders++;
+        if (cloudFolders > 0) Interlocked.Add(ref CloudFoldersNotEntered, cloudFolders);
+    }
+
+    /// <summary>Puts what a folder holds on disk into the index, and takes out what is no longer there.</summary>
+    private void Apply(Run run, Item item, Listing listing, long folderTime, HashSet<int> seen, List<int> scratch)
+    {
+        Span<DirEntry> entries = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(listing.Entries);
         NameIndex ix = _ix;
         seen.Clear();
         ix.Lock.EnterWriteLock();
@@ -350,8 +494,9 @@ internal sealed class Scanner
             {
                 ref DirEntry entry = ref entries[i];
                 if (entry.Skip) continue;
+                ReadOnlySpan<char> name = listing.Name(entry);
                 bool folder = (entry.Flags & F.Folder) != 0;
-                int id = fresh ? -1 : ix.Find(folderId, entry.Name);
+                int id = fresh ? -1 : ix.Find(folderId, name);
                 if (id >= 0 && ix.IsFolder(id) != folder)
                 {
                     ix.Remove(id); // a file became a folder or the other way round
@@ -359,9 +504,9 @@ internal sealed class Scanner
                 }
                 if (id < 0)
                 {
-                    id = ix.Add(folderId, entry.Name, entry.Size, entry.Mtime, (ushort)(entry.Flags | (folder && !entry.Enter ? F.NoEnter : 0)));
+                    id = ix.Add(folderId, name, entry.Size, entry.Mtime, (ushort)(entry.Flags | (folder && !entry.Enter ? F.NoEnter : 0)));
                     if (!fresh) seen.Add(id);
-                    if (folder && entry.Enter) Push(run, new Item(id, Path.Join(item.Path, entry.Name), true));
+                    if (folder && entry.Enter) Push(run, new Item(id, Path.Join(item.Path, name), true));
                     continue;
                 }
                 seen.Add(id);
@@ -380,7 +525,7 @@ internal sealed class Scanner
                 }
                 ix.SetFlag(id, F.NoEnter, false);
                 if (run.Mode == ScanMode.Shallow) continue;
-                Push(run, new Item(id, Path.Join(item.Path, entry.Name), run.Mode == ScanMode.Full || run.Children is null));
+                Push(run, new Item(id, Path.Join(item.Path, name), run.Mode == ScanMode.Full || run.Children is null));
             }
             if (!fresh)
             {
@@ -425,7 +570,7 @@ internal sealed class Scanner
 
     // Catching up: one stat says whether the folder's list of names changed since it was last listed. If not,
     // nothing in it is read and only its subfolders are looked at the same way.
-    private void Verify(Run run, Item item, List<DirEntry> listing, HashSet<int> seen, List<int> scratch)
+    private void Verify(Run run, Item item, Listing listing, HashSet<int> seen, List<int> scratch)
     {
         long now = FolderTime(item.Path);
         List<(int Id, string Name)>? folders = null;

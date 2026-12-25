@@ -20,4 +20,7 @@
     <ProjectReference Include="..\OddExplorer.Engine\OddExplorer.Engine.csproj" />
   </ItemGroup>
 
+  <!-- Builds the Rust side of the engine and puts it beside this program. -->
+  <Import Project="..\..\core\csharp\Native.targets" />
+
 </Project>

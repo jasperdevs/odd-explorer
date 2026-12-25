@@ -1,7 +1,7 @@
 # OddExplorer engine: what it has to do
 
 The engine is `src/OddExplorer.Engine`, a .NET 9 class library (`net9.0`, no window code, no Avalonia, no WPF) that runs
-the same on Windows, macOS and Linux. `src/OddExplorer.Cli` is its command line (`oddex`), `src/OddExplorer.Engine.Tests`
+the same on Windows, macOS and Linux. `src/OddExplorer.Cli` is the program `oddexplorer` that asks it, `src/OddExplorer.Engine.Tests`
 its xUnit tests and `src/OddExplorer.Bench` its measurements. The app (`src/OddExplorer`) only calls the engine.
 
 ## Targets (measured by `OddExplorer.Bench`, on made-up trees, never on someone's real files)
@@ -127,14 +127,10 @@ Higher is better, cheap integers per hit, sorted fully for up to about 100 000 h
   from `System.IO.Hashing`) of what is left. Zero-length files, cloud placeholders and hard links to the same file are
   not duplicates. Progress, cancel. The engine reports groups and never deletes anything.
 
-## Command line (`oddex`)
+## Command line
 
-`oddex <query words and filters>` prints paths, best first. Options: `--limit N` (default 50), `--sort`, `--json`,
-`-0` (null between paths), `--count`. Commands: `oddex index` (build or catch up now), `oddex status`, `oddex roots
-[add|remove] <folder>`, `oddex big [folder]`, `oddex dupes <folder...>`, `oddex --help`, `oddex --version`.
-When the app runs, `oddex` asks it through a pipe only that user can open (`System.IO.Pipes`, `CurrentUserOnly`), so
-answers come from the live index; otherwise it loads the saved index itself. Exit code 0 with results, 1 without,
-2 for a mistake in the command. `--data <folder>` uses another data folder (tests and benchmarks use it).
+Not in the engine. `src/OddExplorer.Commands` has it, and [COMMANDS.md](../docs/COMMANDS.md) says what it can do. It asks the
+app that runs through a pipe that only the same user can open, and reads the saved list when none does.
 
 ## Tests and measurements
 

@@ -353,7 +353,7 @@
   "dl.check.t": "Check it yourself",
   "dl.check.1": "All of the source code is on GitHub. The files are built there from that code, where everybody can see it.",
   "dl.check.2": "GitHub shows a SHA-256 number next to each file. These commands show the number of the file you have. If both are the same, it is the same file.",
-  "dl.check.3": "You can also build it yourself. You need Git and the .NET 9 SDK.",
+  "dl.check.3": "You can also build it yourself. You need Git, the .NET 9 SDK, and Rust.",
   "dl.copy": "Copy",
   "dl.copied": "Copied",
   "dl.build": "Build it from the source",

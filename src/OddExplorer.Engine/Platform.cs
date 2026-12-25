@@ -6,7 +6,7 @@ namespace OddExplorer.Engine;
 public static class EngineDefaults
 {
     /// <summary>
-    /// Where the app and `oddex` keep the index when nothing else is said: OddExplorer/index in the part of the user's
+    /// Where the app and its command keep the index when nothing else is said: OddExplorer/index in the part of the user's
     /// AppData that stays on this computer. A portable copy (the program runs from "current" beside a folder
     /// "OddExplorer Data") keeps it there instead. The same rule as the app's AppStoragePaths.IndexDirectory.
     /// </summary>
@@ -73,14 +73,18 @@ internal sealed class ExcludeList
     private readonly HashSet<string> _paths;
     private readonly bool _ignoreCase;
 
+    /// <summary>The list as the user wrote it. Rust reads it the same way (rules.rs).</summary>
+    public IReadOnlyList<string> Patterns { get; }
+
     public ExcludeList(IEnumerable<string> patterns, bool caseSensitive)
     {
+        Patterns = [.. patterns.Select(pattern => pattern ?? "")];
         _ignoreCase = !caseSensitive;
         StringComparer comparer = caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
         _names = new HashSet<string>(comparer);
         _paths = new HashSet<string>(comparer);
         _nameLookup = _names.GetAlternateLookup<ReadOnlySpan<char>>();
-        foreach (string raw in patterns)
+        foreach (string raw in Patterns)
         {
             string pattern = (raw ?? "").Trim();
             if (pattern.Length == 0) continue;

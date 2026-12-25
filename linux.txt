@@ -1,29 +1,26 @@
-20261225-192356
+20261225-192452
+key Escape
+wait 300
 key Ctrl+L
 type ~/Files/Words
 key Enter
-wait 900
-press 470 456
-move 480 420
-move 480 330
-wait 900
-release 480 330
+key Ctrl+T
+key Ctrl+L
+type ~/Files/Target
+key Enter
+wait 800
+shell rm -rf Target/*
+key Ctrl+Shift+Tab
+wait 700
+press 430 456
+move 440 440
+move 460 120
+wait 400
+wait 1200
+release 460 120
+wait 1200
+key Ctrl+Z
+wait 1200
+key Ctrl+1
+key F9
 wait 1500
-shell unzip -l "Words/note2 (2).zip"; ls Words
-key Ctrl+Z
-wait 1000
-press 470 456
-move 480 440
-move 211 223
-wait 800
-key Escape
-wait 600
-release 211 223
-wait 800
-drag 470 456 211 223
-wait 1200
-key Ctrl+Z
-wait 800
-drag 470 456 211 223 Ctrl
-wait 1200
-shell ls ~ Words

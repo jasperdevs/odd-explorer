@@ -1,15 +1,20 @@
-20261225-143250
-click 700 700
-drag 430 233 430 201
-wait 1000
-shell (gci Job -rec).Name -join ','
+20261225-143344
+key Escape
+wait 200
 click 700 700
 press 430 233
-move 440 215
+move 440 220
 move 430 201
+wait 700
+wait 700
+release 430 201
+wait 700
+shell (gci Job -rec).Name -join ','
+key Ctrl+Z
+wait 700
+click 430 297
+key F2
 wait 300
-wait 1500
-move 700 600
-wait 600
-release 700 600
-wait 500
+type hello
+key Enter
+wait 700

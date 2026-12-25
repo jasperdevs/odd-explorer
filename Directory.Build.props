@@ -10,4 +10,10 @@
     <!-- The look, the toolkit and the systems come from OddSnap, pinned as a submodule. See docs-internal/SHARED-CODE.md. -->
     <OddSnapSource>$(MSBuildThisFileDirectory)external\odd-snap\src\</OddSnapSource>
   </PropertyGroup>
+
+  <!-- Packages have no files for debuggers in them. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
 </Project>

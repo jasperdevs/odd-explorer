@@ -53,8 +53,8 @@ site                           the website
 
 ## Decisions
 
-- **No administrator rights.** Reading the table of an NTFS disk directly needs them. Folders are read the usual way, on
-  several threads. When OddExplorer has the rights anyway it uses the table.
+- **No administrator rights.** Only with them can the table of an NTFS disk be read directly, which was tried. So folders are
+  read the usual way, on several threads, and the first list takes a little longer. Afterwards only what changed is read.
 - **An own list and not SQLite for names.** A million names have to be compared between two key presses. They lie in one
   piece of memory and are gone through on all processors. SQLite holds the texts from inside files, where it is good.
 - **`oddex` is its own program,** because on Windows a program is either for the terminal or for windows. It asks the app

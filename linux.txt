@@ -1,23 +1,32 @@
-20261225-171431
-key Ctrl+F
-wait 300
-type paper
-wait 700
-key Ctrl+A
-type lighthouse
-wait 1500
-key Ctrl+A
-type zzqqxx nothing
-wait 1500
+20261225-171514
 key Escape
-wait 300
-key Escape
-wait 300
-key Alt+Up
-wait 500
-key Ctrl+E
-type budgt trip
-wait 1200
-key Down
+key Ctrl+L
+type /home/runner/Files/Kinds
 key Enter
+wait 500
+key Ctrl+F
+type lighthouse
 wait 900
+click 826 511
+wait 1500
+wait 1
+key Ctrl+A
+type jpg
+wait 900
+click 564 201
+wait 600
+key Escape
+key Super+Shift+F
+wait 900
+type beach 03
+wait 900
+key Down
+wait 400
+key Ctrl+Enter
+wait 1200
+key Super+Shift+F
+wait 600
+type size:>1gb
+wait 900
+key Escape
+wait 400

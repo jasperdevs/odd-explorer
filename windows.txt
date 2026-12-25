@@ -1,7 +1,11 @@
-20261225-120943
-key Alt+Left
-drag 430 632 440 219 Ctrl
+20261225-121008
 key Ctrl+Z
-drag 430 632 440 219 Right
-wait 500
+key Alt+Up
+key Ctrl+Shift+N
+type My things
+key Enter
+key F2
+type Undo
+key Enter
+key Esc
 key Esc

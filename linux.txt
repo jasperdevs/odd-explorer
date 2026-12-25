@@ -1,28 +1,37 @@
-20261225-151624
-key Escape
+20261225-151731
+double 260 142
+double 260 142
+click 400 300
+wait 300
+key Alt+Left
+key Alt+Left
+key Alt+Right
+key Alt+Left
+wait 300
+key Home
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+wait 100
 key Ctrl+L
-type /home/runner/Files/Mixed
+type /home/runner/Files/Huge
 key Enter
-wait 600
-right 500 28
-wait 400
-key Escape
-right 1100 28
-wait 400
-key Escape
-right 70 600
-wait 400
-key Escape
-right 70 131
-wait 400
-key Escape
-right 600 108
-wait 400
-key Escape
-right 800 860
-wait 400
-key Escape
-right 480 70
-wait 400
-key Escape
-key Escape
+key Ctrl+T
+key Ctrl+W
+key Ctrl+L
+type /home/runner/Files/Photos
+key Enter
+key Ctrl+2
+key End
+wait 500
+click 1310 70
+wait 500

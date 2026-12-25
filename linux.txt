@@ -1,12 +1,15 @@
-20261225-171607
+20261225-171641
+type /home/runner/Files/Kinds
+wait 700
+key Enter
+wait 2500
+key Escape
+wait 700
 key Super+Shift+F
-type garden orchard mp3
+type lighthouse
+wait 900
+key Ctrl+A
+type photo 1500
 wait 900
 key Ctrl+Enter
-wait 1500
-key Ctrl+,
-wait 700
-click 1033 315
-wait 1200
-wait 1
-wait 1
+wait 2500

@@ -140,7 +140,6 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         space.Finder.StatusChanged += EngineChanged;
         space.SettingsChanged += LayOutMiddle;
         Places.Changed += PlacesChanged;
-        Shell.Phones.Current.Changed += PlacesChanged;
         UiScale.Changed += Scale;
         Scale(UiScale.Current);
         if (settings.IsMaximized && start is null)
@@ -152,7 +151,6 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
             space.Finder.StatusChanged -= EngineChanged;
             space.SettingsChanged -= LayOutMiddle;
             Places.Changed -= PlacesChanged;
-            Shell.Phones.Current.Changed -= PlacesChanged;
             UiScale.Changed -= Scale;
             _unsay.Stop();
             _jobs.Close();

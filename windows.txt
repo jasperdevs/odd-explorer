@@ -1,31 +1,23 @@
-20261225-171346
-key Right
+20261225-171427
+key Ctrl+F
 wait 300
-key Down
-wait 450
-key Down
-wait 450
-key Down
-wait 450
-key Down
-wait 450
-key Down
-wait 450
-key Down
-wait 450
-key Down
-wait 450
-key Down
-wait 450
-key F
-wait 600
-key F
-wait 500
-key Space
-wait 300
-key Alt+P
-key Home
-key Space
-wait 600
+type paper
+wait 700
+key Ctrl+A
+type lighthouse
+wait 1500
+key Ctrl+A
+type zzqqxx nothing
+wait 1500
 key Escape
 wait 300
+key Escape
+wait 300
+key Alt+Up
+wait 500
+key Ctrl+E
+type budgt trip
+wait 1200
+key Down
+key Enter
+wait 900

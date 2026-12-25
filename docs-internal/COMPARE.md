@@ -9,7 +9,7 @@ Directory Opus, OneCommander, Finder and Dolphin. Written on 25 December 2026.
 
 How to read it:
 
-- Our side comes from reading the code, not from the documents. No app was started, ours neither. What only shows when it runs is not proven here.
+- Our side comes from reading the code, not from the documents. No app was started for the tables, ours neither. Ours was then used on Windows and Linux by three testers who had not seen it before, see [TRY.md](TRY.md).
 - Line numbers are those of the working tree on that day. Files without a folder are in `src/OddExplorer/Explorer/`. `UI/`, `App/` and `Services/` are in `src/OddExplorer/`. `Shell/` is `src/OddExplorer.Shell/`, `Files/` is `src/OddExplorer.Files/`.
 - What is said about others has a link. **Not checked** means: common knowledge or a guess, but I did not see it on a page.
 - Steps are counted by me: a click, a double click, a drag, a key or one choice in a menu is one step. Choosing the file first is not counted.
@@ -252,7 +252,7 @@ Honest, and measured where a number stands. The numbers are in [SPEED.md](SPEED.
 
 ## Not checked
 
-- Nothing here was tried by hand, neither in our app nor in the others. Steps of others come from their pages or from habit.
+- The others were not tried by hand. Their steps come from their pages or from habit.
 - Which entries really show up in "More from Windows" for pictures, zips and discs.
 - The most-voted bugs of Dolphin. The list of KDE that I got showed 0 votes for all of them.
 - The full list of keys of Directory Opus and OneCommander. Both can be changed by the user.

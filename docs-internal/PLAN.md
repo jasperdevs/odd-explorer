@@ -28,7 +28,7 @@ The owner wants more than "finished": as good to use as the best others. What th
 - [x] The points of COMPARE.md
 - [ ] The real app filmed on Windows and Linux while a mouse and keys use it (`film.yml`), and every flash, jump and dead button fixed
 - [x] The first start of the family: two pages, and the second one is used, not read
-- [ ] Somebody new does everyday jobs with it and does not get stuck. The first one found 19 things (25 December), all fixed. A second one follows. How: [TRY.md](TRY.md)
+- [ ] Somebody new does everyday jobs with it and does not get stuck. The first one found 19 things (25 December), the second one 20, all fixed or left out with a reason. A third one is at it. How: [TRY.md](TRY.md)
 - [ ] Every test green on Windows, Linux and macOS
 - [ ] Pictures of every window looked at, light and dark, on all three
 - [ ] Six packages made, and installed, used, updated and removed by `packages.yml`

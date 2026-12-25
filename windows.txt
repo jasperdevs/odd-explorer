@@ -1,12 +1,12 @@
-20261225-141300
-click 790 666
-click 856 357
-wait 1000
+20261225-141404
+key Alt+F4
+wait 500
+key Win+Shift+F
+wait 2000
+type plan
+wait 1500
+key Escape
+wait 500
 key Escape
 click 900 666
-wait 800
-key Win+Shift+F
-type repo
-wait 1000
-key Enter
-wait 2500
+wait 3000

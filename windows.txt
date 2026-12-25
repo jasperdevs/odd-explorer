@@ -1,23 +1,32 @@
-20261225-172443
-key Ctrl+L
-type C:\Users\runneradmin\Files\Kinds
+20261225-172559
+key Ctrl+Z
+wait 900
+key Escape
+click 1173 131
+click 1173 131
+wait 400
+click 1219 375
+wait 500
+key Down
+key Down
+key Down
 key Enter
+wait 700
+key Ctrl+Tab
 wait 500
-drag 893 169 650 169
+key Ctrl+Shift+Tab
 wait 500
-click 1173 131
-click 1173 131
-wait 500
-key Escape
-click 420 361
-click 420 425 Shift
-right 420 425
-wait 600
-click 520 665
-wait 1500
-key Escape
 key Alt+F4
 wait 700
 start
 wait 1800
-shell python -c "import zipfile,glob;[print(f,zipfile.ZipFile(f).testzip(),zipfile.ZipFile(f).namelist()) for f in glob.glob('Kinds/*.zip')]"
+click 420 361
+key Ctrl+X
+wait 300
+key Ctrl+Tab
+wait 300
+key Ctrl+V
+wait 900
+key Ctrl+Z
+wait 900
+shell (ls Kinds -Force).Count; ls Job -name

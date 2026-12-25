@@ -1,16 +1,13 @@
-20261225-191019
+20261225-191103
+key Ctrl+F
+key Ctrl+A
+type elephant
+wait 1200
 click 830 513
 wait 1500
-wait 5000
-key Escape
+click 1033 319
+wait 2000
+type /home/runner/Files
 wait 800
-key Ctrl+F
-type beach
-wait 1500
-click 1015 235
-wait 1500
-click 1015 235
-wait 1500
-key Down
 key Enter
-wait 1500
+wait 2500

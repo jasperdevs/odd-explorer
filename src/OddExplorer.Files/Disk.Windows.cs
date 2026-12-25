@@ -861,20 +861,33 @@ internal sealed unsafe class Courtesy : IDisposable
     }
 }
 
-internal sealed unsafe class WindowsPart(string path, SafeFileHandle file) : Part(path)
+internal sealed unsafe class WindowsPart(string path, SafeFileHandle handle) : Part(path)
 {
+    private SafeFileHandle _file = handle;
+    private bool _isGone;
+
+    // A disk that has to end one file before the next is begun takes many times as long, and so it is when the files are still open (CopySpeedTests.Ways_to_the_disk).
+    public override void Rest() => _file.Dispose();
+
+    private void Again()
+    {
+        if (!_file.IsClosed) return;
+        _file = CreateFile(Paths.Raw(Path), DeleteRight | ReadAttributes, ShareAll, 0, OpenExisting, OpenReparsePoint | Async, 0);
+        if (_file.IsInvalid) { var e = WindowsDisk.Error(Path, true); _file.Dispose(); throw e; }
+    }
+
     public override void Reserve(long size, bool holes)
     {
-        if (holes) DeviceIoControl(file, 0x900C4, null, 0, null, 0, out _, 0);
-        else if (!SetFileInformationByHandle(file, AllocationInfoClass, &size, 8))
+        if (holes) DeviceIoControl(_file, 0x900C4, null, 0, null, 0, out _, 0);
+        else if (!SetFileInformationByHandle(_file, AllocationInfoClass, &size, 8))
         {
             var e = WindowsDisk.Error(Path, true);
             if (e.Kind != ProblemKind.Other) throw e;
         }
-        if (!SetFileInformationByHandle(file, EndOfFileInfoClass, &size, 8)) throw WindowsDisk.Error(Path, true);
+        if (!SetFileInformationByHandle(_file, EndOfFileInfoClass, &size, 8)) throw WindowsDisk.Error(Path, true);
     }
 
-    public override void Write(long offset, ReadOnlySpan<byte> data) => WindowsDisk.Write(file, offset, data, Path);
+    public override void Write(long offset, ReadOnlySpan<byte> data) => WindowsDisk.Write(_file, offset, data, Path);
 
     public override string? CopyLook(Source source)
     {
@@ -882,18 +895,18 @@ internal sealed unsafe class WindowsPart(string path, SafeFileHandle file) : Par
         string? lost = null;
         if (!IsWhole)
         {
-            lost = WindowsDisk.CopyExtras(from.Handle, from.Path, file, Path);
-            if ((from.Info.Mode & Encrypted) != 0 && (WindowsDisk.InfoOf(file, Path).Mode & Encrypted) == 0) lost = lost == null ? "encryption" : lost + " encryption";
+            lost = WindowsDisk.CopyExtras(from.Handle, from.Path, _file, Path);
+            if ((from.Info.Mode & Encrypted) != 0 && (WindowsDisk.InfoOf(_file, Path).Mode & Encrypted) == 0) lost = lost == null ? "encryption" : lost + " encryption";
         }
         // Last, because writing a stream changes the date.
-        WindowsDisk.CopyBasics(from.Handle, file, from.Path, Path);
+        WindowsDisk.CopyBasics(from.Handle, _file, from.Path, Path);
         return lost;
     }
 
     public override void Flush(bool settle, bool others = false)
     {
-        if (!settle) WindowsDisk.FlushOnly(file, Path);
-        else if (!FlushFileBuffers(file)) throw WindowsDisk.Error(Path, true);
+        if (!settle) WindowsDisk.FlushOnly(_file, Path);
+        else if (!FlushFileBuffers(_file)) throw WindowsDisk.Error(Path, true);
     }
 
     public override Source ReadBack()
@@ -905,6 +918,7 @@ internal sealed unsafe class WindowsPart(string path, SafeFileHandle file) : Par
 
     public override bool Place(string target)
     {
+        Again();
         // On the open file, so that nothing can come between the check and the name.
         string name = Paths.Raw(target);
         int size = 24 + name.Length * 2;
@@ -913,8 +927,8 @@ internal sealed unsafe class WindowsPart(string path, SafeFileHandle file) : Par
         *(int*)(info + 16) = name.Length * 2;   // the first field says "replace": it stays 0
         name.CopyTo(new Span<char>(info + 20, name.Length));
         // From this moment on it belongs to everybody. Who opens it before it is closed here waits for that, and is not refused.
-        using var courtesy = new Courtesy(file);
-        if (SetFileInformationByHandle(file, RenameInfoClass, info, (uint)size)) { Placed = true; file.Dispose(); return true; }
+        using var courtesy = new Courtesy(_file);
+        if (SetFileInformationByHandle(_file, RenameInfoClass, info, (uint)size)) { Placed = true; _file.Dispose(); return true; }
         int code = Marshal.GetLastPInvokeError();
         courtesy.End();
         if (code is 80 or 183) return false;
@@ -923,10 +937,10 @@ internal sealed unsafe class WindowsPart(string path, SafeFileHandle file) : Par
 
     public override void Dispose()
     {
-        if (file.IsClosed) return;
-        if (!Placed)
-            try { WindowsDisk.Delete(file, 0, Path); }
+        if (!Placed && !_isGone)
+            try { Again(); WindowsDisk.Delete(_file, 0, Path); }
             catch (DiskException) { }   // the drive is gone: the journal removes it at the next start
-        file.Dispose();
+        _isGone = true;
+        _file.Dispose();
     }
 }

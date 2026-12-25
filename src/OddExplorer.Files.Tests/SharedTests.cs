@@ -47,7 +47,7 @@ public class SharedTests
         {
             bench.Fine(other.Jobs.Rename(temp["a"], "b"));
             var next = Ask(() => bench.Jobs.NextUndo);
-            Assert.True(next == new UndoStep(JobKind.Rename, 1, "a"), $"Round {i}: {next}\n{Story(bench)}");
+            Assert.True(next is { Kind: JobKind.Rename, Count: 1, FirstName: "a" }, $"Round {i}: {next}\n{Story(bench)}");
             Assert.Null(Ask(() => bench.Jobs.NextRedo));
             bench.Fine(bench.Jobs.Undo());
             Assert.Null(Ask(() => other.Jobs.NextUndo));

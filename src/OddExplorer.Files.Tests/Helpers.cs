@@ -311,8 +311,9 @@ internal sealed class FaultDisk : Disk
     {
         Step("settle all", folder);
         if (RealFlush) _real.SettleAll(folder);
-        foreach (var (path, handed) in _loose) if (handed) _loose.TryRemove(path, out _);
+        SettleHanded();
     }
+    private void SettleHanded() { foreach (var (path, handed) in _loose) if (handed) _loose.TryRemove(path, out _); }
     public override Source OpenPastMemory(string path) { Step("read back", path); return new FaultSource(this, _real.OpenPastMemory(path)); }
 
     /// <summary>Files that have their name, and whose content is only in the memory of the system. true: handed over, but not waited for.</summary>
@@ -333,7 +334,7 @@ internal sealed class FaultDisk : Disk
             var date = File.GetLastWriteTimeUtc(path);
             byte[] data = File.ReadAllBytes(path);
             if (Torn % 4 == 0) data = []; else Array.Clear(data, Torn % 4 == 1 ? 0 : data.Length / 2, Torn % 4 == 1 ? data.Length : data.Length - data.Length / 2);
-            File.WriteAllBytes(path, data);
+            using (var file = new FileStream(path, FileMode.Open, FileAccess.Write)) { file.SetLength(0); file.Write(data); }   // parts are hidden, and WriteAllBytes refuses those
             File.SetLastWriteTimeUtc(path, date);
         }
         _loose.Clear();
@@ -348,7 +349,9 @@ internal sealed class FaultDisk : Disk
     public override Part Create(string path, Source? like = null, bool plain = false)
     {
         Step("create", path);
-        return new FaultPart(this, _real.Create(path, (like as FaultSource)?.Inner, plain));
+        var part = _real.Create(path, (like as FaultSource)?.Inner, plain);
+        _loose[path] = false;
+        return new FaultPart(this, part);
     }
 
     private sealed class FaultSource(FaultDisk disk, Source inner) : Source(inner.Path)
@@ -389,20 +392,27 @@ internal sealed class FaultDisk : Disk
             string? lost = inner.CopyLook(((FaultSource)source).Inner);
             return disk.On(Path) is { NoStreams: true } && disk._real.Extras(source.Path) is { Length: > 0 } extras ? extras : lost;
         }
-        public override void Flush(bool settle, bool others = false) { disk.Step(settle ? "settle" : "flush", Path); _isFlushed = true; if (disk.RealFlush) inner.Flush(settle, others); }
-        private bool _isFlushed;
+        public override void Flush(bool settle, bool others = false)
+        {
+            disk.Step(settle ? "settle" : "flush", Path);
+            if (disk.RealFlush) inner.Flush(settle, others);
+            if (settle) disk._loose.TryRemove(Path, out _); else disk._loose[Path] = true;
+            if (settle && others) disk.SettleHanded();
+        }
+        public override void Rest() { disk.Step("rest", Path); inner.Rest(); }
         public override Source ReadBack() { disk.Step("read back", Path); return new FaultSource(disk, inner.ReadBack()); }
         public override bool Place(string target)
         {
             disk.Step("place", target);
             bool done = inner.Place(target);
-            if (done && !_isFlushed) disk._loose[target] = false;
+            if (done && disk._loose.TryRemove(Path, out bool handed)) disk._loose[target] = handed;
             if (done) Keep();
             return done;
         }
         public override void Dispose()
         {
             if (!Placed && disk.On(Path) is { } drive) lock (drive) { if (drive.Free != long.MaxValue) drive.Free += _used; _used = 0; }
+            if (!Placed && !disk.IsCut) disk._loose.TryRemove(Path, out _);
             if (Placed || disk.IsCut) inner.Keep();   // who is killed cannot clean up
             inner.Dispose();
         }

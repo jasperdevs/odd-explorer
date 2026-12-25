@@ -305,7 +305,7 @@ public class UndoTests
             }
             Assert.Null(bench.Jobs.NextRedo);
         }
-        Assert.Equal(new UndoStep(JobKind.Delete, 2, "new"), bench.Jobs.NextUndo);
+        Assert.True(bench.Jobs.NextUndo is { Kind: JobKind.Delete, Count: 2, FirstName: "new", Folder: not null }, $"{bench.Jobs.NextUndo}");
         temp.NoLeftovers();
     }
 

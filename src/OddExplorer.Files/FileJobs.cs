@@ -23,7 +23,14 @@ public sealed class FileJobsOptions
 }
 
 /// <summary>What Undo or Redo would do. Kind is the kind of the job that is taken back (or done again).</summary>
-public sealed record UndoStep(JobKind Kind, int Count, string FirstName);
+public sealed record UndoStep(JobKind Kind, int Count, string FirstName)
+{
+    /// <summary>The folder it happened in, or that things went to. null: not known, as for steps of older versions.</summary>
+    public string? Folder { get; init; }
+    /// <summary>Where they came from, when that is another one.</summary>
+    public string? From { get; init; }
+    public DateTime StartedUtc { get; init; }
+}
 
 /// <summary>A job that was cut off when the app or the computer stopped. Nothing is lost: leftovers are removed already,
 /// and every original that had not arrived is still in its old place.</summary>
@@ -303,7 +310,8 @@ public sealed class FileJobs : IAsyncDisposable
 
     public UndoStep? NextUndo { get { LookAgain(); lock (_gate) return Show(_undo); } }
     public UndoStep? NextRedo { get { LookAgain(); lock (_gate) return Show(_redo); } }
-    private static UndoStep? Show(List<StoredStep> steps) => steps.Count == 0 ? null : new UndoStep(steps[^1].Kind, steps[^1].Count, steps[^1].FirstName);
+    private static UndoStep? Show(List<StoredStep> steps) => steps.Count == 0 ? null : Show(steps[^1]);
+    private static UndoStep Show(StoredStep step) => new(step.Kind, step.Count, step.FirstName) { Folder = step.Folder, From = step.From, StartedUtc = step.StartedUtc };
 
     /// <summary>Takes back the last job, also one of another app or of the last run. When that is no longer safe the job does nothing and says why. null: there is nothing.</summary>
     public Job? Undo() => TakeStep(JobKind.Undo);
@@ -765,7 +773,9 @@ public sealed class FileJobs : IAsyncDisposable
                 job.NotDone = worker.Rest;
                 // Of a folder on another drive some may be back while the rest was left out.
                 if (job.Step is { } taken && (worker.Undone.Any(i => !worker.Lost.Contains(i) && taken.Actions[i].What is not (Did.Back or Did.Final)) || worker.Actions.Any(a => a.What == Did.Carried)))
-                    job.TakenBack = new UndoStep(taken.Kind, taken.Count, taken.FirstName);
+                    job.TakenBack = Show(taken);
+                job.HasChanged = worker.Actions.Count > 0;
+                job.CanUndo = !job.IsStep && worker.Actions.Any(a => a.What is not (Did.Back or Did.Final));
                 job.EmptyFolders = worker.Leftover;
                 foreach (var (path, isNew) in worker.Folders) job.Accepted[path] = isNew;
                 job.Arrived.UnionWith(Targets(worker.Actions));
@@ -812,7 +822,7 @@ public sealed class FileJobs : IAsyncDisposable
         {
             if (worker.Actions.Count == 0) return;
             string first = worker.Actions[0].What is Did.Made or Did.Trashed or Did.Back ? worker.Actions[0].Path : worker.Actions[0].Other ?? worker.Actions[0].Path;
-            Keep(new StoredStep { Kind = job.Kind, Actions = worker.Actions, StartedUtc = Options.Clock.GetUtcNow().UtcDateTime, Count = Math.Max(1, job.Work.Count), FirstName = job.Kind == JobKind.Restore && job.Work.Count > 0 ? job.Work[0].Name ?? "" : Paths.Name(job.Work.FirstOrDefault()?.Source ?? first) }, token);
+            Keep(new StoredStep { Kind = job.Kind, Actions = worker.Actions, StartedUtc = Options.Clock.GetUtcNow().UtcDateTime, Count = Math.Max(1, job.Work.Count), FirstName = job.Kind == JobKind.Restore && job.Work.Count > 0 ? job.Work[0].Name ?? "" : Paths.Name(job.Work.FirstOrDefault()?.Source ?? first), Folder = job.ToFolder ?? job.FromFolder, From = job.ToFolder == null ? null : job.FromFolder }, token);
             EndRedo();
             return;
         }
@@ -823,7 +833,7 @@ public sealed class FileJobs : IAsyncDisposable
         var left = step.Actions.Where((_, i) => !worker.Undone.Contains(i)).ToList();
         if (!onlyCleanedUp)
         {
-            var now = new StoredStep { Kind = step.Kind, Actions = worker.Actions, StartedUtc = step.StartedUtc, Count = step.Count, FirstName = step.FirstName, ForRedo = job.Kind == JobKind.Undo };
+            var now = new StoredStep { Kind = step.Kind, Actions = worker.Actions, StartedUtc = step.StartedUtc, Count = step.Count, FirstName = step.FirstName, Folder = step.Folder, From = step.From, ForRedo = job.Kind == JobKind.Undo };
             var half = Split(now, step, left);
             // The half is written first, because the token of the other one says that all is saved. But it was done last, so its number is higher.
             string number = Journal.NextNumber();
@@ -897,7 +907,7 @@ public sealed class FileJobs : IAsyncDisposable
     private void KeepHalf(List<Done> half, StoredStep original, bool forRedo, string? number = null)
     {
         DropHalf(original);
-        Keep(new StoredStep { Kind = original.Kind, Actions = half, StartedUtc = original.StartedUtc, Count = original.Count, FirstName = original.FirstName, ForRedo = forRedo, HalfOf = original.Name }, null, number);
+        Keep(new StoredStep { Kind = original.Kind, Actions = half, StartedUtc = original.StartedUtc, Count = original.Count, FirstName = original.FirstName, Folder = original.Folder, From = original.From, ForRedo = forRedo, HalfOf = original.Name }, null, number);
     }
 
     private static bool IsIn(string path, string folder) => path == folder || path.StartsWith(folder + Paths.Separator, StringComparison.Ordinal);
@@ -1142,7 +1152,7 @@ public sealed class FileJobs : IAsyncDisposable
                     var half = Split(step, original, left);
                     Join(step.Actions, before, left);
                     TellOlder(step.Actions, [.. original?.Actions.Except(left) ?? []], original, paper.Name);
-                    if (original != null) (step.Count, step.FirstName, step.StartedUtc) = (original.Count, original.FirstName, original.StartedUtc);
+                    if (original != null) (step.Count, step.FirstName, step.StartedUtc, step.Folder, step.From) = (original.Count, original.FirstName, original.StartedUtc, original.Folder, original.From);
                     else if (step.FirstName == "" && step.Actions.Count > 0) step.FirstName = Paths.Name(step.Actions[0].Path);
                     bool isOld;
                     lock (_gate) isOld = step.ForRedo && _undo.Any(s => string.CompareOrdinal(s.Name, paper.Name) > 0);   // something new was done since

@@ -129,7 +129,7 @@ public class NeighborTests
         using var b = new Bench();
         b.Disk.RealFlush = true;
         const int count = 150;
-        string program = File.Exists("/bin/true") ? "/bin/true" : "/usr/bin/true";
+        const string program = "/bin/sleep";   // "true" is no real program on a Mac
         Directory.CreateDirectory(b.Temp["from"]);
         for (int i = 0; i < count; i++) File.Copy(program, b.Temp[$"from/{i}"]);
         string to = b.Drive("stick");
@@ -139,7 +139,7 @@ public class NeighborTests
             {
                 string path = Path.Combine(to, "from", i.ToString());
                 while (!File.Exists(path)) Thread.Sleep(0);
-                using var run = Process.Start(new ProcessStartInfo(path) { UseShellExecute = false })!;
+                using var run = Process.Start(new ProcessStartInfo(path, "0") { UseShellExecute = false })!;
                 run.WaitForExit();
                 Assert.Equal(0, run.ExitCode);
             }

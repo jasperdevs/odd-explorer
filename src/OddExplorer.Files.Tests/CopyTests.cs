@@ -141,6 +141,7 @@ public class CopyTests
         // Undo takes them away and brings back what was replaced; the hidden folder is not missed. Also after a new start, and there and back.
         bench.Restart();
         Assert.Equal((JobKind.Copy, 5, "mail"), (bench.Jobs.NextUndo!.Kind, bench.Jobs.NextUndo.Count, bench.Jobs.NextUndo.FirstName));
+        Assert.Equal(temp["to"], bench.Jobs.NextUndo.Folder);
         for (int i = 0; i < 2; i++)
         {
             bench.Fine(bench.Jobs.Undo());
@@ -614,7 +615,7 @@ public class CopyTests
         bench.Disk.Fault = (name, path) =>
         {
             // The names are given, and the folder is about to be flushed: the last moment before the originals go.
-            if (name != "flush folder" || !temp.Has("stick/a") || Interlocked.Exchange(ref done, 1) == 1) return null;
+            if (name is not ("flush folder" or "settle all") || !temp.Has("stick/a") || Interlocked.Exchange(ref done, 1) == 1) return null;
             File.Delete(temp["stick/a"]);
             File.Move(temp["other"], temp["stick/a"]);
             return null;

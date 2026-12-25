@@ -115,6 +115,10 @@ public sealed class Job
     public IReadOnlyList<string> Sources { get; }
     /// <summary>Undo and Redo, when they have ended: the step they worked on, if something of it was really taken back (or done again). null: nothing was.</summary>
     public UndoStep? TakenBack { get; internal set; }
+    /// <summary>When it has ended: something on the disk is another way now. False when all was skipped.</summary>
+    public bool HasChanged { get; internal set; }
+    /// <summary>When it has ended: Undo can take something of it back.</summary>
+    public bool CanUndo { get; internal set; }
     public string? ToFolder { get; internal set; }
     public string? FromFolder { get; internal set; }
 

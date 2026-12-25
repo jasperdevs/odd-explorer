@@ -63,21 +63,21 @@ public class CopySpeedTests
     [DllImport("shell32", CharSet = CharSet.Unicode)] private static extern int SHCreateItemFromParsingName(string path, nint context, in Guid kind, out nint item);
 
     /// <summary>What Explorer does when somebody pastes, without its window.</summary>
-    private static void Explorer(string from, string toFolder)
+    private static void Explorer(string from, string toFolder, bool moves = false)
     {
         // An extension of some program in the shell can wait for ever, and then only this row is missing.
-        var copy = Task.Run(() => RecycleBin.OnShellThread(() => Shell(from, toFolder)));
+        var copy = Task.Run(() => RecycleBin.OnShellThread(() => Shell(from, toFolder, moves)));
         if (!copy.Wait(TimeSpan.FromMinutes(3))) throw new TimeoutException("The shell did not end");
     }
 
-    private static int Shell(string from, string toFolder)
+    private static int Shell(string from, string toFolder, bool moves)
     {
         var operation = (RecycleBin.IFileOperation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("3ad05575-8857-4850-9277-11b85bdb8e09"))!)!;
         operation.SetOperationFlags(0x4 | 0x10 | 0x200 | 0x400 | 0x100000 | 0x800000);   // no windows, no questions, no extensions of other programs
         var kind = typeof(RecycleBin.IShellItem).GUID;
         Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(from, 0, kind, out nint item));
         Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(toFolder, 0, kind, out nint folder));
-        operation.CopyItem(item, folder, null, 0);
+        if (moves) operation.MoveItem(item, folder, null, 0); else operation.CopyItem(item, folder, null, 0);
         Marshal.ThrowExceptionForHR(operation.PerformOperations());
         Marshal.Release(item); Marshal.Release(folder);
         Marshal.FinalReleaseComObject(operation);
@@ -170,7 +170,9 @@ public class CopySpeedTests
             var jobs = Open(Disk.Real, "_a");
             var watched = Open(timed, "_b");
             var checks = Open(new OtherDrive(temp["other"]), "_c");
-            foreach (var one in new[] { jobs, watched, checks }) one.Ready.Wait();
+            var moved = new OtherDrive(temp["other"]);
+            var moving = Open(moved, "_d");
+            foreach (var one in new[] { jobs, watched, checks, moving }) one.Ready.Wait();
             string from = temp["from"];
             var behind = Task.CompletedTask;
             void Ours(FileJobs with, string to, bool moves = false)
@@ -228,19 +230,78 @@ public class CopySpeedTests
             temp.Folder("other");
             Quiet();
             var move = Stopwatch.StartNew();
-            Ours(checks, "other", true);
+            Ours(moving, "other", true);
             late["a move to another drive"] = move.Elapsed.TotalSeconds;
             Directory.Delete(temp["other/from"], true);
             Say($"| {name} | | |\n|---|---|---|");
             for (int i = 0; i < ways.Count; i++) { times[i].Sort(); Say($"| {ways[i].Name} | {times[i][rounds / 2]:0.00} | {times[i][0]:0.00} to {times[i][^1]:0.00} |"); }
             Say("\nUntil all is on the disk too, and checked: " + string.Join(", ", late.Select(l => $"{l.Key} {l.Value:0.00}")) + ".");
-            Say($"\nWhere ours spends it (one more round, {all:0.00} s; the seconds of all its threads together): {timed.Told()}\n");
-            foreach (var one in new[] { jobs, watched, checks }) one.DisposeAsync().AsTask().Wait();
+            Say($"\nWhere ours spends it (one more round, {all:0.00} s; the seconds of all its threads together): {timed.Told()}");
+            Say($"\nWhere the move spends it: {moved.Told()}\n");
+            foreach (var one in new[] { jobs, watched, checks, moving }) one.DisposeAsync().AsTask().Wait();
         }
-
-        // What the one before has left to write must not be counted for the next.
-        static void Quiet() { if (OperatingSystem.IsWindows()) Thread.Sleep(1500); else { Run("sync"); Thread.Sleep(300); } }
     }
+
+    /// <summary>To a drive that really is another one: ODDEXPLORER_OTHER is a folder there. All of it has to be copied and then deleted.</summary>
+    [Fact]
+    public void Moving_beside_the_system()
+    {
+        if (Environment.GetEnvironmentVariable("ODDEXPLORER_SPEED") != "1" || Environment.GetEnvironmentVariable("ODDEXPLORER_OTHER") is not { Length: > 0 } elsewhere) { Assert.Skip("Only with ODDEXPLORER_SPEED=1 and ODDEXPLORER_OTHER"); return; }
+        const int rounds = 3;
+        Say($"### Moving to another drive, {RuntimeInformation.OSDescription}, {Environment.ProcessorCount} processors, the middle of {rounds} rounds (lowest to highest), in seconds\n");
+        foreach (var (name, make) in Trees)
+        {
+            using var temp = new Temp();
+            using var other = new Temp(elsewhere);
+            Assert.NotEqual(Disk.Real.Look(temp.Root)!.Value.Volume, Disk.Real.Look(other.Root)!.Value.Volume);
+            make(temp);
+            var timed = new TimedDisk();
+            FileJobs Open(Disk disk, string journal) => new(new FileJobsOptions { JournalFolder = temp[journal], Trash = new FreedesktopTrash(Disk.Real, temp["_trash"], true), Disk = disk });
+            var jobs = Open(Disk.Real, "_a");
+            var watched = Open(timed, "_b");
+            string here = temp["here/from"];
+            void Ours(FileJobs with)
+            {
+                var job = with.Move([here], other.Root);
+                job.Completion.Wait();
+                Assert.True(job.State == JobState.Done, string.Join("; ", job.Problems.Take(3)));
+            }
+            var ways = new List<(string Name, Action Move)> { ("ours", () => Ours(jobs)) };
+            if (OperatingSystem.IsWindows())
+            {
+                ways.Add(("Explorer (IFileOperation)", () => Explorer(here, other.Root, true)));
+                ways.Add(("robocopy /MOVE", () => Run("robocopy", here, other["from"], "/E", "/MOVE", "/NFL", "/NDL", "/NP")));
+            }
+            else ways.Add(("mv", () => Run("mv", here, other.Root)));
+            double One(Action move)
+            {
+                jobs.Copy([temp["from"]], temp.Folder("here")).Checked.Wait();
+                Quiet();
+                var clock = Stopwatch.StartNew();
+                move();
+                double seconds = clock.Elapsed.TotalSeconds;
+                Assert.False(Directory.Exists(here));
+                Directory.Delete(other["from"], true);
+                return seconds;
+            }
+            var times = ways.Select(_ => new List<double>()).ToList();
+            for (int round = -1; round < rounds; round++)
+                for (int i = 0; i < ways.Count; i++)
+                {
+                    int which = (i + Math.Max(0, round)) % ways.Count;
+                    double seconds = One(ways[which].Move);
+                    if (round >= 0) times[which].Add(seconds);
+                }
+            double all = One(() => Ours(watched));
+            Say($"| {name} | | |\n|---|---|---|");
+            for (int i = 0; i < ways.Count; i++) { times[i].Sort(); Say($"| {ways[i].Name} | {times[i][rounds / 2]:0.00} | {times[i][0]:0.00} to {times[i][^1]:0.00} |"); }
+            Say($"\nWhere ours spends it (one more round, {all:0.00} s; the seconds of all its threads together): {timed.Told()}\n");
+            foreach (var one in new[] { jobs, watched }) one.DisposeAsync().AsTask().Wait();
+        }
+    }
+
+    // What the one before has left to write must not be counted for the next.
+    private static void Quiet() { if (OperatingSystem.IsWindows()) Thread.Sleep(1500); else { Run("sync"); Thread.Sleep(300); } }
 
     /// <summary>The real disk, and one folder of it counts as another drive: then what arrives is read back and compared.</summary>
     private sealed class OtherDrive(string root) : TimedDisk
@@ -312,6 +373,7 @@ public class CopySpeedTests
             }
             public override string? CopyLook(Source source) => disk.Watch("copy look", () => inner.CopyLook(((TimedSource)source).Inner));
             public override void Flush(bool settle, bool others = false) => disk.Watch(settle ? "settle" : "flush", () => inner.Flush(settle, others));
+            public override void Rest() => disk.Watch("close copy", inner.Rest);
             public override Source ReadBack() => disk.Watch("read back", () => new TimedSource(disk, inner.ReadBack()));
             public override bool Place(string target) { bool done = disk.Watch("place", () => inner.Place(target)); if (done) Keep(); return done; }
             public override void Dispose() => disk.Watch("close copy", inner.Dispose);

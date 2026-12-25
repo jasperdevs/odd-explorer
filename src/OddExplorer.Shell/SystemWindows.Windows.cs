@@ -12,6 +12,22 @@ internal static unsafe class WindowsWindows
     [DllImport("shell32")] private static extern int SHMultiFileProperties(nint data, uint flags);
     [DllImport("mpr")] private static extern uint WNetConnectionDialog(nint owner, uint kind);
 
+    [DllImport("shell32", CharSet = CharSet.Unicode)] private static extern bool SHGetPathFromIDListEx(nint idList, char* path, uint length, uint flags);
+
+    internal static string? FolderNamed(string name)
+    {
+        if (!name.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) || name.Length < 7) return null;
+        nint id = 0;
+        uint got;
+        if (Win.SHParseDisplayName(name, 0, &id, 0, &got) < 0 || id == 0) return null;
+        try
+        {
+            char* path = stackalloc char[4096];
+            return SHGetPathFromIDListEx(id, path, 4096, 0) && path[0] != 0 ? new string(path) : null;
+        }
+        finally { Marshal.FreeCoTaskMem(id); }
+    }
+
     internal static bool ShowProperties(nint ownerWindow, IReadOnlyList<string> paths)
     {
         if (!paths.All(Path.Exists)) return false;

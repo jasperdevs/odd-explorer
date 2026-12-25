@@ -12,6 +12,10 @@ public static class SystemWindows
                                                   : OperatingSystem.IsMacOS() ? Programs.Start("/usr/bin/open", ["-a", "Terminal", folder])
                                                   : LinuxWindows.OpenTerminal(folder), false);
 
+    /// <summary>Windows only: the folder behind a name like shell:startup. null: no such name, or it is no folder on a drive.</summary>
+    public static string? FolderNamed(string name) =>
+        Quiet.Try(() => OperatingSystem.IsWindows() ? WindowsWindows.FolderNamed(name) : null, null);
+
     /// <summary>Mac only: smb://server/share. The system asks for the name and the password, and the drive is there after that.</summary>
     public static bool ConnectTo(string address) =>
         Quiet.Try(() => OperatingSystem.IsMacOS() && Programs.Start("/usr/bin/open", [address]), false);

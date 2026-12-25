@@ -337,7 +337,7 @@ internal sealed class AddressBar : Border
             {
                 if (isTerminal && Directory.Exists(Path.Combine(folder, typed)))
                     return (Path.Combine(folder, typed), false, true, null, false);
-                string? read = isTerminal ? null : Location.Read(typed, folder);
+                string? read = isTerminal ? null : Shell.SystemWindows.FolderNamed(typed) ?? Location.Read(typed, folder);
                 var entry = read is null ? null : Files.Folder.Get(read);
                 var inZip = read is not null && entry is not { IsFolder: true } ? Location.InZip(read) : null;
                 // Of a server only the shares are folders, and a drive can be asleep: the page says what is wrong there.

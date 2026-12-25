@@ -1,2 +1,11 @@
-20261225-094915
-wait 1
+20261225-094938
+click 904 717
+click 904 717
+wait 1500
+key Ctrl+L
+type /home/runner/Files/Mixed
+key Enter
+wheel 800 500 -5
+wheel 800 500 5
+right 700 450
+key Esc

@@ -13,7 +13,7 @@ using Point = System.Windows.Point;
 namespace OddExplorer.Explorer;
 
 /// <summary>One file on the screen. When it scrolls away another one takes its place, so nothing here belongs to a file for long.</summary>
-internal abstract class ItemCell : Grid
+internal abstract partial class ItemCell : Grid
 {
     private readonly Border _back = new() { CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 1, 0, 1) }, _tint = new() { CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 1, 0, 1), Opacity = 0 };
     private readonly Border _focus = new() { CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 1, 0, 1), BorderThickness = new Thickness(1.5), Visibility = Visibility.Collapsed };

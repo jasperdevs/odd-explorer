@@ -19,7 +19,7 @@ using TextBox = System.Windows.Controls.TextBox;
 namespace OddExplorer.UI;
 
 /// <summary>The search: a box to type in, the found files under it, and what is in the chosen one beside them.</summary>
-internal sealed class SearchWindow : CaptureToolbarWindow
+internal sealed partial class SearchWindow : CaptureToolbarWindow
 {
     private const double BaseWidth = 880, BaseHeight = 560, NarrowWidth = 640, LeastWidthWithPreview = 720;
     private const int FirstRows = 40;
@@ -493,9 +493,16 @@ internal sealed class SearchWindow : CaptureToolbarWindow
     private void ShowOrHidePreview() => _preview.Visibility =
         _settings.ShowPreview && _list.Current is not null && Width >= LeastWidthWithPreview * UiScale.Current ? Visibility.Visible : Visibility.Collapsed;
 
+    partial void TellReader(string sentence);
+
     private void CurrentChanged()
     {
         var row = _list.Current;
+        // The keyboard stays in the box, so a screen reader has to be told which file is meant.
+        string chosen = row is null ? "" : Words.T("{0} in {1}", row.Name, System.IO.Path.GetFileName(row.Folder));
+        System.Windows.Automation.AutomationProperties.SetHelpText(_box, chosen);
+        if (chosen.Length > 0)
+            TellReader(chosen);
         ShowOrHidePreview();
         if (!_settings.ShowPreview)
             return;

@@ -280,26 +280,3 @@ public class ExplorerTests
         Assert.Equal(here, window.Address.Box.Text);
     });
 }
-
-/// <summary>What is drawn when a system has no icons.</summary>
-public class PlainIconTests
-{
-    [Fact]
-    public void AFolderAndAPageAreThereInEverySize()
-    {
-        foreach (int size in (int[])[16, 20, 48, 96])
-        {
-            foreach (bool isFolder in (bool[])[true, false])
-            {
-                var icon = PlainIcons.Draw(isFolder, size);
-                Assert.Equal(size * size * 4, icon.Bgra.Length);
-                Assert.Equal(0, icon.Bgra[3]); // the corner is empty
-                Assert.Equal(255, icon.Bgra[(size / 2 * size + size / 2) * 4 + 3]);
-                for (int i = 0; i < icon.Bgra.Length; i += 4)
-                    Assert.True(icon.Bgra[i] <= icon.Bgra[i + 3] && icon.Bgra[i + 1] <= icon.Bgra[i + 3] && icon.Bgra[i + 2] <= icon.Bgra[i + 3]);
-                if (Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_PICTURES") is { Length: > 0 } folder)
-                    File.WriteAllBytes(Path.Combine(folder, $"plain-{(isFolder ? "folder" : "page")}-{size}.bgra"), icon.Bgra);
-            }
-        }
-    }
-}

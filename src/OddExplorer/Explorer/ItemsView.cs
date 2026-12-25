@@ -392,8 +392,12 @@ internal sealed partial class ItemsView : Grid
     {
         PaintAll();
         AutomationProperties.SetName(this, _current is { } item && _chosen.Contains(item) ? ItemCell.Said(item) : Words.T("Files"));
+        TellReader();
         SelectionChanged?.Invoke();
     }
+
+    /// <summary>On Linux and macOS the name of the list, which says what is chosen, is enough.</summary>
+    partial void TellReader();
 
     private void Choose(int row, bool extend, bool add, bool scroll)
     {

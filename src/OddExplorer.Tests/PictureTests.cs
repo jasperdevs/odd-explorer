@@ -30,6 +30,8 @@ public class PictureTests
         AppThread.UseLook(look, dark);
         using var files = new MadeUpFiles();
         var window = Rooms.Open(name, files);
+        if (Environment.GetEnvironmentVariable("ODDEXPLORER_TEST_GLASS") == "1" && (name, look) == ("Settings", "mac"))
+            window.Width = 895; // the shape that the Mac has in the picture with all three systems
         if (window is SearchWindow search && name is not ("SearchEmpty" or "SearchNothing"))
             AppThread.Until(() => search.List.Count > 0, "No results came.");
         AppThread.Until(() => ItemPictures.Shared.IsIdle, "The pictures did not come.");

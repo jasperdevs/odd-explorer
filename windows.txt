@@ -1,11 +1,8 @@
-20261225-192639
-drag 925 456 480 600 Ctrl
-wait 1500
-drag 925 488 480 600 Shift
+20261225-192736
+key Escape
+wait 700
+drag 925 520 223 302
 wait 1200
-drag 925 488 223 302
-wait 1200
-shell ls Target,Words,~/Documents -Name
 key Ctrl+Z
 wait 1000
 key F9
@@ -32,3 +29,6 @@ wait 700
 key Ctrl+W
 key Ctrl+Shift+T
 wait 900
+right 200 90
+wait 900
+key Escape

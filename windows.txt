@@ -1,6 +1,14 @@
-20261225-151208
-start
-wait 2500
-shell gps OddExplorer | select Id,StartTime
-double 420 80
+20261225-151300
+click 909 261
 wait 1200
+key F9
+wait 700
+key F9
+wait 300
+key Alt+P
+wait 200
+click 430 100
+key Home
+key Down
+wait 900
+key Alt+P

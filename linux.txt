@@ -1,13 +1,20 @@
-20261225-123251
-click 900 714
-wait 1000
-key Win+Shift+F
-key Esc
-click 900 714
-wait 1500
-key Ctrl+L
-type /home/runner/Files/Fi
-key Enter
-wait 800
+20261225-123318
+double 427 424
+wait 400
+type garden o
+key Shift+Down
+key Shift+Down
+key Ctrl+C
 key Alt+Up
+double 427 488
+key Ctrl+V
+wait 400
+key Ctrl+V
 wait 500
+key Esc
+key Esc
+key Esc
+wait 300
+key Ctrl+Z
+wait 600
+shell ls Target

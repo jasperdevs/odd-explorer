@@ -73,8 +73,9 @@ Found here, and to be fixed there, because the toolkit is theirs:
   Avalonia always calls before a picture.
 - On X without a compositor a menu opens as a black box, and a window that gets larger has black stripes: the server fills what
   is not drawn yet with the background of the window, and Avalonia sets none. `HostApp.FillEmpty` sets it. Here
-  `Own/EmptyWindows.cs` does it with a connection of its own; in OddSnap it can be a method of `IDesktop`. `SurfaceView.Empty`
-  is the same color for the old picture that Avalonia shows once in a window that has just grown.
+  `Own/EmptyWindows.cs` does it with a connection of its own; in OddSnap it can be a method of `IDesktop`.
+  What stays: when a window or a list has just grown, Avalonia first draws its old picture, and black beside it (`Clear` in
+  `ServerCompositionTarget`), for up to 20 ms.
 - On X a window sometimes never hears that it is active: dim buttons, and keys do nothing until the first click. It has the
   number of the window that was active last, and Avalonia only tells about another number. `XWindows.IsNew`, called for each
   new `WindowHost`.

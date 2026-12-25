@@ -26,8 +26,12 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         FileTip.StayAwayFrom(menu);
         AppsKey.Keep(menu);
         menu.Opened += (_, _) => LineUp(menu);
+        menu.Closed += (_, _) => Closed?.Invoke();
         return menu;
     }
+
+    /// <summary>Any of our menus went away.</summary>
+    public static event Action? Closed;
 
     /// <summary>
     /// As in the menus of Windows 11: where one entry has a picture, the names of the others begin at the same place. And the keys can be
@@ -56,9 +60,10 @@ internal sealed class ItemMenu(ExplorerWindow window, Commands commands)
         LineUp(menu);
     }
 
-    private static TextBlock? KeyOf(DependencyObject part, MenuItem entry)
+    /// <summary>The last one that says it: "Delete" is also the name of an entry, which stands before its key.</summary>
+    internal static TextBlock? KeyOf(DependencyObject part, MenuItem entry)
     {
-        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(part); i++)
+        for (int i = VisualTreeHelper.GetChildrenCount(part) - 1; i >= 0; i--)
         {
             var child = VisualTreeHelper.GetChild(part, i);
             if (child is TextBlock text && text.Text == entry.InputGestureText)

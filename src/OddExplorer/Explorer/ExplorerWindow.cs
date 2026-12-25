@@ -130,6 +130,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         PreviewMouseLeftButtonUp += (_, _) => GiveKeysToFiles();
         LostKeyboardFocus += (_, _) => GiveKeysToFiles();
         GotKeyboardFocus += (_, _) => GiveKeysToFiles(); // from a menu that was closed
+        ItemMenu.Closed += GiveKeysToFiles; // on Linux nobody has the keyboard then
         PreviewKeyDown += Pressed;
         PreviewMouseDown += (_, e) =>
         {
@@ -157,6 +158,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         Closing += (_, _) => Remember();
         Closed += (_, _) =>
         {
+            ItemMenu.Closed -= GiveKeysToFiles;
             space.Finder.StatusChanged -= EngineChanged;
             space.SettingsChanged -= LayOutMiddle;
             Places.Changed -= PlacesChanged;
@@ -978,7 +980,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
         {
             _isGivingKeys = false;
-            if (IsActive && _tab is not null && System.Windows.Input.Keyboard.FocusedElement is var has && (has is null || has == this || _byMouse && has is System.Windows.Controls.Primitives.ButtonBase && IsKeyboardFocusWithin))
+            if (IsActive && _tab is not null && System.Windows.Input.Keyboard.FocusedElement is var has && (has is null || has == this || has is MenuItem or System.Windows.Controls.ContextMenu && !((UIElement)has).IsVisible || _byMouse && has is System.Windows.Controls.Primitives.ButtonBase && IsKeyboardFocusWithin))
                 Active.FocusItems();
         });
     }

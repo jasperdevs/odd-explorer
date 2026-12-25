@@ -79,6 +79,29 @@ public class KeyboardTests
     });
 
     [Fact]
+    public void AfterAMenuTheArrowKeysGoOnInTheFiles() => With("Documents/Letters", (window, _) =>
+    {
+        window.Active.FocusItems();
+        AppThread.Settle();
+        if (!window.Active.Items.IsKeyboardFocusWithin)
+            Assert.Skip("The system does not give the keyboard to a window here.");
+        var menu = ItemMenu.New();
+        var delete = ItemMenu.Entry("Delete", () => { }, "Delete", glyph: Icons.Delete);
+        menu.Items.Add(delete);
+        menu.PlacementTarget = window.Active;
+        menu.IsOpen = true;
+        AppThread.Settle();
+#if WINDOWS
+        // The name and the key are the same word, and only the key is pale.
+        var key = ItemMenu.KeyOf(delete, delete)!;
+        Assert.True(key.TranslatePoint(new System.Windows.Point(), delete).X > delete.ActualWidth / 2, "That is not the key.");
+#endif
+        menu.Focus();
+        menu.IsOpen = false;
+        AppThread.Until(() => window.Active.Items.IsKeyboardFocusWithin, "Nobody has the keys now.");
+    });
+
+    [Fact]
     public void OnlyOneThingHasTheFrameOfTheKeyboard() => With("Documents/Letters", (window, _) =>
     {
         var items = window.Active.Items;

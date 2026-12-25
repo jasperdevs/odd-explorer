@@ -1,23 +1,23 @@
-20261225-193044
-key Escape
-wait 500
+20261225-193134
+click 1174 160
+wait 600
+click 1224 417
+wait 900
+key Down
+key Return
+wait 1000
+key Ctrl+End
+wait 700
 key Escape
 key Ctrl+L
-type ~/Files/Mixed
+type ~/Files/Words
 key Enter
+wait 700
+key Home
+key Delete
 wait 900
-click 1174 160
+click 206 415
+wait 1200
+key Home
+right 480 231
 wait 900
-key Escape
-drag 911 197 760 197
-wait 900
-key Super+Shift+F
-wait 900
-type beach
-wait 900
-click 509 390
-wait 900
-click 985 390
-wait 900
-key Escape
-wait 600

@@ -43,7 +43,7 @@ public class TreeTests
         window.Show();
         try
         {
-            AppThread.Until(() => sidebar.ShownTree.Any(), "The places did not come.");
+            AppThread.Until(() => sidebar.ShownTree.Any() && computer.Servers.All(place => sidebar.LineOf(place.Path) is not null), "The places did not come.");
             AppThread.Settle();
             test(sidebar, window, files, computer);
         }

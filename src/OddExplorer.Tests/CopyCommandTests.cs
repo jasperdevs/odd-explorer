@@ -20,8 +20,9 @@ public sealed class CopyCommandTests
         try
         {
             // A copy from a build folder has no command beside it, so nothing is offered.
-            window.Follow(files.Space.Jobs.Copy([from], to));
-            AppThread.Until(() => File.Exists(Path.Combine(to, Path.GetFileName(from))), "It was not copied.");
+            var copy = files.Space.Jobs.Copy([from], to);
+            window.Follow(copy);
+            AppThread.Until(() => copy.IsFinished && window.OffersUndo, "It was not copied.");
             AppThread.Wait(200);
             Assert.Null(window.CopyCommand);
 

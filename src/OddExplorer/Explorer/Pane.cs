@@ -420,7 +420,7 @@ internal sealed class Pane : Grid, IDisposable
         // Who is typing what the files are called, or a name, goes on with that.
         if (!rename && (_narrow.Box.IsKeyboardFocusWithin || Items.IsRenaming))
             return;
-        (_selectWhenThere, _selectUntil, _renameWhenThere) = (names, Environment.TickCount64 + 5000, rename);
+        (_selectWhenThere, _selectUntil, _renameWhenThere) = (names, 0, rename);
         _chosenBefore = [.. Chosen];
         _chosenHere = null;
         // What was just made has to be seen, also when it does not fit to what was typed.
@@ -434,7 +434,10 @@ internal sealed class Pane : Grid, IDisposable
         // The folder before can have a file of the same name.
         if (IsLate || _selectWhenThere is not { Count: > 0 } names)
             return;
-        if (Environment.TickCount64 > _selectUntil)
+        // The time counts from when the folder is there: a server can need longer than that for it.
+        if (_selectUntil == 0 && (_columns is not null || _model.State != FolderState.Loading))
+            _selectUntil = Environment.TickCount64 + 5000;
+        if (_selectUntil > 0 && Environment.TickCount64 > _selectUntil)
         {
             _selectWhenThere = null;
             return;

@@ -31,6 +31,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     private string? _command;
 
     /// <summary>For tests: "Copy as command" when it is offered.</summary>
+    internal bool OffersUndo => _undoLast.Visibility == Visibility.Visible;
     internal Button? CopyCommand => _copyCommand.Visibility == Visibility.Visible ? _copyCommand : null;
     private readonly Sidebar _sidebar;
     private readonly DetailsPane _detailsPane = new();

@@ -134,11 +134,13 @@ public sealed class SettingsTests : IDisposable
         string path = Path.Combine(_folder, "busy.json");
         File.WriteAllText(path, """{"HasSetUp":true}""");
         var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
-        var letGo = Task.Delay(150, TestContext.Current.CancellationToken).ContinueWith(_ => held.Dispose(), TaskScheduler.Default);
+        // A thread of its own: on a busy computer the shared ones can come too late.
+        var letGo = new Thread(() => { Thread.Sleep(150); held.Dispose(); }) { Priority = ThreadPriority.Highest };
+        letGo.Start();
         using var service = new SettingsService(path);
         service.Load();
         Assert.True(service.Settings.HasSetUp);
-        letGo.Wait(TestContext.Current.CancellationToken);
+        letGo.Join();
     }
 
     [Fact]

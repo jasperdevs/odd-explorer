@@ -1,9 +1,29 @@
-20261225-190841
-key Ctrl+Shift+8
+20261225-190923
+click 1220 439
 wait 1000
+key Escape
+key Escape
 click 470 300
-wait 1000
-key Ctrl+Shift+6
+key Ctrl+Shift+2
 wait 800
+key Ctrl+L
+type %USERPROFILE%\Files\Mixed
+key Enter
+wait 1200
 click 1174 130
-wait 800
+click 1218 374
+wait 900
+click 1218 420
+wait 1500
+key Escape
+key Ctrl+F
+type beach
+wait 1500
+key Escape
+wait 700
+key Ctrl+L
+type %USERPROFILE%\Files
+key Enter
+key Ctrl+F
+type elephant
+wait 1500

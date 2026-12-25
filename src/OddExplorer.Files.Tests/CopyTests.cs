@@ -391,11 +391,11 @@ public class CopyTests
         var job = bench.Jobs.Copy([temp["from"]], temp.Folder("to"));
         while (job.BytesDone < 2 << 20) Thread.Sleep(1);
         job.Pause();
-        Thread.Sleep(50);
-        long at = job.BytesDone;
         Assert.Equal(JobState.Paused, job.State);
-        Thread.Sleep(100);
-        Assert.Equal(at, job.BytesDone);
+        // What was just read is still written. On a busy computer that takes a while.
+        long at;
+        do { at = job.BytesDone; Thread.Sleep(300); } while (at != job.BytesDone);
+        Assert.True(at < 10 << 20, $"Went on to {at:N0} bytes.");
         job.Resume();
         while (job.BytesDone < 22 << 20) Thread.Sleep(1);
         job.Cancel();

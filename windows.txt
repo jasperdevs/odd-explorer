@@ -1,24 +1,19 @@
-20261225-170939
+20261225-171020
+click 1251 231
+click 1251 231
+click 1251 665
+click 1251 665
+click 1251 665
 key Ctrl+L
 type C:\Users\runneradmin\Files\Photos
 key Enter
 key Ctrl+2
-wheel 700 500 -20
-wait 1500
-key Ctrl+Shift+6
-wheel 700 500 5 Ctrl
-key End
-wheel 700 500 -10 Ctrl
-key Ctrl+3
-key Ctrl+4
+wait 500
 key Ctrl+1
-shell mkdir Live | Out-Null
-key Ctrl+L
-type C:\Users\runneradmin\Files\Live
-key Enter
-shell 'a' | Set-Content Live/a.txt; mkdir Live/dir | Out-Null; 'b' | Set-Content Live/b.txt
 wait 500
-shell Rename-Item Live/a.txt z.txt; Remove-Item Live/b.txt; 'a much longer text' | Set-Content Live/z.txt
-wait 500
-shell Remove-Item -r Live
+key Ctrl+T
 wait 700
+key Ctrl+1
+wait 500
+key Ctrl+2
+wait 500

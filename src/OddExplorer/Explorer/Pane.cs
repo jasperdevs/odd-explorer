@@ -197,7 +197,7 @@ internal sealed class Pane : Grid, IDisposable
 
     private void Remember()
     {
-        if (_at < 0 || IsLate)
+        if (_at < 0 || IsLate || _returning is not null)
             return;
         _visits[_at].Offset = _items.Place;
         _visits[_at].Selected = [.. _items.Chosen.Take(1000).Select(item => Place.Kind == PageKind.Search ? item.Path : item.Name)];
@@ -224,7 +224,7 @@ internal sealed class Pane : Grid, IDisposable
                 if (_columns is not null)
                 {
                     _columns.Open(Place.Path);
-                    IsLate = false;
+                    (IsLate, _returning) = (false, null);
                     break;
                 }
 
@@ -283,16 +283,21 @@ internal sealed class Pane : Grid, IDisposable
         _slow.Stop();
         _items.Show(_model.Shown, _model.View, isNew || IsLate);
         Arrived();
-        if (_returning is { } visit && _model.State != FolderState.Loading)
-        {
-            _returning = null;
-            _items.SelectNames(visit.Selected, scroll: false);
-            _items.ScrollToOffset(visit.Offset);
-        }
-
+        if (_model.State != FolderState.Loading)
+            ComeBack();
         SelectWaiting(_items);
         ShowMessage();
         StateChanged?.Invoke();
+    }
+
+    /// <summary>After Back and Forward: what was chosen there, and how far it was scrolled.</summary>
+    private void ComeBack()
+    {
+        if (_returning is not { } visit)
+            return;
+        _returning = null;
+        _items.SelectNames(visit.Selected, scroll: false, arePaths: Place.Kind == PageKind.Search);
+        _items.ScrollToOffset(visit.Offset);
     }
 
     /// <summary>Files that someone just made or copied here are selected as soon as they show up.</summary>
@@ -304,7 +309,8 @@ internal sealed class Pane : Grid, IDisposable
 
     private void SelectWaiting(ItemsView items)
     {
-        if (_selectWhenThere is not { Count: > 0 } names)
+        // The folder before can have a file of the same name.
+        if (IsLate || _selectWhenThere is not { Count: > 0 } names)
             return;
         if (Environment.TickCount64 > _selectUntil)
         {
@@ -330,13 +336,32 @@ internal sealed class Pane : Grid, IDisposable
         // Asking about drives can take a moment when one of them sleeps.
         Task.Run(HomePage.Build).ContinueWith(made => Dispatcher.BeginInvoke(() =>
         {
-            if (turn != _searches || made.IsFaulted)
+            if (turn != _searches)
                 return;
+            if (made.IsFaulted)
+            {
+                ShowNothing(made.Exception.GetBaseException());
+                return;
+            }
+
             _items.Show(made.Result, HomePage.View, isNew);
             Arrived();
+            ComeBack();
             SelectWaiting(_items);
             StateChanged?.Invoke();
         }), TaskScheduler.Default);
+    }
+
+    /// <summary>A page that could not be made. What stood there before belongs to another one.</summary>
+    private void ShowNothing(Exception why)
+    {
+        AppDiagnostics.LogError("explorer.page", why);
+        if (!IsLate)
+            return;
+        _items.Show(Arranged.Nothing, _items.View, fromTop: true);
+        Arrived();
+        ShowMessage();
+        StateChanged?.Invoke();
     }
 
     private void ShowTrash(bool isNew)
@@ -345,10 +370,17 @@ internal sealed class Pane : Grid, IDisposable
         var view = Space.Memory.For(Place.Saved) with { Group = GroupKey.None };
         Task.Run(() => TrashPage.Build(Space.Jobs, view, DateTime.UtcNow)).ContinueWith(made => Dispatcher.BeginInvoke(() =>
         {
-            if (turn != _searches || made.IsFaulted)
+            if (turn != _searches)
                 return;
+            if (made.IsFaulted)
+            {
+                ShowNothing(made.Exception.GetBaseException());
+                return;
+            }
+
             _items.Show(made.Result, view.View == ViewKind.Columns ? view with { View = ViewKind.Details } : view, isNew);
             Arrived();
+            ComeBack();
             ShowMessage();
             StateChanged?.Invoke();
         }), TaskScheduler.Default);
@@ -401,13 +433,7 @@ internal sealed class Pane : Grid, IDisposable
             _found = found;
             _items.Show(new Arranged([.. found.Rows.Where(row => !row.IsGone).Select(Made)], []), _searchSorted ? _searchView : _searchView with { Sort = (SortKey)(-1) }, isNew);
             Arrived();
-            if (_returning is { } visit)
-            {
-                _returning = null;
-                _items.SelectNames(visit.Selected, scroll: false, arePaths: true);
-                _items.ScrollToOffset(visit.Offset);
-            }
-
+            ComeBack();
             ShowMessage();
             StateChanged?.Invoke();
             OpenFirst();
@@ -422,7 +448,9 @@ internal sealed class Pane : Grid, IDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            AppDiagnostics.LogError("explorer.search", ex);
+            if (turn != _searches)
+                return;
+            ShowNothing(ex);
             Failed?.Invoke(Words.T("The search did not work: {0}", ex.Message));
         }
     }
@@ -478,6 +506,7 @@ internal sealed class Pane : Grid, IDisposable
             if (!isDone)
                 continue;
             _isWalked = true;
+            ComeBack();
             ShowMessage();
             return;
         }

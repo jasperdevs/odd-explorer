@@ -333,4 +333,23 @@ public class ReviewTests
         AppThread.Until(() => window.Active.Chosen.Count > 0, "Nothing is chosen.");
         Assert.Equal([second], window.Active.Chosen.Select(item => item.Path));
     });
+
+    [Fact]
+    public void GoingBackChoosesTheSameInFoldersAndOnPages() => With("Documents/Taxes", (window, files) =>
+    {
+        for (int i = 0; i < 2; i++) // also the second time
+        {
+            window.Active.Go(Location.Home);
+            AppThread.Until(() => !window.Active.IsLate && window.Active.Items.Count > 1, "The first page did not open.");
+            string place = window.Active.Items.Items[1].Name;
+            window.Active.Items.Select([window.Active.Items.Items[1]]);
+            window.Active.Go(Location.Folder(files.PathOf("Documents/Taxes")));
+            AppThread.Until(() => !window.Active.IsLate && window.Active.Items.Count == 3, "The folder did not open.");
+            Choose(window, "Invoices overview.csv");
+            window.Active.Back();
+            AppThread.Until(() => window.Active.Chosen is [{ } one] && one.Name == place, "The first page forgot what was chosen.");
+            window.Active.Forward();
+            AppThread.Until(() => window.Active.Chosen is [{ Name: "Invoices overview.csv" }], "The folder forgot what was chosen.");
+        }
+    });
 }

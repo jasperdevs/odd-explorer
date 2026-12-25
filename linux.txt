@@ -1,3 +1,15 @@
-20261225-173341
-key Escape
+20261225-173418
+click 900 713
+wait 900
+click 900 713
 wait 1500
+key Ctrl+L
+type /home/runner/Files/Mixed
+key Enter
+wait 1200
+right 420 392
+wait 500
+right 420 199
+wait 600
+key Escape
+wait 400

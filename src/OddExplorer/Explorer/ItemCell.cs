@@ -121,9 +121,15 @@ internal abstract partial class ItemCell : Grid
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX * UiScale.Current;
         int size = Math.Min(512, (int)Math.Ceiling(PictureSize(view) * scale));
         bool thumbnail = PictureSize(view) >= 48 || item.Kind == Engine.FileKind.Picture;
-        var (known, isThumbnail, isFinal) = ItemPictures.Shared.Look(item, size, thumbnail);
         Fallback.Kind = item.Kind;
         Fallback.Symbol = item.Symbol;
+        if (item.KeepsSymbol)
+        {
+            Set(null, false);
+            return;
+        }
+
+        var (known, isThumbnail, isFinal) = ItemPictures.Shared.Look(item, size, thumbnail);
         if (known is not null || isOther)
             Set(known, isThumbnail);
         if (!isFinal)

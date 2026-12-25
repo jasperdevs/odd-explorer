@@ -25,6 +25,9 @@ internal sealed class Item(string folder, Entry entry)
     /// <summary>Until the icon of the system is there, when it is something else than a folder: a drive.</summary>
     public string? Symbol { get; init; }
 
+    /// <summary>The symbol stays: for Linux a drive is a folder like any other, and has its icon.</summary>
+    public bool KeepsSymbol { get; init; }
+
     public bool IsFolder => (Entry.Flags & EntryFlags.Folder) != 0;
 
     /// <summary>Opens as a folder. A Mac app is one on the disk, but nobody wants to look inside by accident.</summary>

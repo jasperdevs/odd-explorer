@@ -1,22 +1,41 @@
-20261225-171719
+20261225-171807
 key Escape
-key Ctrl+W
-key Ctrl+W
-key Ctrl+W
-key Win+Shift+F
-type beach 15
-wait 900
-key Ctrl+Enter
-wait 1500
-key Ctrl+W
-key Win+Shift+F
-type beach 15
-wait 900
-key Ctrl+Enter
-wait 1500
-key Ctrl+Shift+T
-wait 600
-key Ctrl+Tab
+key Ctrl+L
+type C:\Users\runneradmin\Files\Kinds
+key Enter
+wait 500
+click 700 361
+key F3
+key Escape
+key F4
+wait 200
+key Escape
+key F6
+key F6
+key Escape
+key F11
+wait 500
+key F11
+wait 500
+key Alt+D
+key Escape
+click 700 361
+key Shift+F10
+wait 400
+key Escape
+key Apps
 wait 300
+key Escape
+key Ctrl+Home
 key Alt+Enter
 wait 900
+key Escape
+key Backspace
+wait 300
+key Alt+Left
+key Alt+Right
+key Ctrl+H
+key Ctrl+D
+key Ctrl+Shift+C
+key Ctrl+N
+wait 1200

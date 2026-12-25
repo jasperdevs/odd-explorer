@@ -1,6 +1,19 @@
-20261225-142958
-wait 200
-key Delete
-wait 300
+20261225-143032
+click 767 488
+wait 500
+key Ctrl+Z
+wait 800
+key Ctrl+Z
+wait 800
 key Escape
 wait 500
+key Ctrl+Z
+wait 500
+click 560 700
+wait 300
+key Escape
+wait 300
+click 330 328
+key Delete
+wait 800
+shell ls Job

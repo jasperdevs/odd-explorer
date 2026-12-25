@@ -79,8 +79,9 @@ internal sealed partial class ItemsView : Grid
                 FileTip.Interrupt();
             if (LayOut())
                 Realize();
+            ShowWaiting();
         };
-        _scroller.SizeChanged += (_, _) => { if (LayOut()) Realize(); };
+        _scroller.SizeChanged += (_, _) => { if (LayOut()) Realize(); ShowWaiting(); };
         GotKeyboardFocus += (_, _) => PaintAll();
         LostKeyboardFocus += (_, _) => PaintAll();
         HandlePointer();
@@ -487,15 +488,34 @@ internal sealed partial class ItemsView : Grid
 
     public void ScrollTo(int row, bool center)
     {
-        if (row < 0 || row >= Count || _sections.Count == 0)
+        if (row < 0 || row >= Count)
             return;
+        // In a tab that was just opened nothing has its size yet.
+        if (_sections.Count == 0 || _scroller.ViewportHeight <= 0)
+        {
+            _toBeSeen = _shown.Items[row];
+            return;
+        }
+
+        _toBeSeen = null;
         var place = RectOf(row);
         double height = _scroller.ViewportHeight, top = _scroller.VerticalOffset;
         if (place.Top >= top && place.Bottom <= top + height)
             return;
         _scroller.ScrollToVerticalOffset(center ? place.Top - (height - place.Height) / 2 : place.Top < top ? place.Top - (row < _across ? 40 : 0) : place.Bottom - height);
         _scroller.UpdateLayout();
+        // It does not know yet how long the list is now, and could not go that far.
+        if (_scroller.ExtentHeight < _height - 1)
+            _toBeSeen = _shown.Items[row];
         Realize();
+    }
+
+    private Item? _toBeSeen;
+
+    private void ShowWaiting()
+    {
+        if (_toBeSeen is { } item && _sections.Count > 0 && _scroller.ViewportHeight > 0)
+            ScrollTo(RowOf(item), center: true);
     }
 
     public void ScrollToOffset(double offset)

@@ -561,6 +561,60 @@ public class ReviewTests
         }
     });
 
+    [Fact]
+    public void AButtonThatIsHeldKeepsTheKeyboardUntilItIsLetGo() => With("Documents/Letters", (window, _) =>
+    {
+        window.Active.FocusItems();
+        AppThread.Settle();
+        if (!window.Active.Items.IsKeyboardFocusWithin)
+            Assert.Skip("The system does not give the keyboard to a window here.");
+        var button = Parts(window).OfType<System.Windows.Controls.Button>().First(one => System.Windows.Automation.AutomationProperties.GetName(one) == "Side by side");
+        var pressed = typeof(System.Windows.Controls.Primitives.ButtonBase).GetProperty("IsPressed")!;
+        window.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseDownEvent });
+        button.Focus();
+        pressed.GetSetMethod(true)!.Invoke(button, [true]);
+        AppThread.Wait(100);
+        Assert.True(button.IsKeyboardFocused && button.IsPressed, "The click comes to nothing.");
+        pressed.GetSetMethod(true)!.Invoke(button, [false]);
+        window.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent });
+        AppThread.Until(() => window.Active.Items.IsKeyboardFocusWithin, "The arrow keys do not go on in the files.");
+    });
+
+    [Theory]
+    [InlineData("in a new tab")]
+    [InlineData("in a new window")]
+    [InlineData("where it is open")]
+    public void WhatIsShownInItsFolderIsInSight(string where) => AppThread.Run(() =>
+    {
+        AppThread.UseLook(AppThread.Looks[0], dark: true);
+        using var files = new MadeUpFiles();
+        string folder = files.PathOf("Mixed");
+        for (int i = 0; i < 30; i++)
+            Directory.CreateDirectory(Path.Combine(folder, $"Folder {i:00}"));
+        for (int i = 0; i < 270; i++)
+            File.WriteAllText(Path.Combine(folder, $"Letter {i:000}.txt"), "Hello");
+        var place = Location.Folder(folder);
+        var window = new ExplorerWindow(files.Space, [where == "in a new tab" ? Location.Folder(files.PathOf("Documents")) : place]);
+        window.Show();
+        try
+        {
+            if (where != "in a new window")
+                AppThread.Until(() => window.Active.Items.Count > 0, "The folder stayed empty.");
+            if (where == "in a new tab")
+                window.AddTab(place);
+            window.Active.SelectWhenThere(["Letter 200.txt"]);
+            AppThread.Until(() => window.Active.Items.Chosen.Count == 1, "It is not chosen.");
+            AppThread.Wait(1000);
+            var chosen = window.Active.Items.Chosen.Single();
+            Assert.Contains(window.Active.Items.Cells, cell => cell.Item == chosen);
+        }
+        finally
+        {
+            window.Close();
+            AppThread.Settle();
+        }
+    });
+
     private static IEnumerable<string> Texts(DependencyObject from) => Parts(from).OfType<System.Windows.Controls.TextBlock>().Where(text => text.IsVisible).Select(text => text.Text);
 
     private static IEnumerable<DependencyObject> Parts(DependencyObject from)

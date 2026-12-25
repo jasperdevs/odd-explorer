@@ -381,7 +381,11 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     {
         string[] paths = Chosen is { Length: > 0 } chosen ? chosen : Folder is { } folder ? [folder] : IsZip ? [Pane.Place.Path] : [];
         if (paths.Length > 0)
-            Do(() => SystemWindows.ShowProperties(window, paths));
+            Do(() =>
+            {
+                if (!SystemWindows.ShowProperties(window, paths) && OperatingSystem.IsLinux())
+                    Pane.Dispatcher.BeginInvoke(() => host.Say(Words.T("No app here shows the properties of files. The preview has the most important ones.")));
+            });
 
         // The Mac answers only to the thread of the window.
         static void Do(Action show)

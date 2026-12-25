@@ -403,6 +403,13 @@ internal sealed class FileView : Grid
             return;
         if (ItemPictures.ToPicture(made) is { } picture)
             Set(picture);
+        // Windows has nothing that draws these. What is written in them is better than nothing.
+        else if (_item is { Kind: FileKind.Picture } item && item.Extension.Equals("svg", StringComparison.OrdinalIgnoreCase)
+            && await Task.Run(() => FileText.Read(path, _isLarge ? MostLetters : 6000, ct), CancellationToken.None) is { } text && !string.IsNullOrWhiteSpace(text))
+        {
+            if (!ct.IsCancellationRequested)
+                ShowText(text, inColumns: true);
+        }
         else
             ShowNoPicture();
         if (note is not null)
@@ -426,7 +433,7 @@ internal sealed class FileView : Grid
     private void ShowNoPicture()
     {
         Sized?.Invoke(null);
-        Say(_item is { } item ? WhyNothing(item.Kind, item.Extension, _isLarge) : "");
+        Say(_item is not { } item ? "" : !_isLarge && item.Kind is FileKind.Video or FileKind.Audio && MediaView.CanPlay ? "Press the space bar to play it." : WhyNothing(item.Kind, item.Extension, _isLarge));
     }
 
     /// <summary>One sentence for a file of which only the icon can be shown.</summary>

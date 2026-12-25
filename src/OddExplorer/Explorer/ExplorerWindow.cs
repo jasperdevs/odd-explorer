@@ -970,7 +970,8 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
 
     /// <summary>
     /// After a click on a button the arrow keys go on in the files, and so they do when what had the keyboard is gone, as a side that was
-    /// closed. Who goes through the buttons with the Tab key stays there.
+    /// closed. Who goes through the buttons with the Tab key stays there. A button that is still held keeps the keyboard: without it the click
+    /// would come to nothing. When it is let go this is called again.
     /// </summary>
     private void GiveKeysToFiles()
     {
@@ -980,7 +981,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
         {
             _isGivingKeys = false;
-            if (IsActive && _tab is not null && System.Windows.Input.Keyboard.FocusedElement is var has && (has is null || has == this || has is MenuItem or System.Windows.Controls.ContextMenu && !((UIElement)has).IsVisible || _byMouse && has is System.Windows.Controls.Primitives.ButtonBase && IsKeyboardFocusWithin))
+            if (IsActive && _tab is not null && System.Windows.Input.Keyboard.FocusedElement is var has && (has is null || has == this || has is MenuItem or System.Windows.Controls.ContextMenu && !((UIElement)has).IsVisible || _byMouse && has is System.Windows.Controls.Primitives.ButtonBase { IsPressed: false, IsMouseCaptured: false } && IsKeyboardFocusWithin))
                 Active.FocusItems();
         });
     }

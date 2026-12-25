@@ -154,11 +154,13 @@ internal sealed class Bench : IDisposable
         Quiet();
     }
 
-    /// <summary>Until nothing goes on behind the jobs.</summary>
+    /// <summary>Until nothing goes on behind the jobs. Reading back lets everybody else use the disk first, so on a busy computer it can take minutes.
+    /// What must not happen is that it stands still.</summary>
     public void Quiet()
     {
-        var clock = Fair.Start();
-        while (!Jobs.Behind.IsQuiet || !Jobs.IsBusy && Jobs.All.Any(j => j.IsChecking)) { Thread.Sleep(0); if (clock.Seconds > 60) throw new TimeoutException($"Something is still going on behind the jobs.\n{Disk.Trail()}"); }
+        Fair clock = Fair.Start(), all = clock;
+        int steps = Disk.StepCount;
+        while (!Jobs.Behind.IsQuiet || !Jobs.IsBusy && Jobs.All.Any(j => j.IsChecking)) { Thread.Sleep(0); if (steps != Disk.StepCount) (steps, clock) = (Disk.StepCount, Fair.Start()); if (clock.Seconds > 60 || all.Seconds > 600) throw new TimeoutException($"Something is still going on behind the jobs.\n{Disk.Trail()}"); }
     }
 
     /// <summary>Makes a folder that behaves like a drive of its own.</summary>

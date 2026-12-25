@@ -148,6 +148,9 @@ The window and the commands may run at once. The files in the journal folder are
 - The system closes the files of a killed app a moment later. Who starts just then looks again for up to 0.25 s, only when another app is at work.
 - The newest is taken back first, whoever has it: an older step waits until all newer claimed ones are done (`WaitForNewer`). There is one order
   for all apps, so nobody waits in a circle.
+- A step that was just saved counts as the last one also in the moment before others may take it (`_hidden`): who presses Undo then waits for it,
+  and does not take the one before it. When an app dies with the last step in hand, whoever waited with an older one gives that back and takes the
+  last one; when somebody there said no, that was the answer, and the older one goes on.
 - A claimed file that cannot be deleted or given back, because a scanner has it open for longer than 0.1 s, is tried again until it works
   (`Shelf.PayDebts`). Before that, other apps waited for it until this one was closed.
 

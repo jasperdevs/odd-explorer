@@ -37,6 +37,30 @@ public class CopyTests
         Assert.True(torn > 20, $"Only {torn}");
     }
 
+    /// <summary>
+    /// One job copies something out of the way and puts something else in its place. The first copy is not on the disk yet when its original goes, and
+    /// without the original nobody could mend it after a power cut. On a drive without a trash it would be the last one there is.
+    /// </summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public void What_a_job_replaces_goes_only_when_its_own_copy_is_on_the_disk(bool hasTrash)
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        if (!hasTrash) bench.Drive("to");
+        string old = new('o', 5000);
+        string copy = hasTrash ? "to/e/x" : "to/d (2)", first = temp.File(hasTrash ? "to/d/e/x" : "to/d", old), second = temp.File("from/d", "new");
+        bench.Jobs.Ready.Wait();
+        // The power goes away as soon as the work behind the job begins.
+        bench.Disk.CutAfter = true;
+        bench.Disk.Fault = (_, _) => { if (Thread.CurrentThread.Name == "Files behind") bench.Disk.IsCut = true; return null; };
+        bench.Run(bench.Jobs.Copy([hasTrash ? Path.GetDirectoryName(first)! : first, second], temp["to"], new JobOptions(Choice.Replace)), _ => Choice.Replace);
+        bench.Disk.Fault = null;
+        Assert.Equal((old, "new"), (temp.Text(copy), temp.Text("to/d")));
+        bench.Disk.LosePower();
+        bench.Restart();
+        Assert.Equal((old, "new"), (temp.Text(copy), temp.Text("to/d")));
+    }
+
     /// <summary>What a person does while a copy is still written and checked behind its job. None of it waits, except where a file could get lost.</summary>
     [Fact]
     public async Task The_work_behind_a_copy_is_in_nobodys_way()

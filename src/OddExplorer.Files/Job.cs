@@ -223,6 +223,8 @@ public sealed class Job
     internal bool TakesOver { get; init; }
     /// <summary>For Undo and Redo: the step that is taken back.</summary>
     internal StoredStep? Step { get; set; }
+    /// <summary>A new try of this very step, and never another one.</summary>
+    internal bool OnlyThisStep { get; init; }
     /// <summary>Undo or Redo. Its Step can still be missing: see FileJobs.Choose.</summary>
     internal bool IsStep => Kind is JobKind.Undo or JobKind.Redo;
     /// <summary>The person said yes to deleting for good; a retry does not ask twice.</summary>

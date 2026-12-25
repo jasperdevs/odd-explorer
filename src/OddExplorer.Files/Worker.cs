@@ -147,6 +147,7 @@ internal sealed partial class Worker(FileJobs jobs, Job job, Journal journal) : 
         var now = _disk.Look(target);
         if (now == null) return new Away(null, null, target, old);
         if (!now.Value.IsUnchanged(old)) return null;
+        SettleCopiesOf(target);
         if (_trash.Works(target))
         {
             journal.AboutToTrash(target);

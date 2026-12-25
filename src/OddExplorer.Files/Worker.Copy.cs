@@ -663,6 +663,20 @@ internal sealed partial class Worker
     private long _freshBytes;
     public List<Fresh> TakeFresh() { var all = _fresh; _fresh = []; _freshBytes = 0; return all; }
 
+    private List<FileCopy> _inHand = [];
+
+    /// <summary>
+    /// Before something makes room: copies of it, or of what is in it, that this job or an earlier one made and the disk may not have yet. When the power
+    /// goes away, a copy that is not whole is mended from its original, and that would not be there any more.
+    /// </summary>
+    private void SettleCopiesOf(string original)
+    {
+        var mine = _inHand.Where(f => f.Straight).Select(f => (f.Source, f.Target)).Concat(_fresh.Select(f => (f.Source, f.Target)))
+            .Where(f => f.Source == original || Paths.IsInside(f.Source, original)).Select(f => f.Target).Distinct().ToList();
+        if (mine.Count > 0) jobs.Behind.WriteNow(mine);
+        jobs.Behind.WaitForCopiesOf(original, job.Check);
+    }
+
     private void Remember(List<FileCopy> files)
     {
         foreach (var file in files)
@@ -686,6 +700,7 @@ internal sealed partial class Worker
         try
         {
             _batchIsLarge = files.Count == 1;
+            _inHand = files;
             foreach (var file in files)
             {
                 file.PartPath = Paths.Join(file.Folder, Parts.Name(file.Name, journal.Token, ++_number, Parts.PartEnd));
@@ -715,6 +730,7 @@ internal sealed partial class Worker
             // Also after Cancel. First all that is there now, because a problem can end the job, and Undo has to know of them.
             foreach (var file in files) if (file.After is { } made) MadeOne(file.Source, file.Target, made.Entry, file.Tree);
             Remember(files);
+            _inHand = [];
         }
         foreach (var file in files)
         {

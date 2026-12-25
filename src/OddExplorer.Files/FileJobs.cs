@@ -85,6 +85,7 @@ public sealed class FileJobs : IAsyncDisposable
     /// <summary>Diaries of dead apps that cannot be sorted out now, because a drive is away.</summary>
     private readonly HashSet<string> _setAside = [];
     private bool _hasOthers, _othersUndo;
+    private List<Shelf.Paper> _hidden = [];   // steps that do not count yet: see Refresh
     private Task _cleaning = Task.CompletedTask;
     private FolderWatcher? _watcher;
     private bool _watches;
@@ -330,12 +331,15 @@ public sealed class FileJobs : IAsyncDisposable
             return isLater ? null : Claim(kind, only);
         });
         if (isLater && only == null) return Start(new Job(this, kind, [], new JobOptions()) { SameIsArrived = true });
-        return step == null ? null : StartStep(step, kind);
+        return step == null ? null : StartStep(step, kind, only != null);
     }
 
-    /// <summary>Another app is doing the opposite. Only from within Changing.</summary>
+    /// <summary>
+    /// Another app is doing the opposite, or it has just saved a step for this list and its diary is not gone yet. That one is the last one then, and
+    /// whoever took the one before it would find files that are somewhere else. Only from within Changing.
+    /// </summary>
     private bool OthersGoBack(JobKind kind) =>
-        _othersUndo && _shelf.List()?.Any(p => p.Kind == ".step" && IsOthers(p) && (Journal.Load(p.File, p.Name, true)?.ForRedo ?? false) == (kind == JobKind.Undo)) == true;
+        _hidden.Any(p => Journal.Load(p.File, p.Name, true)?.ForRedo == (kind == JobKind.Redo)) || _othersUndo && _shelf.List()?.Any(p => p.Kind == ".step" && IsOthers(p) && (Journal.Load(p.File, p.Name, true)?.ForRedo ?? false) == (kind == JobKind.Undo)) == true;
 
     private StoredStep? Claim(JobKind kind, string? only = null)
     {
@@ -348,6 +352,7 @@ public sealed class FileJobs : IAsyncDisposable
             next.File = mine;
         }
         lock (_gate) (kind == JobKind.Undo ? _undo : _redo).Remove(next);   // it comes back when something of it is left
+        next.Newer = _othersUndo ? TheirNewer(next) : [];
         return next;
     }
 
@@ -370,9 +375,9 @@ public sealed class FileJobs : IAsyncDisposable
     }
 
     /// <param name="step">Claimed, and perhaps only its head: the job reads the rest.</param>
-    private Job StartStep(StoredStep step, JobKind kind)
+    private Job StartStep(StoredStep step, JobKind kind, bool only = false)
     {
-        try { return Start(new Job(this, kind, step.Work, new JobOptions()) { Step = step, SameIsArrived = true, Items = step.Count }); }
+        try { return Start(new Job(this, kind, step.Work, new JobOptions()) { Step = step, OnlyThisStep = only, SameIsArrived = true, Items = step.Count }); }
         catch (ObjectDisposedException) { Changing(() => { GiveBack(step); return 0; }); throw; }
     }
 
@@ -411,7 +416,7 @@ public sealed class FileJobs : IAsyncDisposable
             if (Rename(step, _shelf.Claimed(name))) step.Name = name;
             return 0;
         });
-        return StartStep(step, JobKind.Undo);
+        return StartStep(step, JobKind.Undo, true);
     }
 
     internal void Forget(InterruptedJob interrupted)
@@ -524,6 +529,7 @@ public sealed class FileJobs : IAsyncDisposable
         lock (_gate) { _undo = undo; _redo = redo; _interrupted = nowCut; }
         _seen = seen;
         _stamp = later ? 0 : stamp;
+        _hidden = [.. papers.Where(p => p.Kind == ".step" && p.Owner == null && unfinished.Contains(p.Token))];
         _hasOthers = papers.Any(IsOthers);
         _othersUndo = papers.Any(p => p.Kind == ".step" && IsOthers(p));
         if (later || _hasOthers) LookSoon(later ? 1 : 2000);
@@ -945,7 +951,8 @@ public sealed class FileJobs : IAsyncDisposable
 
     /// <summary>
     /// What was done last is taken back first, whoever has taken it. When a newer step is still at work, in this app or another, the older one
-    /// waits: it would find files that are not back yet, and nothing would come of it.
+    /// waits: it would find files that are not back yet, and nothing would come of it. When that other app dies, its step is the last one again,
+    /// and it is taken instead of the older one. When somebody there said no, that was the answer, and the older one goes on.
     /// </summary>
     private void WaitForNewer(Job job)
     {
@@ -953,14 +960,32 @@ public sealed class FileJobs : IAsyncDisposable
         bool Newer(string name) => string.CompareOrdinal(name, step.Name) > 0;
         while (true)
         {
+            var theirs = TheirNewer(step);
+            foreach (var (name, owner) in theirs) step.Newer[name] = owner;
             bool ours;
             lock (_gate) ours = _all.Any(j => j.Step != null && !j.IsFinished && Newer(j.Step.Name));
-            if (!ours && !Others()) return;
+            if (!ours && theirs.Count == 0)
+            {
+                if (step.Newer.Count == 0 || job.OnlyThisStep || !Changing(Swap)) return;
+                if (job.Step is not { } next) throw new NothingLeftException();
+                step = next;
+                continue;
+            }
             job.Check();
             job.Token.WaitHandle.WaitOne(10);
         }
-        bool Others() => step.File != null && _shelf.List()?.Any(p => p.Owner != null && p.Owner != _shelf.Session && p.Kind == ".step" && Newer(p.Name)) == true;   // of a dead app too: that is sorted out soon
+        bool Swap()
+        {
+            lock (_gate) if (!(step.ForRedo ? _redo : _undo).Any(s => step.Newer.TryGetValue(s.Name, out string? owner) && !_shelf.IsAlive(owner))) return false;
+            GiveBack(step);
+            job.Step = Claim(job.Kind);
+            return true;
+        }
     }
+
+    /// <summary>What other apps are working on, dead ones too: that is sorted out soon.</summary>
+    private Dictionary<string, string> TheirNewer(StoredStep step) => step.File == null ? [] :
+        (_shelf.List() ?? []).Where(p => p.Owner != null && p.Owner != _shelf.Session && p.Kind == ".step" && string.CompareOrdinal(p.Name, step.Name) > 0).DistinctBy(p => p.Name).ToDictionary(p => p.Name, p => p.Owner!);
 
     /// <summary>Called by a job that turns out to be a long one. Waits until no other long job works on one of these drives.</summary>
     internal void WaitForDrives(Job job, HashSet<ulong> drives)

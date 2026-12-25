@@ -57,6 +57,8 @@ internal sealed class StoredStep
     public bool IsBack => Actions.Count > 0 && Actions.All(a => a.What == Did.Back);
     /// <summary>What an Undo or Redo of this step had moved only half when it was cut off. Taking this back cleans that up.</summary>
     public string? HalfOf;
+    /// <summary>Newer ones that other apps (the values) were working on when this one was taken. If such an app dies, it is their turn first.</summary>
+    public Dictionary<string, string> Newer = [];
     /// <summary>The same as the file says it, when only the head was read.</summary>
     public bool WasBack;
     /// <summary>Something was deleted for good, or that had begun.</summary>

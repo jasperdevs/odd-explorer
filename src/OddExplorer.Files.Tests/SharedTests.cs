@@ -92,6 +92,39 @@ public class SharedTests
         Assert.Equal("A", temp.Text("a"));
     }
 
+    /// <summary>
+    /// The other app has saved its step, and its diary is still there: for some milliseconds, or longer when it is killed just then. The step does not
+    /// count yet, but the one before it is not the last one either. Undo waits.
+    /// </summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public void Nobody_takes_the_step_before_one_that_was_just_saved(bool redo)
+    {
+        using var bench = new Bench();
+        using var other = new Other(bench);
+        var temp = bench.Temp;
+        temp.File("0", "A");
+        for (int i = 0; i < 2; i++) bench.Fine(other.Jobs.Rename(temp[$"{i}"], $"{i + 1}"));
+        if (redo) for (int i = 0; i < 2; i++) bench.Fine(other.Jobs.Undo());
+        string[] name = Path.GetFileNameWithoutExtension(Files(bench, ".step").Order().Last()).Split('-');
+        string diary = temp[$"_journal/{name[0]}-{name[1]}-other.job"];
+        Job mine;
+        bench.Jobs.Ready.Wait();
+        using (var held = new FileStream(diary, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1))
+        {
+            held.Write(Encoding.UTF8.GetBytes(Journal.Encode("H", "1", "Rename", "Rename", "0", "639000000000000000", "")));
+            held.Flush();
+            mine = (redo ? bench.Jobs.Redo() : bench.Jobs.Undo())!;
+            Thread.Sleep(100);
+            Assert.False(mine.IsFinished);
+            held.Write(Encoding.UTF8.GetBytes(Journal.Encode("E")));
+            held.Flush();
+            bench.Fine(mine);
+        }
+        Assert.Equal("A", temp.Text("1"));
+        bench.Fine(redo ? bench.Jobs.Redo() : bench.Jobs.Undo());
+        Assert.Equal("A", temp.Text(redo ? "2" : "0"));
+    }
+
     /// <summary>At the start an app looks a little longer after one that is at work, which may have died just now. The list is right all that time.</summary>
     [Fact]
     public void While_it_starts_the_list_is_right_already()
@@ -139,6 +172,37 @@ public class SharedTests
             foreach (var job in jobs) bench.Fine(job);
             for (int i = 0; i < 6; i++) Assert.Equal("A", temp.Text($"{i}/{(what == "undo" ? 0 : 1)}"));
         }
+    }
+
+    /// <summary>
+    /// The other app dies with the last step in hand, and nothing of it is done. The window waits already, with the step before that one. It must not
+    /// go on with it then: the file still has the name from the last step, and Undo and Redo would get into a wrong order.
+    /// </summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public void When_the_other_app_dies_its_step_is_the_last_one_again(bool redo)
+    {
+        using var bench = new Bench();
+        var other = new Other(bench);
+        var temp = bench.Temp;
+        temp.File("0", "A");
+        for (int i = 0; i < 3; i++) bench.Fine(bench.Jobs.Rename(temp[$"{i}"], $"{i + 1}"));
+        if (redo) for (int i = 0; i < 3; i++) bench.Fine(bench.Jobs.Undo());
+        using var go = new ManualResetEventSlim();
+        using var here = new ManualResetEventSlim();
+        other.Disk.Fault = (name, _) => { here.Set(); go.Wait(); other.Disk.IsCut = true; return new DiskException(ProblemKind.NoAccess, 5, ""); };
+        Job Next(FileJobs jobs) => (redo ? jobs.Redo() : jobs.Undo())!;
+        Next(other.Jobs);
+        here.Wait();
+        var mine = Next(bench.Jobs);
+        Thread.Sleep(50);
+        Assert.False(mine.IsFinished);
+        go.Set();
+        other.Dispose();
+        bench.Fine(mine);
+        Assert.Equal("A", temp.Text(redo ? "1" : "2"));
+        for (int i = 0; i < 2; i++) bench.Fine(Next(bench.Jobs));
+        Assert.Equal("A", temp.Text(redo ? "3" : "0"));
+        Assert.Null(redo ? bench.Jobs.NextRedo : bench.Jobs.NextUndo);
     }
 
     /// <summary>

@@ -1,7 +1,9 @@
-20261225-120159
+20261225-120245
 key Win+Shift+F
-type report
 key Esc
-key Esc
-click 900 666
-wait 1500
+double 625 240
+key Backspace
+double 420 240
+click 231 130
+key Alt+Left
+click 580 131

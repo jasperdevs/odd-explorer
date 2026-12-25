@@ -20,6 +20,8 @@ public class MenuTests(ITestOutputHelper output) : IDisposable
     public async Task FilesHaveTheEntriesOfTheSystemAndOfOtherApps()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows");
+        // This is about the whole menu. A busy computer took more than the four seconds after which it is put together from its parts.
+        WindowsMenu.WholeLimit = TimeSpan.FromSeconds(15);
         using var files = new TestFiles();
         string text = files.Text("a.txt"), other = files.Text(Path.Combine("deeper", "b.txt")), folder = Path.Combine(files.Folder, "deeper");
         foreach (var (name, paths, background) in new (string, string[], string?)[]

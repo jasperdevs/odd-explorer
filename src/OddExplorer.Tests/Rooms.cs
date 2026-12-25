@@ -202,8 +202,16 @@ internal static class Rooms
             using (var large = File.Create(files.PathOf("Videos/Harbour at night.mp4")))
                 large.SetLength(48_000_000);
             files.Space.Jobs.Copy([files.PathOf("Documents/Taxes/Not there.pdf")], files.PathOf("Music"));
-            var job = files.Space.Jobs.Copy([files.PathOf("Videos/Harbour at night.mp4")], files.PathOf("Downloads"));
-            job.Pause();
+            // A Mac copies within a drive in no time, and can be done before it is told to wait.
+            foreach (string folder in new[] { "Downloads", "Documents", "Pictures", "Music", "Documents/Taxes", "Documents/Letters" })
+            {
+                var job = files.Space.Jobs.Copy([files.PathOf("Videos/Harbour at night.mp4")], files.PathOf(folder));
+                job.Pause();
+                AppThread.Until(() => job.State is OddExplorer.Files.JobState.Paused || job.IsFinished, "The copy neither waits nor ends.");
+                if (!job.IsFinished)
+                    break;
+            }
+
             AppThread.Until(() => window.Jobs.IsVisible && files.Space.Jobs.All[0].IsFinished && window.Jobs.ActualHeight > 170, "The jobs are not shown.");
         }
 

@@ -20,7 +20,15 @@ public sealed partial record Option(string Text, string About)
     internal static readonly Option Help = new("-h, --help", "show how it works");
     internal static readonly Option Version = new("--version", "show the version");
 
-    private readonly Match _parts = Parts().Match(Text) is { Success: true } match ? match : throw new ArgumentException($"\"{Text}\" is no option.");
+    private readonly Match _parts = Read(Text);
+
+    private static Match Read(string text)
+    {
+        var match = Parts().Match(text);
+        // A match fills its groups when they are asked for the first time, and two command lines at once would see them half filled.
+        _ = match.Groups["name"].Value;
+        return match.Success ? match : throw new ArgumentException($"\"{text}\" is no option.");
+    }
 
     /// <summary>The long name, such as <c>--output</c>.</summary>
     public string Name => _parts.Groups["name"].Value;

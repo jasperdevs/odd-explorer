@@ -26,7 +26,7 @@ internal sealed class NaturalOrder(CultureInfo culture) : IComparer<string>
             }
 
             int endA = End(a, i, digits), endB = End(b, j, digits);
-            int order = digits ? CompareNumbers(a.AsSpan(i, endA - i), b.AsSpan(j, endB - j)) : _letters.Compare(a.AsSpan(i, endA - i), b.AsSpan(j, endB - j), Loose);
+            int order = digits ? CompareNumbers(a.AsSpan(i, endA - i), b.AsSpan(j, endB - j)) : CompareLetters(a.AsSpan(i, endA - i), b.AsSpan(j, endB - j));
             if (order != 0)
                 return order;
             (i, j) = (endA, endB);
@@ -35,6 +35,9 @@ internal sealed class NaturalOrder(CultureInfo culture) : IComparer<string>
         int rest = (a.Length - i).CompareTo(b.Length - j);
         return rest != 0 ? rest : string.CompareOrdinal(a, b); // never a tie, so the order stays the same every time
     }
+
+    /// <summary>Names in one folder often start alike, and the language takes long to say that the same is the same.</summary>
+    private int CompareLetters(ReadOnlySpan<char> a, ReadOnlySpan<char> b) => a.SequenceEqual(b) ? 0 : _letters.Compare(a, b, Loose);
 
     private static int End(string text, int from, bool digits)
     {

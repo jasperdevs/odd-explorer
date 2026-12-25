@@ -13,6 +13,18 @@ public class LargeFolderTests
 {
     private static readonly string? Result = Environment.GetEnvironmentVariable("ODDEXPLORER_MEASURE");
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4_000)]
+    [InlineData(50_021)]
+    public void PartsAreJoinedInOrder(int count)
+    {
+        var random = new Random(count);
+        List<int> numbers = [.. Enumerable.Range(0, count).Select(_ => random.Next(count / 2))];
+        List<int> expected = [.. numbers.Order()];
+        Assert.Equal(expected, Arranger.Sorted(numbers, (a, b) => a.CompareTo(b)));
+    }
+
     [Fact]
     public void OpensSortsAndScrolls() => AppThread.Run(() =>
     {

@@ -40,7 +40,7 @@ internal static class Arranger
         // A group follows the direction only when it is about the same thing: with the newest files first, "Today" is on top.
         int groupDirection = (view.Group, view.Sort) is (GroupKey.Name, SortKey.Name) or (GroupKey.Size, SortKey.Size) or (GroupKey.Modified, SortKey.Modified) ? direction : view.Group is GroupKey.Modified or GroupKey.Size ? -1 : 1;
 
-        items.Sort((a, b) =>
+        items = Sorted(items, (a, b) =>
         {
             if (groups is not null && groups[a.Item].Order.CompareTo(groups[b.Item].Order) is not 0 and var group)
                 return group * groupDirection;
@@ -67,6 +67,34 @@ internal static class Arranger
             }
 
         return new Arranged([.. items.Select(item => item.Item)], made);
+    }
+
+    /// <summary>Large folders are put in order in parts, on several processors, and the parts are then joined two by two.</summary>
+    internal static List<T> Sorted<T>(List<T> items, Comparison<T> order)
+    {
+        int parts = items.Count < 4_000 ? 1 : (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Clamp(Environment.ProcessorCount, 1, 16));
+        if (parts == 1)
+        {
+            items.Sort(order);
+            return items;
+        }
+
+        T[] from = [.. items], to = new T[from.Length];
+        int Start(int part, int of) => (int)((long)from.Length * part / of);
+        Parallel.For(0, parts, part => from.AsSpan(Start(part, parts)..Start(part + 1, parts)).Sort(order));
+        for (; parts > 1; parts /= 2)
+        {
+            var (source, target, count) = (from, to, parts);
+            Parallel.For(0, count / 2, pair =>
+            {
+                int a = Start(pair * 2, count), endA = Start(pair * 2 + 1, count), b = endA, endB = Start(pair * 2 + 2, count);
+                for (int at = a; at < endB; at++)
+                    target[at] = b >= endB || a < endA && order(source[a], source[b]) <= 0 ? source[a++] : source[b++];
+            });
+            (from, to) = (to, from);
+        }
+
+        return [.. from];
     }
 
     private static int Compare(string a, string b) => string.Compare(a, b, StringComparison.OrdinalIgnoreCase);

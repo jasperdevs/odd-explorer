@@ -1,16 +1,26 @@
-20261225-124210
-shell kill 15111
-click 527 197
-wait 1200
-click 647 197
-wait 1000
-wait 8000
+20261225-124247
+key Ctrl+W
+wait 300
+click 1274 160
+wait 300
+click 1200 603
+wait 800
+click 719 507
+wait 3000
+wait 20000
 key Esc
-wait 500
-key Super+Shift+F
+wait 600
+key Ctrl+F
+type letter
 wait 900
-key Ctrl+T
-wait 500
-right 640 185
-wait 400
 key Esc
+key Esc
+wait 400
+key Tab
+wait 200
+key Tab
+wait 200
+key Tab
+wait 200
+key Tab
+wait 300

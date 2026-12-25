@@ -1,9 +1,16 @@
-20261225-122050
-key Ctrl+Z
-right 420 297
-click 540 589
-wait 900
-key Enter
+20261225-122111
+click 420 297
+key Space
 wait 500
-key Enter
-wait 700
+key Esc
+right 420 297
+key Esc
+key Ctrl+C
+key Alt+Up
+wait 200
+double 420 201
+key Ctrl+V
+wait 800
+click 1276 130
+click 1190 520
+wait 1500

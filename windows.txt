@@ -1,19 +1,9 @@
-20261225-145543
-key F9
-wait 500
-key Ctrl+L
-type C:\Users\runneradmin\Files\Job
-key Enter
-wait 500
-key Ctrl+Shift+6
-key F9
-wait 800
-key Alt+Up
-wait 500
-drag 430 329 1000 680
-wait 1000
-shell (gci Job,Files -ea 0).Name -join ','
-key Ctrl+Z
-wait 800
-key F9
-wait 600
+20261225-145646
+click 1276 130
+wait 400
+click 1188 520
+wait 3000
+click 1276 130
+wait 400
+click 1188 553
+wait 5000

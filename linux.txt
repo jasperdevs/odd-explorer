@@ -1,8 +1,13 @@
-20261225-125623
-shell cd /tmp; for i in 1 2 3; do ls -la hit$i-screen.png hit$i-own.png; done; python3 -c "import PIL" 2>&1; which xwd import convert xprop xwininfo xtrace feh gtk3-demo zenity
-shell cd /tmp; python3 -c "
-import probe as p
-w,g=p.main(); print(w,g)
-print(p.sh('xprop -id %d | grep -v -i icon | cut -c1-200 | head -40'%w)[:460])"
-shell xprop -id $(xdotool search --onlyvisible --pid $(pidof OddExplorer) | tail -1) _NET_WM_OPAQUE_REGION _GTK_FRAME_EXTENTS _NET_WM_BYPASS_COMPOSITOR _NET_WM_WINDOW_OPACITY _NET_WM_WINDOW_TYPE; xwininfo -id $(xdotool search --onlyvisible --pid $(pidof OddExplorer) | tail -1) -tree | tail -12
-shell xwininfo -root -tree | grep -v "1x1\|10x10" | cut -c1-110 | head -30
+20261225-125645
+shell pkill picom; sleep 1; (setsid picom --backend xrender --no-use-damage > /tmp/picom1.log 2>&1 &); sleep 1; (setsid python3 /tmp/loop.py 70 > /tmp/loop.err 2>&1 &) ; echo started
+wait 50000
+wait 30000
+shell cat /tmp/loop.txt /tmp/loop.err; tail -3 /tmp/picom1.log | cut -c1-200
+shell pkill picom; sleep 1; (setsid picom --backend glx > /tmp/picom2.log 2>&1 &); sleep 1; (setsid python3 /tmp/loop.py 70 > /tmp/loop.err 2>&1 &) ; echo started
+wait 50000
+wait 30000
+shell cat /tmp/loop.txt /tmp/loop.err;  tail -3 /tmp/picom2.log | cut -c1-200
+shell pkill picom; sleep 1; (setsid picom --backend xrender --log-level debug > /tmp/picom3.log 2>&1 &); sleep 1; (setsid python3 /tmp/loop.py 70 > /tmp/loop.err 2>&1 &) ; echo started
+wait 50000
+wait 30000
+shell cat /tmp/loop.txt /tmp/loop.err; wc -l /tmp/picom3.log; grep -v "win_\|DEBUG" /tmp/picom3.log | tail -4 | cut -c1-200

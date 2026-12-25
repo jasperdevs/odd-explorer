@@ -66,7 +66,7 @@ internal sealed partial class ItemsView
         _renames.Tick += (_, _) =>
         {
             _renames.Stop();
-            if (IsKeyboardFocusWithin && !IsRenaming)
+            if (IsKeyboardFocusWithin && !IsRenaming && _chosen.Count == 1 && _chosen.Contains(_renameNext!))
                 RenameRequested?.Invoke();
         };
         GotKeyboardFocus += (_, _) => _focusedAt = _focusedAt == 0 ? Environment.TickCount64 : _focusedAt;
@@ -115,7 +115,9 @@ internal sealed partial class ItemsView
             return;
         }
 
-        if (e.ClickCount == 2 && row < 0 && !shift && !control)
+        if (e.ClickCount == 1)
+            _beganOnFile = row >= 0;
+        if (e.ClickCount == 2 && row < 0 && !shift && !control && !_beganOnFile)
         {
             EmptyDoubleClicked?.Invoke();
             return;
@@ -126,6 +128,10 @@ internal sealed partial class ItemsView
             Choose(row, shift, add: true, scroll: false);
             return;
         }
+
+        // The first click has opened it. Who clicks twice out of habit does not want it twice, nor what is at this point in the folder now.
+        if (e.ClickCount > 1 && OpensWithOneClick && _beganOnFile && !shift && !control)
+            return;
 
         if (e.ClickCount == 2 && row >= 0 && !shift && !OpensWithOneClick)
         {
@@ -209,6 +215,12 @@ internal sealed partial class ItemsView
         Selected();
     }
 
+    private Item? _renameNext;
+    private bool _beganOnFile;
+
+    /// <summary>A key does something now, so the slow click before it does not ask for a new name any more.</summary>
+    public void NotNow() => _renames.Stop();
+
     private void ScrollWhileOutside(double distance)
     {
         _scrollBy = Math.Clamp(distance, -60, 60);
@@ -244,6 +256,7 @@ internal sealed partial class ItemsView
         else if (rename)
         {
             // Only now is it sure that no double click comes.
+            _renameNext = _chosen.FirstOrDefault();
             _renames.Interval = TimeSpan.FromMilliseconds(System.Windows.Forms.SystemInformation.DoubleClickTime + 50);
             _renames.Start();
         }

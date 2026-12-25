@@ -1,10 +1,11 @@
 //! The border between C# and Rust. The same in every app, so change it only in odd-suite.
 //!
 //! There is one way across: C# gives the name of a function and one block of bytes with the question, and gets
-//! one block with the answer or the trouble. Everything `unsafe` is in this file. An engine has none.
+//! one block with the answer or the trouble. Everything `unsafe` is in this crate. An engine has none.
 
 mod block;
 mod call;
+mod crew;
 #[cfg(windows)]
 pub mod folder;
 mod shelf;
@@ -12,6 +13,7 @@ mod trouble;
 
 pub use block::{Answer, Ask};
 pub use call::{Call, Parts, Signal};
+pub use crew::Crew;
 pub use shelf::Shelf;
 pub use trouble::{At, Kind, Result, Trouble};
 

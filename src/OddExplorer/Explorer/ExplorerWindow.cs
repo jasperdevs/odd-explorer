@@ -218,7 +218,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
 
     public event Action? SettingsRequested;
     /// <summary>With one folder or two beside each other, and where on the screen when it was pulled there.</summary>
-    public event Action<Location, Location?, System.Windows.Point?>? NewWindowRequested;
+    public event Action<Location, Location?, System.Windows.Point?, Tab?>? NewWindowRequested;
     public event Action<SpacePage>? SpaceRequested;
 
     private void Scale(double scale)
@@ -515,12 +515,22 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         if (_tabs.Count < 2)
             return;
         var saved = tab.Saved;
+        foreach (var pane in tab.Panes)
+            pane.Remember();
         CloseTab(_tabs.IndexOf(tab));
         _closedTabs.RemoveAt(_closedTabs.Count - 1); // it is still open, only somewhere else
-        NewWindowRequested?.Invoke(Location.FromSaved(saved.Left), saved.Right is { } right ? Location.FromSaved(right) : null, at);
+        NewWindowRequested?.Invoke(Location.FromSaved(saved.Left), saved.Right is { } right ? Location.FromSaved(right) : null, at, tab);
     }
 
-    public void OpenElsewhere(Location place) => NewWindowRequested?.Invoke(place, null, null);
+    /// <summary>A tab that became this window keeps the way back, and what was chosen in it.</summary>
+    public void TakePast(Tab tab)
+    {
+        foreach (var (mine, other) in _tab.Panes.Zip(tab.Panes))
+            mine.TakePast(other);
+        PlaceChanged();
+    }
+
+    public void OpenElsewhere(Location place) => NewWindowRequested?.Invoke(place, null, null, null);
 
     /// <summary>As in Explorer: another window of the same folder.</summary>
     private void NewWindow() => OpenElsewhere(Active.Place.Kind == PageKind.Search ? Location.Home : Active.Place);

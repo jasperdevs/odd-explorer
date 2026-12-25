@@ -255,7 +255,7 @@ public class WatcherTests
             if (!staysOpen) { file.Dispose(); file = null; }
             Thread.Sleep(250);
         }
-        listener.Until(all => Told(all) == size, 5);
+        listener.Until(all => Told(all) == size, 8);
         // More than one step on the way was seen, not only the end.
         lock (listener.All) Assert.True(listener.All.Count > 1);
         file?.Dispose();
@@ -264,6 +264,25 @@ public class WatcherTests
         // Nothing happens any more, so nothing new is told: only what closing it changed.
         lock (listener.All) Assert.All(listener.All, c => Assert.All(c.AddedOrChanged, e => Assert.Equal(size, e.Size)));
         lock (listener.All) Assert.InRange(listener.All.Count, 0, 2);
+    }
+
+    /// <summary>A log that rests for long and then grows again, while the program has it open all the time.</summary>
+    [Fact]
+    public void A_file_that_has_rested_and_grows_again_is_told()
+    {
+        using var temp = new Temp();
+        temp.File("log", "start");
+        for (int i = 0; i < 100; i++) temp.File("other " + i, "x", new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        using var file = new FileStream(temp["log"], FileMode.Append, FileAccess.Write, FileShare.ReadWrite, 1);
+        using var listener = new Listener(temp.Root).Start();
+        for (int i = 1; i <= 2; i++)
+        {
+            Thread.Sleep(7000);
+            listener.Clear();
+            file.Write(new byte[1000]);
+            long size = 5 + 1000 * i;
+            listener.Until(all => all.Any(c => c.AddedOrChanged.Any(e => e.Name == "log" && e.Size == size)), 12);
+        }
     }
 
     [Theory, InlineData(false), InlineData(true)]

@@ -21,6 +21,24 @@ internal sealed class WindowsFolders(RegistryKey user, Action changed)
 
     internal static WindowsFolders ForThisUser() => new(Registry.CurrentUser, () => SHChangeNotify(0x08000000 /* associations */, 0, 0, 0));
 
+    /// <summary>Something of it starts this program, also when another app took over a part of it since then.</summary>
+    internal bool LeadsTo(string program) => Same(Program(), program) || Same(NewWindowProgram(), program);
+
+    private static bool Same(string? one, string other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
+
+    private string? NewWindowProgram()
+    {
+        using var command = user.OpenSubKey(NewWindowCommand);
+        return (command?.GetValue(null) as string)?.Split('"') is ["", var program, ..] ? program : null;
+    }
+
+    /// <summary>The value that we wrote for Win+E is known also when the rest of ours is gone.</summary>
+    private bool IsOurNewWindow(string? older)
+    {
+        using var record = user.OpenSubKey(Record);
+        return NewWindowProgram() is { } program && (Same(older, program) || Same(record?.GetValue("NewWindow") as string, program));
+    }
+
     internal bool IsOn => Kinds.All(IsOurs) && Program() is { } program && File.Exists(program);
 
     private static string Shell(string kind) => Classes + kind + @"\shell";
@@ -59,9 +77,11 @@ internal sealed class WindowsFolders(RegistryKey user, Action changed)
         // Another app that is there already keeps the key.
         bool isFree;
         using (var other = user.OpenSubKey(NewWindowCommand))
-            isFree = other is null || older is not null && other.GetValue(null) as string == $"\"{older}\"";
+            isFree = other is null || IsOurNewWindow(older);
         if (isFree)
         {
+            using (var record = user.CreateSubKey(Record))
+                record.SetValue("NewWindow", program);
             using var command = user.CreateSubKey(NewWindowCommand);
             command.SetValue(null, $"\"{program}\"");
             command.SetValue("DelegateExecute", "");
@@ -71,8 +91,13 @@ internal sealed class WindowsFolders(RegistryKey user, Action changed)
 
     private void GiveBackNewWindow(string? program)
     {
-        using (var command = user.OpenSubKey(NewWindowCommand))
-            if (program is null || command?.GetValue(null) as string != $"\"{program}\"") return;
+        if (!IsOurNewWindow(program)) return;
+        using (var command = user.OpenSubKey(NewWindowCommand, true))
+        {
+            command!.DeleteValue("", false);
+            command.DeleteValue("DelegateExecute", false);
+            if (command is not { SubKeyCount: 0, ValueCount: 0 }) return;
+        }
         // Only the way to it that is empty by now.
         user.DeleteSubKey(NewWindowCommand, false);
         foreach (string key in (string[])[NewWindow + @"\shell\opennewwindow", NewWindow + @"\shell", NewWindow, Classes + "CLSID"])

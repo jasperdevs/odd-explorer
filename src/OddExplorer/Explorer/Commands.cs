@@ -152,8 +152,8 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         host.Follow(job);
         When(job, () =>
         {
-            // The deleted ones may still be in the list for a moment.
-            if (pane.Chosen.All(item => paths.Contains(item.Path)) && next is not null && items.RowOf(next) >= 0)
+            // The deleted ones may still be in the list for a moment. What is still there after a No stays chosen: the next Delete must not hit another file.
+            if (job.State == JobState.Done && pane.Chosen.All(item => paths.Contains(item.Path)) && next is not null && items.RowOf(next) >= 0)
                 items.Select([next], scroll: false);
         });
     });
@@ -179,7 +179,9 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
             if (found is { IsCompletedSuccessfully: true, Result: { } problem })
             {
                 // What was typed stays there, to be made right.
-                items.StartRename(item, name);
+                // Not when the next name is being typed already.
+                if (!items.IsRenaming)
+                    items.StartRename(item, name);
                 host.Say(WhyNot(problem, name));
                 return;
             }
@@ -188,7 +190,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
             host.Follow(job);
             When(job, () =>
             {
-                if (job.Problems.Count == 0 && pane.Folder is not null)
+                if (job.Problems.Count == 0 && pane.Folder is not null && pane.Chosen.All(one => one == item || one.Name == name))
                     pane.SelectWhenThere([name]);
             });
         })), TaskScheduler.Default);

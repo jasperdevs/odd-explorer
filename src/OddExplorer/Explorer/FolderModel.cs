@@ -64,6 +64,7 @@ internal sealed class FolderModel : IDisposable
 
     public void Open(string path, ViewSettings view)
     {
+        _turn++;
         Path = path;
         View = view;
         Read(isOther: true);
@@ -198,6 +199,7 @@ internal sealed class FolderModel : IDisposable
 
     private void Fail(FolderProblem problem)
     {
+        _turn++;
         _all.Clear();
         Shown = Arranged.Nothing;
         SetState(FolderState.Problem, problem);
@@ -290,6 +292,9 @@ internal sealed class FolderModel : IDisposable
             Put(entry);
     }
 
+    /// <summary>Another folder, or this one is gone: what is being put in order belongs to before.</summary>
+    private int _turn;
+
     /// <summary>One at a time. When something changes meanwhile, it is done once more after that, not once for each change.</summary>
     private async void Arrange()
     {
@@ -308,7 +313,7 @@ internal sealed class FolderModel : IDisposable
                 // Copied first: files go on changing while they are put in order.
                 bool byFacts = ItemFacts.Has(View.Sort), isAll = State != FolderState.Loading;
                 Arranger.Copy[] all = [.. _all.Values.Select(item => new Arranger.Copy(item, item.Entry, item.Size, byFacts ? ItemFacts.Look(item) : null))];
-                var (view, hidden, first, path, filter) = (View, _settings.ShowHidden, _settings.FoldersFirst, Path, Filter);
+                var (view, hidden, first, turn, filter) = (View, _settings.ShowHidden, _settings.FoldersFirst, _turn, Filter);
                 if (byFacts && all.Any(one => one.Facts is null))
                 {
                     if (_facts is null && State != FolderState.Loading)
@@ -319,7 +324,7 @@ internal sealed class FolderModel : IDisposable
                 int outOfSight = hidden ? 0 : all.Count(one => one.IsHidden);
                 // Small folders are done sooner than another thread is asked.
                 var shown = all.Length < 500 ? Arranger.Arrange(all, view, hidden, first, DateTime.UtcNow, filter) : await Task.Run(() => Arranger.Arrange(all, view, hidden, first, DateTime.UtcNow, filter));
-                if (path != Path)
+                if (turn != _turn)
                 {
                     _again = true;
                     continue;

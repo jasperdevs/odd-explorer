@@ -126,6 +126,38 @@ public class FoldersTests
         Assert.Equal("other.exe", Default(user, key));
     }
 
+    [Fact]
+    public void WindowsAndEComesBackAlsoWhenOthersChangedTheRest()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows");
+        const string key = @"Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command";
+        using var files = new TestFiles();
+        using var user = Pretend(files);
+        var folders = new WindowsFolders(user, () => { });
+        string program = files.Text("a.exe");
+        // Another app is the default for one kind now.
+        folders.TurnOn(program);
+        Set(user, @"Software\Classes\Drive\shell", null, "Other");
+        Assert.False(folders.IsOn);
+        Assert.True(folders.LeadsTo(program));
+        folders.TurnOff();
+        Assert.False(folders.LeadsTo(program));
+        Assert.False(Has(user, @"Software\Classes\CLSID"));
+        // A program that cleans up took a part of ours.
+        folders.TurnOn(program);
+        user.DeleteSubKeyTree(@"Software\Classes\Directory");
+        Assert.True(folders.LeadsTo(program));
+        folders.TurnOff();
+        Assert.False(Has(user, @"Software\Classes\CLSID"));
+        // Somebody put something under it.
+        folders.TurnOn(program);
+        Set(user, key + @"\more", null, "x");
+        folders.TurnOff();
+        Assert.False(folders.LeadsTo(program));
+        Assert.Null(Default(user, key));
+        Assert.Equal("x", Default(user, key + @"\more"));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

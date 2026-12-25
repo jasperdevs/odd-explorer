@@ -146,7 +146,7 @@ public class HabitTests
     {
         window.AddTab(Location.Folder(files.PathOf("Documents/Letters")));
         Location? moved = null;
-        window.NewWindowRequested += (place, _, _) => moved = place;
+        window.NewWindowRequested += (place, _, _, _) => moved = place;
         window.MoveToWindow(window.Tabs[1], null);
         Assert.Equal(files.PathOf("Documents/Letters"), moved?.Path);
         Assert.Single(window.Tabs);

@@ -44,13 +44,17 @@ internal sealed class Arrival
     /// <summary>Why nothing could be written there at all.</summary>
     public string? Trouble { get; internal set; }
 
-    /// <summary>What brings the files from the hidden folder to their place, like any other copy.</summary>
+    /// <summary>What brings the files from the hidden folder to their place. For whoever looks at it, a copy.</summary>
     public Job? Job { get; internal set; }
 
     public void Cancel() => _cancel.Cancel();
 
     /// <summary>When the window's own thread has to read: lets it paint, and Cancel be clicked, in between.</summary>
     internal Action? Pump { get; set; }
+
+    /// <summary>Everything was received, and only the window's thread has to go on with it.</summary>
+    internal volatile bool IsReceived;
+    internal Action? GoOn { get; set; }
     internal FileStream? Note { get; set; }
 }
 
@@ -63,7 +67,8 @@ internal sealed class Arrivals(FileJobs jobs, string notes) : IDisposable
 {
     private readonly object _gate = new();
     private readonly List<Arrival> _all = [];
-    private bool _isClosed, _follows;
+    private readonly HashSet<Job> _released = [];
+    private bool _isLeaving, _isClosed, _follows;
 
     /// <summary>On any thread.</summary>
     public event Action? Changed;
@@ -92,9 +97,14 @@ internal sealed class Arrivals(FileJobs jobs, string notes) : IDisposable
                 {
                     Receive();
                     if (arrival.IsCanceled)
+                    {
                         End();
-                    else
-                        window.BeginInvoke(Arrived);
+                        return;
+                    }
+
+                    arrival.GoOn = Arrived;
+                    arrival.IsReceived = true;
+                    window.BeginInvoke(Arrived);
                 }) { IsBackground = true, Name = "Arrival" };
                 if (OperatingSystem.IsWindows())
                     thread.SetApartmentState(ApartmentState.STA); // what other programs and extensions of the shell expect
@@ -135,11 +145,14 @@ internal sealed class Arrivals(FileJobs jobs, string notes) : IDisposable
 
         void Arrived()
         {
+            if (arrival.IsFinished)
+                return; // done already, while the app was closing
             if (!arrival.IsCanceled && arrival.Folder.Results is { Count: > 0 } results && !_isClosed)
             {
                 Follow();
                 arrival.Job = jobs.Copy(results, folder, options);
-                arrived(arrival.Job);
+                if (!_isLeaving)
+                    arrived(arrival.Job);
                 arrival.Job.Completion.ContinueWith(_ => TidyUp(), TaskScheduler.Default);
             }
 
@@ -162,6 +175,14 @@ internal sealed class Arrivals(FileJobs jobs, string notes) : IDisposable
             _all.RemoveAll(one => one == arrival && one.Note is null);
     }
 
+    /// <summary>Somebody has read what did not work with this job, and does not want to try again.</summary>
+    public void Release(Job job)
+    {
+        lock (_gate)
+            _released.Add(job);
+        TidyUp();
+    }
+
     // The hidden folders. Each goes when nothing needs it any more.
 
     private void Follow()
@@ -180,9 +201,19 @@ internal sealed class Arrivals(FileJobs jobs, string notes) : IDisposable
     private static bool Uses(Job job, Arrival arrival) => job.Sources.Any(path => path.StartsWith(arrival.Folder.Path + Path.DirectorySeparatorChar, StringComparison.Ordinal));
 
     private bool IsNeeded(Arrival arrival) => !arrival.IsFinished
-        || jobs.All.LastOrDefault(job => Uses(job, arrival)) is { } last && (!last.IsFinished || last.State == JobState.DoneWithProblems && last.Problems.Any(problem => !problem.IsNote));
+        || jobs.All.LastOrDefault(job => Uses(job, arrival)) is { } last && (!last.IsFinished || last.State == JobState.DoneWithProblems && !_released.Contains(last) && last.Problems.Any(problem => !problem.IsNote));
 
     private void TidyUp()
+    {
+        lock (_gate)
+        {
+            // The jobs are being cut off now, and the next start goes on with what is still in these folders.
+            if (!_isClosed)
+                TidyNow();
+        }
+    }
+
+    private void TidyNow()
     {
         lock (_gate)
         {
@@ -251,6 +282,10 @@ internal sealed class Arrivals(FileJobs jobs, string notes) : IDisposable
     /// <summary>Before the jobs end. What a job has not brought to its place yet stays, because the next start offers to go on with it.</summary>
     public void Dispose()
     {
+        // What is here completely gets its job. That is cut off in a moment, and then the next start goes on with it.
+        _isLeaving = true;
+        foreach (var arrival in All.Where(arrival => arrival is { IsReceived: true, IsFinished: false }))
+            arrival.GoOn!();
         lock (_gate)
             _isClosed = true;
         jobs.Changed -= TidyUp;
@@ -260,6 +295,9 @@ internal sealed class Arrivals(FileJobs jobs, string notes) : IDisposable
         // One that waits for a program that does not answer is left behind. Its hidden folder goes at the next start.
         for (int i = 0; i < 100 && running.Any(arrival => !arrival.IsFinished); i++)
             Thread.Sleep(20);
-        TidyUp();
+        TidyNow();
+        // The notes about what is kept are for the next start, which has to be able to read them.
+        foreach (var arrival in All)
+            arrival.Note?.Dispose();
     }
 }

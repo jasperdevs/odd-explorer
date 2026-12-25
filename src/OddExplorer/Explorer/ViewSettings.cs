@@ -13,13 +13,19 @@ public sealed record ViewSettings
     public GroupKey Group { get; init; }
 
     /// <summary>The edge of a picture in the grid.</summary>
-    public int GridSize { get; init; } = 96;
+    public int GridSize { get => _gridSize; init => _gridSize = Array.IndexOf(GridSizes, value) >= 0 ? value : 96; }
 
     /// <summary>Of the columns behind the name, by <see cref="SortKey"/>. What is missing has its usual width.</summary>
-    public Dictionary<SortKey, int> Widths { get; init; } = [];
-    public IReadOnlyList<SortKey> Columns { get; init; } = [SortKey.Modified, SortKey.Kind, SortKey.Size];
+    public Dictionary<SortKey, int> Widths { get => _widths; init => _widths = value ?? []; }
+    public IReadOnlyList<SortKey> Columns { get => _columns; init => _columns = value ?? Usual; }
 
     public static readonly int[] GridSizes = [64, 96, 144, 208];
+    private static readonly IReadOnlyList<SortKey> Usual = [SortKey.Modified, SortKey.Kind, SortKey.Size];
+
+    // From a file anything can come, also nothing: what is not possible is as usual.
+    private readonly int _gridSize = 96;
+    private readonly Dictionary<SortKey, int> _widths = [];
+    private readonly IReadOnlyList<SortKey> _columns = Usual;
 
     /// <summary>Newest and largest first is what people look for; names start at A.</summary>
     public ViewSettings SortBy(SortKey key) => this with

@@ -23,6 +23,8 @@ internal static class TopOfWindow
     public static void Use(Window window)
     {
         WindowReveal.ShowWhenDrawn(window);
+        // Half of this is how short the handle of a scroll bar may get. Among 50,000 files it was too small to be taken hold of.
+        window.Resources[SystemParameters.VerticalScrollBarButtonHeightKey] = 72.0;
         OddSnapWindowChrome.ExtendIntoTitleBar(window);
         window.SourceInitialized += (_, _) =>
         {

@@ -19,6 +19,8 @@ internal sealed class LinuxFolders(string configFolder, string dataFolder)
 
     internal bool IsOn => File.Exists(AppFile) && Find(ReadLines()) is (var line, _, _) && line >= 0 && Value(ReadLines()[line]).Split(';')[0] == App;
 
+    internal bool LeadsTo(string program) => File.Exists(AppFile) && File.ReadAllText(AppFile).Contains($"Exec={Quote(program)} ", StringComparison.Ordinal);
+
     private List<string> ReadLines() => File.Exists(List) ? [.. File.ReadAllText(List).Split('\n')] : [];
     private static string Value(string line) => line[(line.IndexOf('=') + 1)..].Trim();
 

@@ -253,6 +253,16 @@ certain came out on a computer that was fully busy: scans the same, filling alon
 almost three times slower than C# where C# hands every entry over one by one, which the app will not do. The tables
 are in the same place.
 
+Searching and ranking are finished in Rust as well (December 25, 2026, `core/engine/src/search.rs`) and give the
+same rows in the same order as `Searcher.cs` for every question of `SearchInRustTests`. The method is the same. Three
+things differ: each thread keeps only the best 1,000 results and counts the rest, so nothing is sorted that nobody
+looks at and rows beyond those need the search again; the threads wait between searches instead of being started
+for each one (`core/border/src/crew.rs`), which a short search needed to not lose against C#; and what was opened
+before is given to Rust once as paths and looked up there when the index changes, not for every search. Taking the
+typed text apart and marking letters stay in C#. On a fully busy computer, a million names: a key press 2.3 ms in
+Rust against 4 to 11 ms in C#, lists by name, size or time 4 to 10 times faster, rows from row 20,000 on 12 to 18 ms
+instead of nothing. On a quiet computer the key press may be a tie. The app still searches in C#; the switch is next.
+
 **Text inside files**: 5000 made-up documents, 27.6 MB of text, one run
 
 | | trigram (used) | unicode61 (whole words) |

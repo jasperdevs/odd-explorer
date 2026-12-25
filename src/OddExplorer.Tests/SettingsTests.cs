@@ -38,6 +38,21 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal("home:", Assert.Single(explorer.Tabs).Left);
     }
 
+    /// <summary>From another version, or from a hand: what is missing or not possible is as usual, and no folder stays empty because of it.</summary>
+    [Theory]
+    [InlineData("{ \"Group\": \"Kind\" }")]
+    [InlineData("{ \"Group\": \"Kind\", \"Columns\": null, \"Widths\": null, \"GridSize\": 7 }")]
+    public void AViewWithMissingPartsWorks(string view)
+    {
+        string file = Path.Combine(_folder, "settings.json");
+        File.WriteAllText(file, $"{{ \"Explorer\": {{ \"Standard\": {view} }} }}");
+        using var service = new SettingsService(file);
+        service.Load();
+        var read = service.Settings.Explorer.Standard;
+        Assert.Equal(new Explorer.ViewSettings { Group = Explorer.GroupKey.Kind }, read);
+        Assert.Equal(new Explorer.ViewSettings { Group = Explorer.GroupKey.Kind }.GetHashCode(), read.GetHashCode());
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("{}")]

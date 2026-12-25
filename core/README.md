@@ -20,22 +20,34 @@ lost, are in `docs-internal/SPEED.md` and `docs-internal/ENGINE-NOTES.md`.
 | Folding names (capitals, accents, the letters that search treats alike) | `engine/src/fold.rs`, tables in `fold_table.rs` (made by `OddExplorer.Bench fold-table`, never by hand; the same table is in `src/OddExplorer.Engine/FoldTable.cs` for C#, and the app never asks the system it runs on) | `Core.Fold`, so far only by tests |
 | The index in memory | `engine/src/index.rs` (the entries), `fill.rs` (a scan puts what it reads straight into it), `kept.rs` (how C# holds one and asks it) | `src/OddExplorer.Engine/CoreIndex.cs`, so far only by tests and the measuring program |
 | The index on disk | `engine/src/store.rs` | the same |
+| Searching and ranking | `engine/src/search.rs` (which entries fit and how well, the best of them in order), `kept.rs` (`index_search`, `index_show` for rows by number, `index_usage` for what was opened before) | `CoreIndex.Search`, `Show`, `Usage`, so far only by tests and the measuring program |
 
-The index in Rust is finished and gives entry for entry what the one in C# gives (`IndexTests`), but **the app still
-uses the one in C#**: the search reads the index directly, and an index on the other side of the border would make
-every search copy it. The switch comes when searching and ranking have moved too. Then the old code goes.
+The index and the search in Rust are finished and give what the ones in C# give: entry for entry (`IndexTests`), and
+for every question the same rows in the same order (`SearchInRustTests`). **The app still uses the ones in C#.** The
+switch is the next step, and then the old code goes. Taking the typed text apart (`QueryParser.cs`) and marking the
+letters that fit in a row stay in C#.
 
-One library is used, and only in the build for macOS: `unicode-normalization`, because a Mac takes a letter with its
-accent in one part and in two parts for the same name. Everything else is the standard library.
+Two libraries are used. `memchr` looks for the longest word of a question in the block of all names (the same job
+that .NET's `IndexOf` does for the search in C#, with the processor's wide instructions). `unicode-normalization` is
+only in the build for macOS, because a Mac takes a letter with its accent in one part and in two parts for the same
+name. Everything else is the standard library.
 
-## The one thing that differs from odd-suite
+## The two things that differ from odd-suite
 
 `border/src/folder.rs` (Windows only) lists a folder through one handle and asks that same handle for the folder's own
 time. Rust's standard library has no way to do that, so it needs `GetFileInformationByHandleEx`, and that needs `unsafe`,
 which is only allowed in the border. Why one handle: opening a folder is the expensive part of a scan (every open passes
 the virus scanner), and on NTFS the time a parent's listing gives for a subfolder can be out of date, so the folder
-itself has to be asked. It belongs in odd-suite's `core/border`; until it is there, copying `border/` from odd-suite
-again must keep this file and its line in `lib.rs`.
+itself has to be asked.
+
+`border/src/crew.rs` keeps threads waiting for work. A search wants several threads for a few thousandths of a second
+after every key, and starting them each time took about as long as the search itself. The work is lent to the waiting
+threads and `run` only comes back when all of them have let go of it. Rust's standard library can promise that only
+for threads that start and end inside one call, so this needs one `unsafe` (a lifetime that is made longer), which is
+only allowed in the border.
+
+Both belong in odd-suite's `core/border`; until they are there, copying `border/` from odd-suite again must keep
+these two files and their lines in `lib.rs`.
 
 ## Rules
 

@@ -386,7 +386,7 @@ public partial class SettingsWindow
             // Only what leads to this copy: an installed one beside it keeps its own.
             Installation.SetStartsWithSystem(false);
             Installation.SetCommand(false);
-            if (Shell.DefaultForFolders.IsOn)
+            if (Shell.DefaultForFolders.LeadsTo(Installation.Program))
                 Shell.DefaultForFolders.TurnOff();
             Settings.StartWithSystem = false;
             _service.Save();

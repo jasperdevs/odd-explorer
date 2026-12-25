@@ -22,6 +22,9 @@ internal sealed class Workspace : IDisposable
     public ExplorerSettings Explorer => Settings.Settings.Explorer;
     public Finder Finder { get; }
     public ViewMemory Memory { get; }
+
+    /// <summary>The first page as it was the last time.</summary>
+    public Arranged? LastHome { get; set; }
     public FileJobs Jobs { get; }
     public Arrivals Arrivals { get; }
     public ITrash Trash { get; }

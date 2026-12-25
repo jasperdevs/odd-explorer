@@ -1,19 +1,6 @@
-20261225-165033
-click 967 714
-wait 400
-click 967 714
-wait 400
-click 967 714
-wait 400
-click 967 714
-wait 700
-click 823 481
-wait 1500
-key Alt+F4
-wait 1500
-shell Get-Process Odd* | % Name; ls -force Big/dst | select -first 4 | % { $_.Name + ' ' + $_.Length }
-wait 8000
-start
-wait 2500
+20261225-165151
+wait 15000
+shell '$a=[IO.File]::OpenRead("$HOME/Files/Big/dst/movie.bin"); $b=[IO.File]::OpenRead("$HOME/Files/Big/src/movie.bin"); $s=[Security.Cryptography.SHA1]::Create(); $h1=[Convert]::ToHexString($s.ComputeHash($a)); $h2=[Convert]::ToHexString($s.ComputeHash($b)); "$h1 $h2" | Set-Content $HOME/hash2.txt' | Set-Content $HOME/h2.ps1; Start-Process pwsh '-NoProfile','-File',"$HOME/h2.ps1" -WindowStyle Hidden
+wait 90000
 wait 1
-shell ls -force Big/dst | select -first 4 | % { $_.Name + ' ' + $_.Length }; (ls -force Big/dst).Count; $a=[IO.File]::OpenRead("$pwd/Big/dst/movie.bin"); $b=[IO.File]::OpenRead("$pwd/Big/src/movie.bin"); $x=[byte[]]::new(1MB);$y=[byte[]]::new(1MB); $bad=0; foreach($i in 0..60){ $a.Position=$b.Position=$i*100MB; [void]$a.Read($x,0,1MB);[void]$b.Read($y,0,1MB); if([Convert]::ToHexString([Security.Cryptography.SHA1]::HashData($x)) -ne [Convert]::ToHexString([Security.Cryptography.SHA1]::HashData($y))){$bad++} }; "differing samples $bad"; $a.Close();$b.Close()
+shell cat $HOME/hash2.txt; ls -force Big/dst | group { $_.Extension } | % { $_.Name + ' ' + $_.Count }; $d=0; 1..200 | % { if((gc Big/dst/s$_.txt) -ne "small $_"){$d++} }; "bad $d"

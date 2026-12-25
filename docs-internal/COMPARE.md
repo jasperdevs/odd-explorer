@@ -180,6 +180,9 @@ move to the other side (`:76-77`), Space is the quick preview.
 
 ## To build
 
+The tables above show how it was before. Built since then: 1, 3 to 10, 12, 13, 15, 17 to 20, 22 to 28, 30, 33 and 34.
+Still open: 2, 11, 14, 16, 21, 29, 31 and 32.
+
 In the order of how many people meet it, and how often. The order is my judgement, not a count. S touches one or two files, M touches several, L is a new part of its own.
 
 1. **Slow second click renames.** `ItemsView.Pointer.cs:156`: when the click hits the name of the only chosen file, wait for the double-click time, then rename. S

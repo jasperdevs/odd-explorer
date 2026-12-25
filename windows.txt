@@ -1,18 +1,16 @@
-20261225-152228
-click 1043 375
-click 1043 449
-wait 300
-key Escape
-wait 500
-double 700 600
-wait 900
-key Ctrl+Shift+6
-wait 500
-click 260 263
-wait 900
-key Ctrl+A
+20261225-152320
+click 997 225
+wait 700
+click 260 135 Ctrl
 key Delete
 wait 900
 key Escape
-wait 400
-shell (gci Clash,Deep -ea 0).Name -join ','
+wait 300
+shell (gci Looks).Name -join ','
+key Ctrl+Comma
+wait 800
+click 432 216
+type size
+wait 700
+key Enter
+wait 700

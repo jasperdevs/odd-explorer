@@ -1,17 +1,29 @@
-20261225-190845
-key Ctrl+2
+20261225-190927
+click 1233 481
 wait 1000
-wheel 700 500 3 Ctrl
-wait 3000
-key PageDown
-wait 1500
-key PageUp
-wait 1500
-key Ctrl+4
-wait 1000
+key Escape
+key Escape
 click 470 300
-wait 1000
-key Ctrl+1
+key Ctrl+2
 wait 800
+key Ctrl+L
+type ~/Files/Mixed
+key Enter
+wait 1200
 click 1174 160
-wait 800
+click 1231 417
+wait 900
+click 1231 460
+wait 1500
+key Escape
+key Ctrl+F
+type beach
+wait 1500
+key Escape
+wait 700
+key Ctrl+L
+type ~/Files
+key Enter
+key Ctrl+F
+type elephant
+wait 1500

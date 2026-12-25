@@ -1,11 +1,10 @@
-20261225-185354
-click 900 713
-wait 1500
-click 900 713
-wait 1000
-wait 1000
-wait 1000
-wait 1000
-wait 1500
+20261225-185436
+shell ls -la; pwd; echo $XDG_CURRENT_DESKTOP
+shell mkdir -p Many Big Words Nest/a/b/c Dups "Trip 2024"; for i in $(seq 1 40000); do echo $i > Many/f$i.txt; done; head -c 400000000 /dev/urandom > Big/big.bin; head -c 60000000 /dev/urandom > Big/mid.bin
+shell for i in 1 2 3 4 5 6; do echo "note $i about the garden" > Words/note$i.txt; done; echo "the purple elephant sleeps here" > Words/secret.txt; echo "purple elephant again" > Nest/a/b/c/deep.txt; head -c 3000000 /dev/urandom > Dups/one.dat; cp Dups/one.dat Dups/two.dat; cp Dups/one.dat Nest/a/three.dat; python3 -c "import zipfile; z=zipfile.ZipFile('Pack.zip','w'); z.writestr('inside.txt','hello'); z.writestr('sub/more.txt','more')"
+double 582 280
 wait 2000
-wait 3000
+key Ctrl+L
+type ~/Files
+key Enter
+wait 2000

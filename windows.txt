@@ -1,3 +1,11 @@
-20261225-094851
-wait 500
-move 700 450
+20261225-094938
+click 900 667
+click 900 667
+wait 1500
+key Ctrl+L
+type C:\Users\runneradmin\Files\Mixed
+key Enter
+wheel 800 500 -5
+wheel 800 500 5
+right 700 450
+key Esc

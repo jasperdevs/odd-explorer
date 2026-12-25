@@ -118,6 +118,17 @@ public class ReviewTests
     });
 
     [Fact]
+    public void HalfAWindowKeepsDateAndSize() => With("Documents", (window, files) =>
+    {
+        var list = window.Active.Items;
+        Assert.Contains(list.Header.Shown, column => column.Key == SortKey.Kind);
+        window.OpenBeside(Location.Folder(files.PathOf("Pictures")));
+        AppThread.Settle();
+        Assert.Equal([SortKey.Name, SortKey.Modified, SortKey.Size], list.Header.Shown.Select(column => column.Key));
+        Assert.Equal(list.ActualWidth, list.Header.Shown.Sum(column => column.Width), 40.0);
+    });
+
+    [Fact]
     public void ManyFoldersOpenOnlyAFewTabs() => With("Documents/Taxes", (window, files) =>
     {
         string many = files.PathOf("Many");

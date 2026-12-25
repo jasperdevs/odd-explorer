@@ -25,6 +25,7 @@ internal sealed partial class ItemsView : Grid
     private readonly Canvas _canvas = new() { Background = System.Windows.Media.Brushes.Transparent, VerticalAlignment = VerticalAlignment.Top };
     private readonly Border _band = new() { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(2), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
     private readonly ColumnHeader _header = new();
+    internal ColumnHeader Header => _header;
     private readonly Dictionary<int, ItemCell> _cells = [];
     private readonly Stack<ItemCell> _rowPool = [], _tilePool = [];
     private readonly List<TextBlock> _titles = [];
@@ -64,7 +65,8 @@ internal sealed partial class ItemsView : Grid
         _header.SortRequested += key => ViewChanged?.Invoke(_view.SortBy(key));
         _header.ColumnsChanged += (widths, columns) => ViewChanged?.Invoke(_view with { Widths = widths, Columns = columns });
         _header.Resizing += () => { foreach (var cell in _cells.Values) cell.ArrangeColumns(_header.Shown); };
-        _scroller.ScrollChanged += (_, _) => Realize();
+        // After a change of the size WPF says only here how much room there really is.
+        _scroller.ScrollChanged += (_, _) => { if (LayOut()) Realize(); };
         _scroller.SizeChanged += (_, _) => { if (LayOut()) Realize(); };
         GotKeyboardFocus += (_, _) => PaintAll();
         LostKeyboardFocus += (_, _) => PaintAll();

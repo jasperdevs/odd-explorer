@@ -1,15 +1,15 @@
 [
   {
     "what": "Find a file by a part of its name",
-    "line": "oddexplorer find invoice"
+    "line": "oddexplorer search invoice"
   },
   {
     "what": "See this week's pictures, newest first",
-    "line": "oddexplorer find kind:picture date:week --sort date"
+    "line": "oddexplorer search --kind picture --changed week --sort date"
   },
   {
     "what": "Copy a folder and check every file",
-    "line": "oddexplorer copy Photos Backup"
+    "line": "oddexplorer copy Photos -o Backup"
   },
   {
     "what": "See the 10 largest files in a folder",

@@ -97,7 +97,7 @@ const Menu = scene<{ hot?: Key }>({}, [{ wait: 900 }, { set: { hot: "a.open" } }
 ));
 
 const answers = ["Documents/Taxes/Invoice 2026-03 Lindner.txt", "Documents/Taxes/Invoice 2026-02 Lindner.txt", "Documents/Taxes/Invoices overview.csv"];
-const Commands = scene<{ typed: string; lines: number }>({ typed: "", lines: 0 }, [{ wait: 700 }, { type: "oddexplorer find invoice --limit 3", into: "typed" }, { wait: 500 }, { set: { lines: 3 } }, { still: true }, { wait: 3200 }], ({ typed, lines }) => (
+const Commands = scene<{ typed: string; lines: number }>({ typed: "", lines: 0 }, [{ wait: 700 }, { type: "oddexplorer search invoice --limit 3", into: "typed" }, { wait: 500 }, { set: { lines: 3 } }, { still: true }, { wait: 3200 }], ({ typed, lines }) => (
   <div className="app terminal" inert>
     <div className="app-top"><span className="app-title">Terminal</span></div>
     <pre><b>~ $ </b>{typed}{!lines && <i className="app-line" />}{"\n"}{answers.slice(0, lines).map((line) => `~/${line}\n`)}{lines > 0 && <><b>~ $ </b><i className="app-line" /></>}</pre>

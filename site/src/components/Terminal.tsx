@@ -19,7 +19,7 @@ export default function Terminal() {
           </li>
         ))}
       </ul>
-      <Out to={allCommands}>{t("term.all")}</Out>
+      {allCommands && <Out to={allCommands}>{t("term.all")}</Out>}
     </div>
   );
 }

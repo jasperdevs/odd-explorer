@@ -1,15 +1,12 @@
-20261225-121504
+20261225-121537
+shell New-Item -ItemType Directory Try | Out-Null; 1..60 | %{"Line $_ of my shopping list: apples, pears, and bread for the whole week, and a long line to see what happens at the end of the window with it"} | Set-Content 'Try/Shopping list.txt'; 'old letter' | Set-Content 'Try/Letter.txt'; Set-Content 'Try/.secret' 'x'; New-Item 'Try/hidden.txt' | %{$_.Attributes='Hidden'}; Copy-Item 'Photos/Photo 0001.jpg','Photos/Photo 0002.jpg','Photos/Photo 0003.jpg' Try; New-Item -ItemType Directory 'Try/Other' | Out-Null; 'a new and longer letter' | Set-Content 'Try/Other/Letter.txt'; Copy-Item 'Photos/Photo 0001.jpg' 'Try/Other/Same picture.jpg'
+key Ctrl+L
+type C:\Users\runneradmin\Files\Try
+key Enter
+wait 500
+click 420 393
+wait 300
+key Space
 key Up
-wait 1200
-key Space
-key Down
-wait 700
-key Down
-wait 700
-key Down
-wait 700
-key Down
-wait 700
-key Down
-wait 700
-key Space
+key Up
+key Esc

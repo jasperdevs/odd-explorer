@@ -265,6 +265,89 @@ Not measured: a quiet computer, Linux and macOS (the code builds and passes the 
 for the Mac's way with accents has its test, but none of it has run there), more than a million entries, an index
 file that is not in the system's cache, and memory mapping of the file, which is not built.
 
+### 3. Searching and ranking: Rust is ready and steadier, the app still uses C#
+
+The search exists in Rust now (`core/engine/src/search.rs`). C# still takes the typed text apart and marks the
+letters that fit; Rust finds the entries, ranks them and gives back the rows. `SearchInRustTests` asks both sides
+about 190 questions on the same 30,000 made-up entries (words, capitals, accents, Cyrillic, Greek, Japanese, Korean,
+typing mistakes, quotes, stars, minus, every filter, `in:`, `path:`, `a/b`, every order both ways, rows further
+down, one thread, files opened before, text inside files, a search that is stopped) and wants the same number of
+results and the same rows in the same order with the same letters marked. The measuring program checks the same for
+its 250 questions on a million entries before it measures. **The app does not use it yet**: that is the next step.
+
+What is different inside, and why:
+
+- **Only the best are kept.** C# writes a number for every result (4 MB for half a million) and sorts up to 100,000
+  of them. Rust keeps the best 1,000 on each thread while it looks, counts the rest and throws them away. So a list
+  in another order than "the best first" costs no sorting of everything. The price: rows beyond the kept ones need
+  the search again (last rows of the table).
+- **The threads wait.** The first version started its threads anew for every search, as the standard library offers
+  it. That cost more than a short search takes: Rust lost every short question by 0.6 to 1.1 ms (first table). Now
+  the threads are started once and wait for work (`core/border/src/crew.rs`).
+- The longest word is looked for with the `memchr` library, which does what .NET's `IndexOf` does for C#.
+
+Measured on December 25, 2026, on the same computer, a million made-up entries, 8 threads, 5 times each, C# and Rust
+in turns (`speed search 1000000 5`): the middle, with the lowest and highest in brackets. Every time is one question
+from the typed text to 50 finished rows; for Rust that holds the way across the border and back. **The computer was
+fully busy**: other programs used 96 % of all processors in the second and third run (the first did not write it
+down), no repetition began in a quiet moment, everything ran hidden at below-normal priority. Times jump by several
+times between repetitions. Only what shows in every run means something.
+
+First run, threads started anew for every search. **Rust lost the short questions**:
+
+| | C# | Rust | |
+|---|---|---|---|
+| A key press, the middle one | 1.41 ms (1.20 to 4.88) | 2.09 ms (1.36 to 3.31) | **Rust loses** |
+| One word (15,542 results) | 2.73 ms (2.34 to 3.29) | 3.37 ms (1.84 to 6.08) | Rust loses |
+| Two words (14,794) | 1.44 ms (1.14 to 1.97) | 2.24 ms (1.86 to 2.95) | Rust loses |
+| A word and a filter (2,351) | 1.22 ms (1.00 to 1.68) | 2.01 ms (1.60 to 2.38) | Rust loses |
+| One letter (532,781) | 16.7 ms (10.7 to 18.3) | 11.4 ms (4.9 to 34.9) | Rust ahead |
+| A long list by name (287,558) | 18.3 ms (15.7 to 23.5) | 2.7 ms (2.4 to 4.2) | Rust 7 times faster |
+
+Second and third run, with threads that wait. Both runs are in each cell:
+
+| | C# | Rust |
+|---|---|---|
+| A key press, the middle one | 11.1 ms (5.0 to 18.1), 4.3 ms (1.10 to 17.3) | 2.27 ms (1.74 to 3.64), 2.26 ms (1.43 to 4.13) |
+| A key press, 95 of 100 are faster than | 58 ms (24 to 184), 34 ms (7 to 740) | 19 ms (15 to 25), 15 ms (6 to 28) |
+| A key press, 99 of 100 are faster than | 107 ms (67 to 488), 73 ms (8 to 3,262) | 47 ms (25 to 84), 42 ms (11 to 57) |
+| A key press, the slowest | 268 ms (116 to 1,332), 180 ms (10 to 5,705) | 121 ms (37 to 577), 92 ms (19 to 189) |
+| One letter (532,781 results on average) | 27.7 ms, 30.5 ms | 10.5 ms, 15.5 ms |
+| Three letters (31,720) | 5.6 ms, 3.5 ms | 1.8 ms, 2.8 ms |
+| One word (15,542) | 5.2 ms, 8.4 ms | 2.0 ms, 2.2 ms |
+| Two words (14,794) | 2.9 ms, 5.9 ms | 2.0 ms, 1.6 ms |
+| A typing mistake (15,833) | 34.9 ms, 77.8 ms | 17.0 ms, 40.3 ms |
+| Only a filter (104,759) | 6.7 ms, 15.1 ms | 3.5 ms, 5.0 ms |
+| A word and a filter (2,351) | 4.2 ms, 6.5 ms | 2.3 ms, 3.8 ms |
+| A path (14,292) | 17.4 ms, 19.6 ms | 10.5 ms, 9.9 ms |
+| Stars and question marks (30,399) | 7.6 ms, 9.9 ms | 3.8 ms, 2.7 ms |
+| Nothing found | 68.0 ms, 33.7 ms | 22.3 ms, 19.8 ms |
+| A long list by name (287,558) | 50.5 ms, 29.3 ms | 4.9 ms, 5.2 ms |
+| A long list by path | 12.2 ms, 11.1 ms | 9.0 ms, 5.2 ms |
+| A long list by size | 27.5 ms, 21.5 ms | 4.6 ms, 4.0 ms |
+| A long list by time | 34.0 ms, 20.9 ms | 5.7 ms, 4.3 ms |
+| 50 rows from row 500 of a list that is there | 0.06 ms, 0.02 ms | 0.11 ms, 0.04 ms |
+| 50 rows from row 20,000 of a list that is there | 0.06 ms, 0.03 ms | 18.4 ms, 11.8 ms: **Rust loses**, it searches again |
+
+What it says, plainly:
+
+- **On a busy computer Rust is faster in every row but the last two, and much steadier.** Its key press stayed at
+  2.3 ms in both runs while C# moved between 4 and 11 ms, and its slow key presses were half as slow. A reason that
+  fits, not proven: C# borrows its threads from .NET's shared pool, which gives them late when every processor is
+  taken, and then one thread does the work of eight. Rust's threads do nothing else.
+- **On a quiet computer the short questions may be a tie or go to C#.** The best repetition of C# had a key press at
+  1.10 ms, the best of Rust at 1.43 ms. In the first run, where C# was not disturbed as much, C# stood at 1.41 ms.
+  This is the row to take again on a quiet computer. Both are far below what anybody notices.
+- **Lists in another order and one letter are faster in Rust in every run**, 4 to 10 times for name, size and time:
+  nothing is sorted that nobody looks at.
+- **Rows far down a list are where Rust loses**: 12 to 18 ms for rows from 20,000 on, against nothing in C#, because
+  the search runs again. Within the best 1,000 it is 0.04 to 0.11 ms. It is the price for keeping no list of half a
+  million numbers for every search.
+- Starting threads for every search was the try that lost. It is gone.
+
+Not measured: a quiet computer, Linux and macOS (builds and passes the linter for both), more than a million
+entries, more or fewer than 8 threads, and the app itself with Rust searching, which comes with the switch.
+
 ## Against the goals
 
 | Goal | Measured | |
@@ -327,6 +410,12 @@ pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 600 -Log $env:TEMP\spee
 pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 1500 -Log $env:TEMP\speed.txt -Run "$bench speed index-tree $tree 5"
 pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 300 -Log $env:TEMP\speed.txt -Run "$bench clean $tree"
 pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 300 -Log $env:TEMP\speed.txt -Run "$bench clean $entries"
+```
+
+Searching, C# beside Rust, on made-up names without a disk:
+
+```
+pwsh -NoProfile -File .claude/hidden.ps1 -TimeoutSeconds 3000 -Log $env:TEMP\speed.txt -Run "$bench speed search 1000000 5"
 ```
 
 Anywhere else, the same without the hidden script: `dotnet run -c Release --project src/OddExplorer.Bench -- speed names 1000000`.
@@ -396,7 +485,8 @@ than the tree has, and then its time must not be used.
 - No other program is measured yet.
 - The move of the engine to Rust starts from these numbers. Every part that moves gets its rows here: C# and
   Rust in turns, and which one was kept. Reading folders has moved. The index in memory and on disk is finished in
-  Rust and measured, but not used by the app until searching and ranking have moved too. Those are still C#.
-- The rows of part 2 are from a computer that was fully busy. They have to be taken again when it is quiet.
+  Rust and measured, and so are searching and ranking. The app still uses C# for both: the switch is next.
+- The rows of part 2 and part 3 are from a computer that was fully busy. They have to be taken again when it is
+  quiet, most of all the key press, where C# and Rust are close.
 - The C# way of reading folders is still in the code, for programs that start without the Rust library beside
   them. It goes when the apps bring the library too.

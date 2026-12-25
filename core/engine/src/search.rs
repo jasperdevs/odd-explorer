@@ -10,10 +10,14 @@ use crate::fold;
 use crate::fold_table::{LETTERS, NUMBERS};
 use crate::index::{DELETED, FOLDER, Index, ROOT};
 use memchr::memmem::Finder;
+use odd_border::Crew;
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering as Atomic};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering as Atomic};
 use std::sync::{Arc, Mutex, PoisonError};
+
+/// The threads that search beside the one that asks.
+static THREADS: Crew = Crew::new();
 
 /// Points that every exact hit has ahead of every hit with a typing mistake.
 const EXACT: i32 = 1_000_000;
@@ -488,14 +492,16 @@ impl<'a> Pass<'a> {
         if workers == 1 {
             return Some(vec![work()?]);
         }
-        std::thread::scope(|scope| {
-            let others: Vec<_> = (1..workers).map(|_| scope.spawn(work)).collect();
-            let mine = work();
-            let mut bests = vec![mine];
-            // A thread that ended with a panic counts as stopped: the search gives nothing rather than half.
-            bests.extend(others.into_iter().map(|other| other.join().ok().flatten()));
-            bests.into_iter().collect()
-        })
+        // The threads wait between searches (see `Crew`): starting them anew each time took about as long as a
+        // search for a common word.
+        let bests = Mutex::new(Vec::with_capacity(workers));
+        let stopped = AtomicBool::new(false);
+        let whole = THREADS.run(workers - 1, &|| match work() {
+            Some(best) => bests.lock().unwrap_or_else(PoisonError::into_inner).push(best),
+            None => stopped.store(true, Atomic::Relaxed),
+        });
+        // A thread that ended with a panic counts as stopped: the search gives nothing rather than half.
+        (whole && !stopped.load(Atomic::Relaxed)).then(|| bests.into_inner().unwrap_or_else(PoisonError::into_inner))
     }
 
     fn exact(&self, from: usize, to: usize, best: &mut Best, order: &Order) {

@@ -1,28 +1,30 @@
-20261225-162658
-key Escape
-click 700 700
-press 1275 130
-wait 100
-release 1275 130
-key Escape
-wait 500
+20261225-162736
+click 159 130
+wait 700
+wait 1
 click 1275 130
-key Escape
-wait 500
-press 1140 130
-release 1140 130
-key Escape
-wait 500
-click 1140 130
-key Escape
-wait 500
-click 1241 130
 wait 500
 wait 500
-click 1241 130
-wait 500
-wait 500
-click 1207 130
-wait 1500
-click 1174 130
-wait 500
+wait 1
+move 1274 128
+move 1276 130
+wait 700
+click 1276 130
+wait 700
+wait 1
+click 1276 130
+wait 700
+click 1276 130
+wait 700
+click 1200 700
+wait 700
+click 1241 124
+wait 700
+wait 1
+move 1241 135
+wait 300
+click 1241 136
+click 1241 136
+wait 700
+click 1241 136
+wait 700

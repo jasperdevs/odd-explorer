@@ -587,7 +587,7 @@ internal sealed class Scenes(string program, string files, string result, Record
         Key("pasted", "ctrl+v");
         Thread.Sleep(2500);
         // The panel is at the right and bottom, above the line with the numbers.
-        Click("canceled in the panel", -44, -92);
+        Click("canceled in the panel", -48, -125);
         Calm(8000, 1500);
         Key("the part undone", "ctrl+z");
         Calm(20000, 2000);

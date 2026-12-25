@@ -1,15 +1,15 @@
-20261225-122856
+20261225-122921
+click 1250 663
+press 430 233
+move 440 300
+move 440 489
 key Esc
-key Ctrl+L
-type C:\Users\runneradmin\Files
-key Enter
+release 440 489
+shell (Get-ChildItem).Name -join ', '
+click 420 201
+drag 1299 785 300 250
+wait 500
+click 260 200
 wait 300
-click 420 457
-key Ctrl+C
-double 420 457
-wait 300
-key Ctrl+V
-wait 700
-key Ctrl+Z
-key Alt+Up
-wait 300
+double 500 85
+wait 1200

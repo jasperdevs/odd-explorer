@@ -59,6 +59,8 @@ internal sealed class StoredStep
     public bool WasBack;
     /// <summary>Something was deleted for good, or that had begun.</summary>
     public bool HasFinal;
+    /// <summary>See Job.</summary>
+    public bool TakesOver;
 }
 
 /// <summary>
@@ -77,7 +79,7 @@ internal sealed class Journal : IDisposable
     public string Token { get; } = Parts.NewToken();
     public string Path { get; }
 
-    public Journal(string folder, JobKind kind, JobKind original, bool forRedo, IReadOnlyList<Item> work, string? undoes, Func<bool>? isCut = null, string session = "")
+    public Journal(string folder, JobKind kind, JobKind original, bool forRedo, IReadOnlyList<Item> work, string? undoes, Func<bool>? isCut = null, string session = "", bool takesOver = false)
     {
         _isCut = isCut;
         Path = System.IO.Path.Combine(folder, $"{NextNumber()}-{Token}-{session}.job");
@@ -86,6 +88,7 @@ internal sealed class Journal : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         Line("H", "1", kind.ToString(), original.ToString(), forRedo ? "1" : "0", DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture), undoes ?? "");
         foreach (var item in work) Line("W", item.Source, item.ToFolder ?? "", item.Name ?? "");
+        if (takesOver) Line("Q");
         Write();
         Parts.Begin(Token);
     }
@@ -194,6 +197,9 @@ internal sealed class Journal : IDisposable
     public void AboutToDelete(string path) { Line("F", path); Write(); }
     /// <summary>Out of the trash, to a name that is free.</summary>
     public void AboutToRestore(string item, string to, Info info) { Line("G", item, to, info.Size + " " + info.Modified); Write(); }
+    /// <summary>A folder with a strange name is about to be made, for what comes out of the archive.</summary>
+    public void Stage(string folder, string archive) { _kept.Add(folder); Line("S", folder, archive); Flush(); }
+    public void Unstaged(string folder) { _kept.Remove(folder); Line("s", folder); Write(); }
     public void AboutToTrash(string path) { Line("T", path); Write(); }
     /// <summary>A new folder at the target, or one that may be merged into.</summary>
     public void Folder(string from, string to, bool isNew, bool top) { Line("B", from, to, isNew ? "1" : "0", top ? "1" : "0"); Write(); }
@@ -241,6 +247,7 @@ internal sealed class Journal : IDisposable
         if (isCut) foreach (var (path2, isNew) in step.Folders) text.Append(Encode("M", path2, isNew ? "1" : "0"));
         foreach (var done in step.Actions) text.Append(Encode(Fields(done)));
         if (step.HasFinal) text.Append(Encode("L"));
+        if (isCut && step.TakesOver) text.Append(Encode("Q"));
         text.Append(Encode("E"));
         shelf.Write(path, text.ToString());
         step.File = path;
@@ -294,6 +301,7 @@ internal sealed class Journal : IDisposable
                     case "M": step.Folders[f[1]] = f[2] == "1"; break;
                     case "A": step.Actions.Add(ToDone(f)); break;
                     case "L": step.HasFinal = true; break;
+                    case "Q": step.TakesOver = true; break;
                 }
             return step;
         }

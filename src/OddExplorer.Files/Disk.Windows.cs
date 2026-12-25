@@ -575,6 +575,16 @@ internal sealed unsafe class WindowsDisk : Disk
 
     public override string? LinkText(string path) => LinkTarget(path, out _);
 
+    private const string Zone = ":Zone.Identifier";
+    public override byte[]? Origin(string path)
+    {
+        try { return File.ReadAllBytes(Paths.Raw(path) + Zone) is { Length: > 0 and < 65536 } note ? note : null; } catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException) { return null; }
+    }
+    public override void MarkOrigin(string path, byte[] note)
+    {
+        try { File.WriteAllBytes(Paths.Raw(path) + Zone, note); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException) { }   // FAT has no place for it
+    }
+
     public override Part Create(string path, Source? like = null, bool plain = false)
     {
         uint attributes = plain ? Archive : Win.Hidden | NotIndexed;

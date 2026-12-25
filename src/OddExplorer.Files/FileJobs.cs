@@ -127,6 +127,27 @@ public sealed class FileJobs : IAsyncDisposable
 
     public Job Copy(IReadOnlyList<string> sources, string toFolder, JobOptions? options = null) => Start(JobKind.Copy, Into(sources, toFolder), options);
     public Job Move(IReadOnlyList<string> sources, string toFolder, JobOptions? options = null) => Start(JobKind.Move, Into(sources, toFolder), options);
+    /// <summary>
+    /// For files that the app itself has just written into a hidden folder in <paramref name="toFolder"/>, because another program gave their content.
+    /// They get their place by a new name, not by a second copy. For everybody it is a Copy: the same questions, and Undo takes them away again.
+    /// What is left out stays where it is, and so does the hidden folder: they are the caller's.
+    /// </summary>
+    public Job Arrive(IReadOnlyList<string> staged, string toFolder, JobOptions? options = null) =>
+        Start(new Job(this, JobKind.Copy, Into(staged, toFolder), options ?? new JobOptions()) { TakesOver = true });
+    /// <summary>All of them into one new ZIP file. When the name is taken it becomes "Name (2).zip": see Results.</summary>
+    /// <param name="name">With ".zip".</param>
+    public Job Compress(IReadOnlyList<string> sources, string toFolder, string name)
+    {
+        string folder = NewItem(toFolder, name).ToFolder!;
+        return Start(JobKind.Compress, [.. sources.Select(s => new Item(Paths.Full(s), folder, name))]);
+    }
+    /// <summary>
+    /// Everything in these ZIP files, each into a new folder with its name; when there is only one thing in it, that alone. A name that is taken
+    /// becomes "Name (2)", unless the options say something else.
+    /// </summary>
+    /// <param name="toFolder">null: beside the ZIP file.</param>
+    public Job Extract(IReadOnlyList<string> archives, string? toFolder = null, JobOptions? options = null) =>
+        Start(JobKind.Extract, [.. archives.Select(NoRoot).Select(a => new Item(a, toFolder == null ? Paths.Parent(a) : Paths.Full(toFolder)))], options);
     /// <summary>A copy beside itself: "Name (2).txt".</summary>
     public Job Duplicate(IReadOnlyList<string> sources) => Start(JobKind.Copy, [.. sources.Select(s => Paths.Full(s)).Select(s => new Item(s, Paths.Parent(s) ?? throw new ArgumentException("A drive has no place beside itself.")))]);
     /// <summary>To the trash. <paramref name="forever"/>: for good, after a question (QuestionKind.DeleteForever).</summary>
@@ -219,10 +240,11 @@ public sealed class FileJobs : IAsyncDisposable
             // Only what is left of this very step, never the one below it.
             return TakeStep(job.Kind, job.Step.Name) ?? job;
         }
-        var work = job.Problems.Where(p => p.Again != null).Select(p => p.Again!).Concat(job.NotDone).Distinct().ToList();
+        // What failed in an archive fails again by itself. A new try is all of it once more, under a new name.
+        var work = job.Kind is JobKind.Compress or JobKind.Extract ? job.Work : job.Problems.Where(p => p.Again != null).Select(p => p.Again!).Concat(job.NotDone).Distinct().ToList();
         return Start(new Job(this, job.Kind, work, job.Options)
         {
-            Confirmed = job.Confirmed, SameIsArrived = true, Accepted = job.Accepted, Arrived = job.Arrived, EmptyFolders = [.. job.EmptyFolders], NewContent = job.NewContent,
+            Confirmed = job.Confirmed, SameIsArrived = true, Accepted = job.Accepted, Arrived = job.Arrived, EmptyFolders = [.. job.EmptyFolders], NewContent = job.NewContent, TakesOver = job.TakesOver,
         });
     }
 
@@ -311,7 +333,10 @@ public sealed class FileJobs : IAsyncDisposable
             if (one.What == Did.Carried) places[one.Path] = one.Other!; else if (one is { What: Did.Made, From: { } from }) places[from] = one.Path;
         for (int i = 0; i < left.Count; i++)
             if (places.TryGetValue(left[i].Source, out string? place)) left[i] = left[i] with { ToFolder = Paths.Parent(place), Name = Paths.Name(place) };
-        return Start(new Job(this, step.Kind, left, new JobOptions()) { SameIsArrived = true, Accepted = step.Folders, Arrived = Targets(step.Actions), Before = step.Actions, Continues = step });
+        if (step.Kind == JobKind.Compress && step.Actions.Count > 0) left = [];
+        // One that came out completely is there under one name.
+        if (step.Kind == JobKind.Extract) left = [.. step.Work.Where(w => w.Name != null || !step.Actions.Any(a => a.What == Did.Made && a.From == w.Source))];
+        return Start(new Job(this, step.Kind, left, new JobOptions()) { SameIsArrived = true, Accepted = step.Folders, Arrived = Targets(step.Actions), Before = step.Actions, Continues = step, TakesOver = step.TakesOver });
     }
 
     private static HashSet<string> Targets(IEnumerable<Done> actions) => [.. actions.Where(a => a.What is Did.Made or Did.Carried).Select(a => a.Other ?? a.Path)];
@@ -546,7 +571,7 @@ public sealed class FileJobs : IAsyncDisposable
         if (worker == null && job.Continues?.File is { } old) { _shelf.Release(old); return true; }   // as if nobody had touched it
         var step = new StoredStep
         {
-            Kind = job.Kind, Work = job.NotDone, Actions = worker?.Actions ?? [], Folders = job.Accepted, HasFinal = worker?.HasFinal == true,
+            Kind = job.Kind, Work = job.NotDone, Actions = worker?.Actions ?? [], Folders = job.Accepted, HasFinal = worker?.HasFinal == true, TakesOver = job.TakesOver,
             StartedUtc = Options.Clock.GetUtcNow().UtcDateTime, Count = Math.Max(1, job.Work.Count), FirstName = Paths.Name(job.Work[0].Source),
         };
         try { Journal.Save(_shelf, Path.Combine(_shelf.Folder, Path.ChangeExtension(NewName(token), ".cut")), step); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
@@ -654,7 +679,7 @@ public sealed class FileJobs : IAsyncDisposable
                 Changing(() => _shelf.Delete(step.File));
                 throw new StoppedException();
             }
-            Journal Begin() => new(Options.JournalFolder, job.Kind, job.Step?.Kind ?? job.Kind, job.Kind == JobKind.Undo, job.Work, job.Step?.File == null ? null : job.Step.Name, Options.IsCut, _shelf.Session);
+            Journal Begin() => new(Options.JournalFolder, job.Kind, job.Step?.Kind ?? job.Kind, job.Kind == JobKind.Undo, job.Work, job.Step?.File == null ? null : job.Step.Name, Options.IsCut, _shelf.Session, job.TakesOver);
             // Elsewhere a file is there for a moment before it is held, and somebody could take the job for a dead one.
             journal = OperatingSystem.IsWindows() ? Begin() : Changing(Begin);
             if (job.Step != null) journal.Undoing(job.Step.Actions.Count);

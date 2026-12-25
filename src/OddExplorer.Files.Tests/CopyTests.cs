@@ -4,6 +4,59 @@ namespace OddExplorer.Files.Tests;
 
 public class CopyTests
 {
+    /// <summary>What a mail program gave was written into a hidden folder of the target already. It is not copied a second time.</summary>
+    [Fact]
+    public void What_arrived_only_gets_its_name()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        var when = new DateTime(2021, 2, 3, 4, 5, 6, DateTimeKind.Utc);
+        temp.File("to/.x/mail", "mail", when); temp.File("to/.x/taken", "new"); temp.File("to/.x/no", "not this"); temp.File("to/.x/d/in/deep", "deep"); temp.File("to/.x/m/one", "1"); temp.File("to/.x/m/two", "2");
+        temp.File("to/taken", "old"); temp.File("to/no", "mine"); temp.File("to/m/one", "old 1");
+        var before = bench.Tree();
+        var id = Disk.Real.Look(temp["to/.x/mail"])!.Value;
+        var opened = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        bench.Disk.Fault = (step, path) => { if (step is "open" or "create" or "clone") opened.Enqueue(path); return null; };
+        var job = bench.Jobs.Arrive([.. new[] { "mail", "taken", "no", "d", "m" }.Select(n => temp["to/.x/" + n])], temp["to"]);
+        bench.Fine(job, q => q.Kind == QuestionKind.FolderExists ? Choice.Merge : Path.GetFileName(q.SourcePath) switch { "taken" => Choice.KeepBoth, "no" => Choice.Skip, _ => Choice.Replace });
+        bench.Disk.Fault = null;
+        Assert.DoesNotContain(opened, path => path.EndsWith("mail") || path.EndsWith("deep"));   // the others are compared for the question
+        Assert.Equal(JobKind.Copy, job.Kind);
+        Assert.Equal(4, bench.Asked.Count);
+        Assert.True(Disk.Real.Look(temp["to/mail"])!.Value.IsSameFile(id));
+        Assert.Equal(("mail", when), (temp.Text("to/mail"), File.GetLastWriteTimeUtc(temp["to/mail"])));
+        Assert.Equal(("old", "new", "mine", "deep", "1", "2"), (temp.Text("to/taken"), temp.Text("to/taken (2)"), temp.Text("to/no"), temp.Text("to/d/in/deep"), temp.Text("to/m/one"), temp.Text("to/m/two")));
+        Assert.Equal(["no"], temp.Names("to/.x"));   // the caller's
+        Directory.Delete(temp["to/.x"], true);
+        var after = bench.Tree();
+
+        // Undo takes them away and brings back what was replaced; the hidden folder is not missed. Also after a new start, and there and back.
+        bench.Restart();
+        Assert.Equal((JobKind.Copy, 5, "mail"), (bench.Jobs.NextUndo!.Kind, bench.Jobs.NextUndo.Count, bench.Jobs.NextUndo.FirstName));
+        for (int i = 0; i < 2; i++)
+        {
+            bench.Fine(bench.Jobs.Undo());
+            Assert.Equal(before.Where(f => !f.Key.Contains("/.x")), bench.Tree());
+            bench.Fine(bench.Jobs.Redo());
+            Assert.Equal(after, bench.Tree());
+        }
+        // One that was changed since stays, as with any copy.
+        temp.File("to/mail", "with my notes");
+        Assert.Equal(ProblemKind.Changed, Assert.Single(bench.Run(bench.Jobs.Undo()!).Problems).Kind);
+        Assert.Equal("with my notes", temp.Text("to/mail"));
+    }
+
+    [Fact]
+    public void What_arrived_on_another_drive_is_copied()
+    {
+        using var bench = new Bench();
+        var temp = bench.Temp;
+        string drive = bench.Drive("drive");
+        temp.File("x/a", "A"); temp.File("x/d/b", "B");
+        bench.Fine(bench.Jobs.Arrive([temp["x/a"], temp["x/d"]], drive));
+        Assert.Equal(("A", "B", "A"), (temp.Text("drive/a"), temp.Text("drive/d/b"), temp.Text("x/a")));
+    }
+
     private static readonly DateTime When = new(2020, 2, 3, 4, 5, 6, DateTimeKind.Utc);
 
     private static byte[] Noise(int size, int seed = 1) { var data = new byte[size]; new Random(seed).NextBytes(data); return data; }

@@ -41,9 +41,10 @@ public static class Names
     /// <summary>The name itself when it is free, else "Name (2).txt", "archive (2).tar.gz". A folder has no extension: "v1.2 (2)".</summary>
     public static string Free(string folder, string name, bool isFolder) => Free(Disk.Real, Paths.Full(folder), name, isFolder, null);
 
-    internal static string Free(Disk disk, string folder, string name, bool isFolder, Func<string, bool>? taken)
+    /// <param name="disk">null: only what "taken" says counts.</param>
+    internal static string Free(Disk? disk, string folder, string name, bool isFolder, Func<string, bool>? taken)
     {
-        bool Taken(string candidate) => taken?.Invoke(candidate) == true || Exists(disk, Paths.Join(folder, candidate));
+        bool Taken(string candidate) => taken?.Invoke(candidate) == true || disk != null && Exists(disk, Paths.Join(folder, candidate));
         if (!Taken(name)) return name;
         string extension = isFolder ? "" : Extension(name), start = name[..^extension.Length];
         int number = 2;
@@ -61,7 +62,7 @@ public static class Names
             if (all?.Contains(Paths.Fold(candidate)) == true) continue;
             if (!Taken(candidate)) return candidate;
             // After some tries one look at the whole folder is cheaper than a question for each number.
-            if (all == null && number > 40)
+            if (disk != null && all == null && number > 40)
             {
                 all = [];
                 try { disk.List(folder, e => all.Add(Paths.Fold(e.Name))); } catch (DiskException) { }

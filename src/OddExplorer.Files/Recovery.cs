@@ -40,17 +40,25 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines)
         var folders = new List<(string From, string To)>();
         var deleted = new List<string>();
         var restored = new List<(string Item, string To, string As)>();
+        var staged = new Dictionary<string, string>();
         string folder = "", sourceFolder = "";
         foreach (string[] f in lines)
             switch (f[0])
             {
                 case "W": Step.Work.Add(Journal.ToItem(f)); break;
+                case "Q": Step.TakesOver = true; break;
                 case "D": (folder, sourceFolder) = (f[1], f[2]); break;
-                case "P": parts.Add(new HalfCopy(Paths.Join(folder, f[1]), Paths.Join(sourceFolder, f[2]), Paths.Join(folder, f[3]), f[4] == "1")); break;
+                case "P":
+                    string here = Paths.Join(folder, f[1]);
+                    parts.RemoveAll(p => p.At == here);   // it got another name to go to
+                    parts.Add(new HalfCopy(here, Paths.Join(sourceFolder, f[2]), Paths.Join(folder, f[3]), f[4] == "1"));
+                    break;
                 case "R": replacing.Add(f[1]); break;
                 case "Z": emptied.Add(f[1]); break;
                 case "K": wasKept.Add(f[1]); kept[f[1]] = (f[2], f[3], Step.Actions.Count, f[4]); break;
                 case "k": kept.Remove(f[1]); break;
+                case "S": staged[f[1]] = f[2]; break;
+                case "s": staged.Remove(f[1]); break;
                 case "I": moves.Add((f[1] == "r", f[2], f[3])); break;
                 case "T": trashed.Add(f[1]); break;
                 case "F": deleted.Add(f[1]); break;
@@ -67,7 +75,7 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines)
                 case "U": int index = int.Parse(f[1], CultureInfo.InvariantCulture); Undone.Add(index); undoneBy[Step.Actions.Count - 1] = index; break;
             }
         if (DateTime.UtcNow - Step.StartedUtc < TimeSpan.FromDays(60)
-            && parts.Select(p => Paths.Parent(p.At)!).Concat(kept.Keys.Select(k => Paths.Parent(k)!)).Distinct().Any(IsAway)) return false;
+            && parts.Select(p => Paths.Parent(p.At)!).Concat(kept.Keys.Concat(staged.Keys).Select(k => Paths.Parent(k)!)).Distinct().Any(IsAway)) return false;
 
         // A circle of names that was cut in the middle: the others have moved up already, and both names of the one that stands aside are taken.
         // They go back, the last one first, until its own name is free again.
@@ -99,8 +107,8 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines)
 
         // Before the names that were kept free for a moment are filled again.
         foreach (var (rename, from, to) in moves)
-            if (!wasKept.Contains(from) && !renamed.Contains((from, to)) && Look(from) == null && Look(to) != null)
-                Did(new Done(rename ? Files.Did.Renamed : Files.Did.Moved, from, to));
+            if (!wasKept.Contains(from) && !renamed.Contains((from, to)) && !known.Contains(to) && Look(from) == null && Look(to) != null)
+                Did(Step.TakesOver || running == JobKind.Extract ? new Done(Files.Did.Made, to, null, Digest.Of(disk, to) ?? default, From: staged.FirstOrDefault(s => Paths.IsInside(from, s.Key)).Value ?? from) : new Done(rename ? Files.Did.Renamed : Files.Did.Moved, from, to));
 
         foreach (var (at, (original, final, _, replaced)) in kept)
         {
@@ -118,6 +126,14 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines)
             if (to != original) Did(new Done(Files.Did.Renamed, original, to));
         }
 
+        foreach (var (at, archive) in staged)
+        {
+            if (Look(at) == null) continue;
+            // All of it is still in the archive. If that is gone, it may be all there is, and has to be seen.
+            if (Look(archive) != null) FreedesktopTrash.Wipe(disk, at);
+            else disk.Rename(at, Paths.Join(Paths.Parent(at)!, Names.Free(disk, Paths.Parent(at)!, Paths.Name(archive) + " files", true, null)));
+        }
+
         foreach (var part in parts)
         {
             if (Look(part.At) is { } half)
@@ -127,7 +143,7 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines)
                 else
                 {
                     // When the original is gone, whoever took it, this may be all there is.
-                    if (running == JobKind.New || Look(part.Source) != null) disk.DeleteFile(part.At, half);
+                    if (running is JobKind.New or JobKind.Compress || Look(part.Source) != null) disk.DeleteFile(part.At, half);
                     continue;   // it never got its name, so what has that name is not from this job
                 }
             }
@@ -135,7 +151,7 @@ internal sealed class Recovery(Disk disk, ITrash trash, List<string[]> lines)
             if (OnlyLeftovers || known.Contains(part.Target) || IsBelow(part.Target, newFolders)) continue;
             if (Look(part.Target) is not { } there) continue;
             var source = Look(part.Source);
-            if (running is not (JobKind.New or JobKind.Link) && source is { } s && (s.Size != there.Size || Math.Abs(s.Modified - there.Modified) > 2 * TimeSpan.TicksPerSecond)) continue;   // not from this job
+            if (running is not (JobKind.New or JobKind.Link or JobKind.Compress) && source is { } s && (s.Size != there.Size || Math.Abs(s.Modified - there.Modified) > 2 * TimeSpan.TicksPerSecond)) continue;   // not from this job
             var digest = Digest.Of(disk, part.Target)!.Value;
             Did(carries ? new Done(Files.Did.Carried, part.Source, part.Target, digest) : new Done(Files.Did.Made, part.Target, null, digest, From: part.Source));
         }

@@ -60,7 +60,7 @@ internal sealed class Arrival
 
 /// <summary>
 /// Everything that is let go or pasted without being a file on a disk. First it goes into a hidden folder in the target, and when
-/// it is complete, a normal copy brings it to its name: that asks before it replaces something, and can be undone.
+/// it is complete, a job gives it its name: that asks before it replaces something like any copy, and can be undone.
 /// </summary>
 /// <param name="notes">A folder of the app. It has a note about each hidden folder, so that the next start can clean up after a crash.</param>
 internal sealed class Arrivals(FileJobs jobs, string notes) : IDisposable
@@ -150,7 +150,7 @@ internal sealed class Arrivals(FileJobs jobs, string notes) : IDisposable
             if (!arrival.IsCanceled && arrival.Folder.Results is { Count: > 0 } results && !_isClosed)
             {
                 Follow();
-                arrival.Job = jobs.Copy(results, folder, options);
+                arrival.Job = jobs.Arrive(results, folder, options);
                 if (!_isLeaving)
                     arrived(arrival.Job);
                 arrival.Job.Completion.ContinueWith(_ => TidyUp(), TaskScheduler.Default);

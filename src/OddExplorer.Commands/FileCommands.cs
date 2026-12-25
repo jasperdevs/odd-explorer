@@ -307,6 +307,8 @@ internal sealed class FileCommands(Home home)
     private async Task NewAsync(Run run, bool isFolder)
     {
         ReadOnlyMemory<byte> content = default;
+        if (!isFolder && run.Has("--template") && run.Has("--from"))
+            throw new Mistake("--from and --template both say what is in it. Take one of them.");
         if (!isFolder && run.Value("--from") is { } from)
         {
             var memory = new MemoryStream();
@@ -315,9 +317,7 @@ internal sealed class FileCommands(Home home)
             content = memory.ToArray();
         }
 
-        IReadOnlyList<Shell.NewFileKind>? kinds = null;
-        if (!isFolder && run.Has("--template"))
-            kinds = run.Has("--from") ? throw new Mistake("--from and --template both say what is in it. Take one of them.") : Shell.NewFiles.Kinds();
+        var kinds = !isFolder && run.Has("--template") ? Shell.NewFiles.Kinds() : null;
         await using var jobs = home.Jobs();
         foreach (string typed in run.Words)
         {

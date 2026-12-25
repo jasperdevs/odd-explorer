@@ -67,7 +67,7 @@ internal sealed partial class Worker
         _move = move;
         // Undo comes here several times. An old file may be back by then under a name that was emptied before, and must not be taken for the original.
         _arrived.Clear(); _touched.Clear(); _trees.Clear(); _made.Clear(); _folderConflicts = 0; _fileConflicts = -1;
-        var items = move ? TopOnly(work) : [.. work.Distinct()];
+        var items = move || TakesOver ? TopOnly(work) : [.. work.Distinct()];
         job.Items = items.Count;
         if (items.Count == 0) return;
         _forFiles = job.Options.IfExists is Choice.Merge or Choice.Continue or Choice.Cancel ? null : job.Options.IfExists;
@@ -77,6 +77,7 @@ internal sealed partial class Worker
         RememberDrives(Paths.Parent(items[0].Source), items[0].ToFolder);
         job.SetState(JobState.Running);
         _rest = items;
+        if (TakesOver) SettleStaged(items);
 
         // What stays on its drive is only renamed, and does not wait for anything.
         var slow = new List<(Item Item, Info Info)>();
@@ -93,7 +94,7 @@ internal sealed partial class Worker
                 var folder = _disk.LookThrough(item.ToFolder!) ?? throw new DiskException(ProblemKind.Gone, 0, item.ToFolder!);
                 if (!folder.Entry.IsFolder) throw new DiskException(ProblemKind.KindDiffers, 0, item.ToFolder!);
                 if (info.Entry.IsRealFolder && IsInto(info, item.Source, item.ToFolder!)) throw new DiskException(ProblemKind.IntoItself, 0, item.Source);
-                if (!move || info.Volume != folder.Volume || info.Volume == 0) { slow.Add((item, info)); continue; }
+                if (!move && !TakesOver || info.Volume != folder.Volume || info.Volume == 0) { slow.Add((item, info)); continue; }
                 MoveInside(item.Source, info, item.ToFolder!, item.Name ?? Paths.Name(item.Source), item, slow, true);
             }
             catch (IOException e) { Fail(e, item.Source, item); }
@@ -104,6 +105,24 @@ internal sealed partial class Worker
         foreach (string left in job.EmptyFolders)
             try { if (_disk.Look(left) is { Entry.IsRealFolder: true }) RemoveEmptied(left); } catch (DiskException) { }
         _rest = [];
+    }
+
+    /// <summary>Whoever wrote them did not wait for the disk. Without that the power could fail after a file has its name and before it has its content.</summary>
+    private void SettleStaged(List<Item> items)
+    {
+        var files = new List<string>();
+        void Add(string path, Entry entry)
+        {
+            if (entry.IsRealFolder) _disk.List(path, child => Add(Paths.Join(path, child.Name), child), job.Token);
+            else if (!entry.IsLink) files.Add(path);
+        }
+        foreach (var item in items) try { if (_disk.Look(item.Source) is { } info) Add(item.Source, info.Entry); } catch (DiskException) { }   // said when it is its turn
+        _crew.Each(files, path =>
+        {
+            job.Check();
+            try { using var file = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, 1); file.Flush(true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // it may not be written to: then the system does it in its own time
+        });
     }
 
     /// <summary>Whether a folder would go into itself: by identity, so that links, capitals and drive letters cannot hide it.</summary>
@@ -271,7 +290,7 @@ internal sealed partial class Worker
         }
         try
         {
-            foreach (var item in _rest.ToList())
+            foreach (var item in _tops ?? [.. _rest])
                 if (TryLook(item.Source) is { } info) Meet(item.Source, info.Entry, Paths.Join(item.ToFolder!, item.Name ?? Paths.Name(item.Source)));
             while (pairs.TryPop(out var pair) && Environment.TickCount64 - began < 1500)
                 _disk.List(pair.From, e => { if (Environment.TickCount64 - began < 1500) Meet(Paths.Join(pair.From, e.Name), e, Paths.Join(pair.To, e.Name)); });
@@ -292,6 +311,10 @@ internal sealed partial class Worker
                 case Way.Leave: job.Progress(1, 0); return;
                 case Way.SamePlace: job.Progress(1, 0); if (top) job.AddResult(source); return;
                 case Way.Merge: MergeInside(source, target, again, slow, top); return;
+                case Way.Arrived when TakesOver:
+                    if (top) job.AddResult(target);
+                    job.Progress(1, 0);
+                    return;
                 case Way.Arrived:
                     // Two files with the same content, one of them too many: the original goes, as at the end of any move.
                     if (!info.Entry.IsLink && _disk.Extras(source) != _disk.Extras(target)) throw new DiskException(ProblemKind.LostParts, 0, source);
@@ -313,7 +336,14 @@ internal sealed partial class Worker
             if (result == Renaming.Exists) continue;
             if (result == Renaming.OtherDrive) { slow.Add((again.Source == source ? again with { Name = way.Name } : new Item(source, folder, way.Name), info)); return; }
             if (away != null) Settle(away.Value);
-            Record(new Done(Did.Moved, source, target));
+            if (TakesOver)
+            {
+                // It is there, also when it cannot be read right now. Undo leaves it alone then.
+                Digest digest = default;
+                try { digest = Digest.Of(_disk, target) ?? default; } catch (DiskException) { }
+                Record(new Done(Did.Made, target, null, digest, From: _staged?.Archive ?? source));
+            }
+            else Record(new Done(Did.Moved, source, target));
             _made.Add(Key(target));
             if (top) job.AddResult(target);
             job.Progress(1, 0);
@@ -337,7 +367,8 @@ internal sealed partial class Worker
             try { MoveInside(path, _disk.Need(path), target, child.Name, retry, slow, false); }
             catch (IOException e) { Fail(e, path, retry); }
         }
-        if (slow.Count > before) _emptied.Add((source, again, false));   // something inside is on another drive: later
+        if (TakesOver) RemoveEmptied(source, false);   // nobody misses it
+        else if (slow.Count > before) _emptied.Add((source, again, false));   // something inside is on another drive: later
         else if (!RemoveEmptied(source)) Leftover.Add(source);
         if (top) job.AddResult(target);
         job.Progress(1, 0);

@@ -46,7 +46,10 @@ internal static unsafe class WindowsActions
 /// <summary>The window "Share" of Windows. https://learn.microsoft.com/windows/apps/develop/ui-input/display-ui-objects</summary>
 internal static class WindowsShare
 {
-    internal static bool IsPossible => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041) && Windows.ApplicationModel.DataTransfer.DataTransferManager.IsSupported();
+    private static bool? s_isPossible;
+
+    /// <summary>Asked once: every menu wants to know it.</summary>
+    internal static bool IsPossible => s_isPossible ??= OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041) && Windows.ApplicationModel.DataTransfer.DataTransferManager.IsSupported();
 
     internal static async Task<bool> ShowAsync(nint window, IReadOnlyList<string> files)
     {

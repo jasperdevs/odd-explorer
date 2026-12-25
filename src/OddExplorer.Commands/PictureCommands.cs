@@ -14,7 +14,7 @@ internal sealed class PictureCommands(Home home)
         Examples = ["rotate photo.jpg", "rotate *.jpg --left"],
     };
 
-    public Command Print => new("print FILE...", OperatingSystem.IsLinux() ? "Prints files on the usual printer." : "Prints files with the app that opens them.", PrintAsync)
+    public Command Print => new("print FILE...", "Prints files. On Linux on the usual printer, elsewhere with the app of each.", PrintAsync)
     {
         Options = [Option.DryRun, Option.FilesFrom, Option.Json, Option.Quiet],
         Examples = ["print report.pdf"],

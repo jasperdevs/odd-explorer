@@ -10,6 +10,10 @@ public enum JobKind
     DeleteForever, Rename, New, Link, Undo, Redo,
     /// <summary>Out of the trash, to where it was.</summary>
     Restore,
+    /// <summary>Into a new ZIP file.</summary>
+    Compress,
+    /// <summary>Out of a ZIP file.</summary>
+    Extract,
 }
 
 public enum JobState
@@ -200,6 +204,8 @@ public sealed class Job
     /// <summary>What an interrupted run had done already, so that Undo covers both.</summary>
     internal List<Done> Before { get; init; } = [];
     internal ReadOnlyMemory<byte>? NewContent { get; init; }
+    /// <summary>A copy whose sources are only there for it: they are moved, and count as new. See FileJobs.Arrive.</summary>
+    internal bool TakesOver { get; init; }
     /// <summary>For Undo and Redo: the step that is taken back.</summary>
     internal StoredStep? Step { get; set; }
     /// <summary>Undo or Redo. Its Step can still be missing: see FileJobs.Choose.</summary>

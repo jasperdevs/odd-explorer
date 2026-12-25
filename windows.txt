@@ -1,11 +1,11 @@
-20261225-120851
-shell (Get-ChildItem Target).Name -join ', '
-wheel 700 500 3
-click 420 632
+20261225-120917
 press 430 632
 move 440 560
-move 420 265
+move 440 219
 wait 700
-release 420 265
-wait 300
+release 440 219
+wait 500
 key Ctrl+Z
+wait 300
+drag 430 600 440 219 Ctrl
+drag 430 569 440 219 Right

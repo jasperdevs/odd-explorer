@@ -1,9 +1,8 @@
-20261225-121230
-key Delete
-wait 500
-click 210 463
-wait 1000
+20261225-121256
 right 420 233
+click 480 253
+right 420 201
+click 475 285
+wait 600
 key Esc
-key Esc
-key Delete
+key Ctrl+Z

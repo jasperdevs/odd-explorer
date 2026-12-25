@@ -1,29 +1,25 @@
-20261225-192352
+20261225-192448
+key Escape
+wait 300
 key Ctrl+L
 type %USERPROFILE%\Files\Words
 key Enter
-wait 900
-press 470 426
-move 480 400
-move 480 332
-wait 900
-release 480 332
+key Ctrl+T
+key Ctrl+L
+type %USERPROFILE%\Files\Target
+key Enter
+wait 800
+shell rm Target/*
+key Ctrl+Shift+Tab
+wait 700
+press 420 426
+move 430 410
+move 470 90
+wait 400
+wait 1200
+release 470 90
+wait 1200
+key Ctrl+Z
+wait 1200
+key F9
 wait 1500
-shell tar -tf "Words/note3 (2).zip"; ls Words -Name
-key Ctrl+Z
-wait 1000
-press 470 426
-move 480 440
-move 223 302
-wait 800
-key Escape
-wait 600
-release 223 302
-wait 800
-drag 470 426 223 302
-wait 1200
-key Ctrl+Z
-wait 800
-drag 470 426 223 302 Ctrl
-wait 1200
-shell ls ~/Documents -Name; ls Words -Name

@@ -1,25 +1,43 @@
-20261225-171723
-key Ctrl+W
-key Ctrl+,
-wait 900
-click 1033 371
-wait 1200
-type /home/runner/Files/Kinds/
-wait 700
-click 1130 843
+20261225-171811
+shell pkill -9 -x OddExplorer; sleep 1
+start
 wait 1500
-wait 1
+key Ctrl+L
+type /home/runner/Files/Kinds
+key Enter
+wait 500
+click 700 360
+key F3
 key Escape
-key Super+Shift+F
-type lighthouse
-wait 1200
-key Ctrl+A
-type beach 15
-wait 900
-key Ctrl+Enter
-wait 1500
-wait 1
+key F4
+wait 200
+key Escape
+key F6
+key F6
+key Escape
+key F11
+wait 500
+key F11
+wait 500
+key Alt+D
+key Escape
+click 700 360
+key Shift+F10
+wait 400
+key Escape
+key Apps
+wait 300
+key Escape
+key Ctrl+Home
 key Alt+Enter
 wait 900
 key Escape
+key Backspace
 wait 300
+key Alt+Left
+key Alt+Right
+key Ctrl+H
+key Ctrl+D
+key Ctrl+Shift+C
+key Ctrl+N
+wait 1200

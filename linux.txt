@@ -1,11 +1,23 @@
-20261225-163754
+20261225-163833
+shell mkdir -p Big/src Big/dst; head -c 6G /dev/urandom > Big/src/movie.bin; for i in $(seq 200); do echo small $i > Big/src/s$i.txt; done; sha1sum Big/src/movie.bin; stat -c %s Big/src/movie.bin
+key Ctrl+L
+type /home/runner/Files/Big/src
 key Enter
-wait 900
-click 433 524
-click 855 569
-wait 500
-wait 900
-shell grep -r . C
-key Ctrl+Z
-wait 1200
-shell grep -r . C
+wait 800
+key Ctrl+A
+key Ctrl+C
+key Ctrl+L
+type /home/runner/Files/Big/dst
+key Enter
+wait 800
+key Ctrl+V
+wait 1000
+click 1219 683
+wait 1000
+wait 2000
+shell ls -lA Big/dst | head -6
+click 1219 683
+wait 1000
+click 1251 683
+wait 1500
+shell ls -lA Big/dst | head -6; ls -A Big/dst | wc -l; ls Big/src | wc -l

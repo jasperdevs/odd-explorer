@@ -1,18 +1,34 @@
-20261225-190702
-key Ctrl+Z
-wait 1000
-key Ctrl+Z
-wait 1000
+20261225-190744
 key Ctrl+L
-type %USERPROFILE%\Files\Mixed
+type %USERPROFILE%\Files\Photos
 key Enter
 wait 1500
-click 1140 130
-wait 1000
-key Escape
-click 1174 130
-wait 1000
-key Escape
 right 1000 170
+click 1054 464
+wait 600
+right 1000 170
+click 1054 395
+wait 1000
+drag 1000 170 500 170
+wait 1000
+click 1174 130
+click 1218 374
 wait 1000
 key Escape
+key Escape
+key Ctrl+Shift+2
+wait 1000
+wheel 700 500 3 Ctrl
+wait 1000
+wheel 700 500 6 Ctrl
+wait 1500
+wheel 700 500 -12 Ctrl
+wait 1000
+key Ctrl+Shift+8
+wait 1000
+key Ctrl+Shift+5
+wait 1000
+key Alt+Up
+wait 1000
+key Alt+Left
+wait 1000

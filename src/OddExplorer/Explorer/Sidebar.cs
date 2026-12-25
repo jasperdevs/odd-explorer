@@ -20,6 +20,7 @@ internal sealed partial class Sidebar : Border
     private readonly System.Windows.Threading.DispatcherTimer _spring = new() { Interval = TimeSpan.FromMilliseconds(900) };
     private Location _current = Location.Home;
     private Row? _springsTo;
+    private Spoken? _pressedLine;
     private int _turn;
 
     public Sidebar(Workspace space)
@@ -258,9 +259,14 @@ internal sealed partial class Sidebar : Border
         line.MouseLeave += (_, _) => Paint(made);
         line.GotKeyboardFocus += (_, _) => Paint(made);
         line.LostKeyboardFocus += (_, _) => Paint(made);
+        line.MouseLeftButtonDown += (_, _) => _pressedLine = line;
         line.MouseLeftButtonUp += (_, e) =>
         {
             e.Handled = true;
+            bool beganHere = _pressedLine == line;
+            _pressedLine = null;
+            if (!beganHere)
+                return;
             if (node is not null && e.GetPosition(line).X is var x && x < left + 2 && x > left - 18)
                 Open(node, !node.IsOpen);
             else if (Keyboard.Modifiers == ModifierKeys.Control)

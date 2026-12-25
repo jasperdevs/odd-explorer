@@ -146,19 +146,23 @@ internal sealed class FolderTree : IDisposable
             }
 
             string? note = null;
-            List<Entry> found = [];
+            List<Entry>? found = [];
             try
             {
                 found = await reading;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                note = Pane.WhyNot((ex as FolderException)?.Reason ?? FolderProblem.Other);
+                var reason = (ex as FolderException)?.Reason ?? FolderProblem.Other;
+                note = Pane.WhyNot(reason);
+                // A server that does not answer for a moment comes back, and then everything is still open as it was.
+                if (node.Children is { Count: > 0 } && reason is not (FolderProblem.Gone or FolderProblem.NoAccess or FolderProblem.NotAFolder))
+                    found = null;
             }
 
             if (_isDisposed)
                 return;
-            bool isOther = Put(node, found) || node.Note != note;
+            bool isOther = found is not null && Put(node, found) || node.Note != note;
             node.Note = note;
             again = node.IsReading = node.ReadAgain;
             if (isOther)
@@ -211,6 +215,8 @@ internal sealed class FolderTree : IDisposable
             if (!node.IsOpen)
                 return;
             int before = rows.Count;
+            if (node.Note is { } problem && node.Children is { Count: > 0 })
+                rows.Add(new TreeRow(node, problem));
             foreach (var child in node.Children ?? [])
             {
                 if (child.IsHidden && !_settings.ShowHidden)
@@ -389,7 +395,8 @@ internal sealed class FolderTree : IDisposable
         var open = AllOpen().ToList();
         foreach (var (old, now) in _renamed)
             foreach (var node in open.Where(node => node.Path.Equals(Path.GetDirectoryName(old), Same)))
-                Rename(node, Path.GetFileName(old), Path.GetFileName(now), Path.GetDirectoryName(now)!);
+                if (Rename(node, Path.GetFileName(old), Path.GetFileName(now), Path.GetDirectoryName(now)!))
+                    Tell(node);
         foreach (var node in open.Where(node => _touched.Contains(Path.TrimEndingDirectorySeparator(node.Path))))
             Read(node);
         _renamed.Clear();
@@ -397,10 +404,12 @@ internal sealed class FolderTree : IDisposable
     }
 
     /// <summary>It keeps what is open in it. Its new place in the order comes when the folder is read, right after this.</summary>
-    private static void Rename(TreeNode node, string old, string now, string into)
+    private static bool Rename(TreeNode node, string old, string now, string into)
     {
-        if (node.Path.Equals(into, Same) && node.Children?.Find(child => child.Name == old) is { } child && node.Children.All(other => other.Name != now))
-            child.Name = now;
+        if (!node.Path.Equals(into, Same) || node.Children?.Find(child => child.Name == old) is not { } child || node.Children.Any(other => other.Name == now))
+            return false;
+        child.Name = now;
+        return true;
     }
 
     private void Follow(TreeNode node, FolderChanges changes)
@@ -408,7 +417,8 @@ internal sealed class FolderTree : IDisposable
         if (_isDisposed || !node.IsOpen)
             return;
         foreach (var (old, entry) in changes.Renamed)
-            Rename(node, old, entry.Name, node.Path);
+            if (Rename(node, old, entry.Name, node.Path))
+                Tell(node);
         // Files come and go all the time in some folders, and are nothing for the tree.
         if (changes.ReadAgain || changes.FolderIsGone || changes.Renamed.Count > 0 || changes.Removed.Any(name => node.Children?.Exists(child => child.Name == name) == true)
             || changes.AddedOrChanged.Any(entry => entry.IsFolder && node.Children?.Exists(child => child.Name == entry.Name) != true))

@@ -102,6 +102,9 @@ internal sealed partial class ItemsView : Grid
     public Item? Current => _current is { } item && _chosen.Contains(item) ? item : _chosen.FirstOrDefault();
     public double Place => _scroller.VerticalOffset;
     internal IReadOnlyList<Item> Items => _shown.Items;
+
+    /// <summary>Also what is in closed groups.</summary>
+    internal Arranged Whole => _all;
     internal IEnumerable<ItemCell> Cells => _cells.Values;
 
     /// <summary>Asks for what belongs to an item that can be seen now, such as the size of a folder.</summary>

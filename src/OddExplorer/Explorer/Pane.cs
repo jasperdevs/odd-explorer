@@ -31,6 +31,7 @@ internal sealed class Pane : Grid, IDisposable
     private Visit? _returning;
     private IReadOnlyCollection<string>? _selectWhenThere;
     private long _selectUntil;
+    private HashSet<Item> _chosenBefore = [];
     private SearchResults? _found;
     private int _searches;
     private bool _renameWhenThere, _openFirst;
@@ -235,7 +236,7 @@ internal sealed class Pane : Grid, IDisposable
             Go(parent, Place.Kind == PageKind.Folder ? [Path.GetFileName(Path.TrimEndingDirectorySeparator(Place.Path)) is { Length: > 0 } name ? name : Place.Path] : null);
     }
 
-    private void Remember()
+    internal void Remember()
     {
         if (_at < 0 || IsLate || _returning is not null)
             return;
@@ -343,6 +344,19 @@ internal sealed class Pane : Grid, IDisposable
         StateChanged?.Invoke();
     }
 
+    /// <summary>The places that somebody was at in another window, which this folder comes from.</summary>
+    public void TakePast(Pane other)
+    {
+        if (other._at < 0 || other.Place != Place)
+            return;
+        _visits.Clear();
+        _visits.AddRange(other._visits);
+        _at = other._at;
+        _returning = _visits[_at];
+        if (!IsLate)
+            ComeBack();
+    }
+
     /// <summary>After Back and Forward: what was chosen there, and how far it was scrolled.</summary>
     private void ComeBack()
     {
@@ -356,7 +370,11 @@ internal sealed class Pane : Grid, IDisposable
     /// <summary>Files that someone just made or copied here are selected as soon as they show up.</summary>
     public void SelectWhenThere(IReadOnlyCollection<string> names, bool rename = false)
     {
+        // Who is typing what the files are called, or a name, goes on with that.
+        if (!rename && (_narrow.Box.IsKeyboardFocusWithin || Items.IsRenaming))
+            return;
         (_selectWhenThere, _selectUntil, _renameWhenThere) = (names, Environment.TickCount64 + 5000, rename);
+        _chosenBefore = [.. Chosen];
         // What was just made has to be seen, also when it does not fit to what was typed.
         if (_narrow.IsOpen && names.Any(name => !Arranger.Fits(name, _narrow.Text)))
             _narrow.Close();
@@ -369,6 +387,13 @@ internal sealed class Pane : Grid, IDisposable
         if (IsLate || _selectWhenThere is not { Count: > 0 } names)
             return;
         if (Environment.TickCount64 > _selectUntil)
+        {
+            _selectWhenThere = null;
+            return;
+        }
+
+        // Somebody chose something else meanwhile. The next key must not hit other files.
+        if (items.Chosen.Any(item => !_chosenBefore.Contains(item) && !names.Contains(item.Name)))
         {
             _selectWhenThere = null;
             return;
@@ -389,7 +414,13 @@ internal sealed class Pane : Grid, IDisposable
     private void ShowHome(bool isNew)
     {
         int turn = _searches;
-        // Asking about drives can take a moment when one of them sleeps.
+        // What stood there the last time comes at once. Asking about drives can take a moment when one of them sleeps.
+        var last = Space.LastHome;
+        // Nobody wants to see again what the app was just told to forget.
+        if (last is not null && last.Groups.Any(group => group.Title == Words.T("Recent files")) && Space.Finder.Engine.RecentlyOpened(1).Count == 0)
+            last = null;
+        if (isNew && last is not null)
+            ShowIt(last);
         Task.Run(() => HomePage.Build(Space.Finder)).ContinueWith(made => Dispatcher.BeginInvoke(() =>
         {
             if (turn != _searches)
@@ -400,12 +431,20 @@ internal sealed class Pane : Grid, IDisposable
                 return;
             }
 
-            _items.Show(made.Result, HomePage.View, isNew);
+            var page = last is null ? made.Result : HomePage.Renew(last, made.Result);
+            Space.LastHome = page;
+            if (IsLate || !HomePage.IsSame(page, _items.Whole))
+                ShowIt(page);
+        }), TaskScheduler.Default);
+
+        void ShowIt(Arranged page)
+        {
+            _items.Show(page, HomePage.View, isNew && IsLate);
             Arrived();
             ComeBack();
             SelectWaiting(_items);
             StateChanged?.Invoke();
-        }), TaskScheduler.Default);
+        }
     }
 
     /// <summary>A page that could not be made. What stood there before belongs to another one.</summary>

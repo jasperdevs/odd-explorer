@@ -30,6 +30,19 @@ internal static class HomePage
         }
     }
 
+    /// <summary>The same page made again. What did not change stays the same item, and so it stays chosen.</summary>
+    public static Arranged Renew(Arranged before, Arranged now)
+    {
+        var known = new Dictionary<string, Item>();
+        foreach (var item in before.Items)
+            known.TryAdd(item.Path, item);
+        return now with { Items = [.. now.Items.Select(item => known.GetValueOrDefault(item.Path) is { } old && IsSame(old, item) ? old : item)] };
+
+        static bool IsSame(Item one, Item other) => one.Entry == other.Entry && (one.Label, one.Note, one.Symbol) == (other.Label, other.Note, other.Symbol);
+    }
+
+    public static bool IsSame(Arranged one, Arranged other) => one.Items.SequenceEqual(other.Items) && one.Groups.SequenceEqual(other.Groups);
+
     public static string NameOf(Place place) => place.Kind switch
     {
         PlaceKind.Home => place.Name,

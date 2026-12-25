@@ -26,6 +26,7 @@ internal sealed class JobsPanel : Border
     private static readonly HashSet<Guid> _dismissed = []; // in every window
     private readonly System.Windows.Threading.DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly Dictionary<Guid, long> _firstSeen = [];
+    private readonly Dictionary<Guid, long> _shownAt = [];
 
     public JobsPanel(FileJobs jobs, Arrivals? arrivals = null)
     {
@@ -129,8 +130,11 @@ internal sealed class JobsPanel : Border
             any |= isRunning;
             // What is done in a moment needs no window that flashes up.
             bool isLong = isRunning && now - _firstSeen[job.Id] > 500 || _shown.ContainsKey(job.Id) && isRunning;
+            // And what is shown stays long enough to be read.
+            bool stays = job.State == JobState.Done && _shownAt.TryGetValue(job.Id, out long since) && now - since < 1200;
+            any |= stays;
             bool hasProblems = job.State == JobState.DoneWithProblems && job.Problems.Any(problem => !problem.IsNote);
-            if (!_dismissed.Contains(job.Id) && (isLong || hasProblems || job.State == JobState.NeedsAnswer))
+            if (!_dismissed.Contains(job.Id) && (isLong || stays || hasProblems || job.State == JobState.NeedsAnswer))
                 visible.Add(job);
             if (job is { State: JobState.NeedsAnswer, Question: { } question })
                 Asked?.Invoke(job, question);
@@ -146,8 +150,9 @@ internal sealed class JobsPanel : Border
         {
             if (!_shown.TryGetValue(job.Id, out var line))
             {
-                _shown[job.Id] = line = new Line(job, () => { _dismissed.Add(job.Id); Update(); });
+                _shown[job.Id] = line = new Line(job, () => { _dismissed.Add(job.Id); if (job.IsFinished) _arrivals?.Release(job); Update(); });
                 _lines.Children.Add(line);
+                _shownAt[job.Id] = now;
             }
 
             line.Update();
@@ -346,7 +351,7 @@ internal sealed class JobsPanel : Border
     {
         private readonly Job _job;
         private readonly TextBlock _title = new() { FontSize = Sizes.Text, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-        private readonly TextBlock _facts = new() { FontSize = Sizes.SmallText, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 4, 0, 0) };
+        private readonly TextBlock _facts = new() { FontSize = Sizes.SmallText, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 4, 0, 0), MinHeight = 34 };
         private readonly ProgressBar _bar = new() { Height = 4, Maximum = 1, Margin = new Thickness(0, 6, 0, 0) };
         private readonly Button _pause, _cancel;
         private readonly StackPanel _problems = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 8, 0, 0) };
@@ -374,6 +379,15 @@ internal sealed class JobsPanel : Border
         {
             bool isRunning = IsRunning(_job);
             int wrong = _job.Problems.Count(problem => !problem.IsNote);
+            if (!isRunning && wrong == 0)
+            {
+                _title.Text = Done(_job) is { Length: > 0 } done ? done : Words.T("Done");
+                (_bar.IsIndeterminate, _bar.Value) = (false, 1);
+                _facts.Text = "";
+                _pause.Visibility = Visibility.Collapsed;
+                return;
+            }
+
             _title.Text = isRunning ? Doing(_job) : Words.Count(wrong, "One file did not work", "{0} files did not work");
             _bar.Visibility = _facts.Visibility = isRunning ? Visibility.Visible : Visibility.Collapsed;
             _pause.Visibility = _job.State is JobState.Running or JobState.Paused ? Visibility.Visible : Visibility.Collapsed;
@@ -391,9 +405,9 @@ internal sealed class JobsPanel : Border
                 JobState.Paused => Words.T("Paused"),
                 JobState.NeedsAnswer => Words.T("There is a question"),
                 JobState.Checking => Words.T("Checking that the copy is right"),
-                _ => string.Join("   ", new[]
+                // Two lines from the beginning, so that nothing is cut off and nothing jumps when the time is known.
+                _ => (_job.Bytes > 0 ? Words.T("{0} of {1}", Words.Size(_job.BytesDone), Words.Size(_job.Bytes)) : Words.T("{0} of {1}", Words.Number(_job.ItemsDone), Words.Number(_job.Items))) + "\n" + string.Join("   ", new[]
                 {
-                    _job.Bytes > 0 ? Words.T("{0} of {1}", Words.Size(_job.BytesDone), Words.Size(_job.Bytes)) : Words.T("{0} of {1}", Words.Number(_job.ItemsDone), Words.Number(_job.Items)),
                     _job.BytesPerSecond > 1 ? Words.T("{0} per second", Words.Size((long)_job.BytesPerSecond)) : "",
                     _job.Left is { } left ? HowLong(left) : ""
                 }.Where(part => part.Length > 0))

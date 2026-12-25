@@ -80,6 +80,26 @@ public class CalmTests
     });
 
     [Fact]
+    public void TheFirstPageIsThereAtOnceTheSecondTime() => With("Documents", (window, files) =>
+    {
+        var pane = window.Active;
+        pane.Go(Location.Home);
+        AppThread.Until(() => !pane.IsLate && pane.Items.Count > 0 && files.Space.LastHome is not null, "The first page did not come.");
+        pane.Go(Location.Folder(files.PathOf("Documents")));
+        AppThread.Until(() => !pane.IsLate, "The folder did not come.");
+        pane.Go(Location.Home);
+        Assert.False(pane.IsLate);
+        Assert.NotEmpty(pane.Items.Items);
+        // What somebody chooses before the drives have answered stays chosen.
+        var chosen = pane.Items.Items[0];
+        pane.Items.Select([chosen]);
+        AppThread.Settle();
+        Thread.Sleep(300);
+        AppThread.Settle();
+        Assert.Same(chosen, Assert.Single(pane.Chosen));
+    });
+
+    [Fact]
     public void ThePreviewKeepsAFileUntilTheNextIsRead() => With("Documents/Letters", (window, files) =>
     {
         string folder = files.PathOf("Documents/Letters");

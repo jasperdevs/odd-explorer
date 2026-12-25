@@ -81,6 +81,39 @@ public class LooseDropTests
     });
 
     [Fact]
+    public void WhoQuitsBeforeTheAnswerLosesNothing() => With((window, files) =>
+    {
+        string path = files.PathOf(Folder + "/Letter to the landlord.txt"), old = File.ReadAllText(path);
+        int asked = 0;
+        window.AnswerForTests = _ => asked++;
+        Hold(window.Active.Items, Mail(new MadeUpData.File("Letter to the landlord.txt", "New"u8.ToArray())), DragDropEffects.Copy, letGo: true);
+        AppThread.Until(() => asked > 0, "Nobody was asked.");
+        files.Space.Dispose();
+        AppThread.Wait(300);
+        Assert.Equal(old, File.ReadAllText(path));
+        Assert.Equal("New", File.ReadAllText(Assert.Single(Directory.GetFiles(Assert.Single(Hidden(files)), "*", SearchOption.AllDirectories))));
+
+        // The next start offers to go on, and cleans up only after that.
+        var next = new OddExplorer.Files.FileJobs(new OddExplorer.Files.FileJobsOptions { JournalFolder = Path.Combine(files.Home, "journal"), Trash = files.Trash });
+        try
+        {
+            AppThread.Until(() => next.Interrupted.Count == 1, "Nothing is offered.");
+            using var arrivals = new Arrivals(next, Path.Combine(files.Home, "arrivals"));
+            arrivals.CleanUp();
+            Assert.Single(Hidden(files));
+            var job = next.Interrupted[0].Continue();
+            AppThread.Until(() => { job.Question?.Answer(OddExplorer.Files.Choice.KeepBoth); return job.IsFinished; }, "It did not go on.");
+            Assert.Contains(Directory.GetFiles(files.PathOf(Folder)), file => File.ReadAllText(file) == "New");
+            arrivals.CleanUp();
+            Assert.Empty(Hidden(files));
+        }
+        finally
+        {
+            next.DisposeAsync().AsTask().Wait(5000);
+        }
+    });
+
+    [Fact]
     public void WhatBreaksOffIsSaidAndLeavesNothing() => With((window, files) =>
     {
         int before = Directory.GetFileSystemEntries(files.PathOf(Folder)).Length;

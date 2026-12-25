@@ -12,6 +12,10 @@ public static class DefaultForFolders
     public static bool IsOn => Quiet.Try(() => OperatingSystem.IsWindows() ? WindowsFolders.ForThisUser().IsOn
                                              : OperatingSystem.IsLinux() && LinuxFolders.ForThisUser().IsOn, false);
 
+    /// <summary>Folders, or Win+E, start this very program. Also true when another app took over a part of it since it was turned on.</summary>
+    public static bool LeadsTo(string program) => Quiet.Try(() => OperatingSystem.IsWindows() ? WindowsFolders.ForThisUser().LeadsTo(program)
+                                             : OperatingSystem.IsLinux() && LinuxFolders.ForThisUser().LeadsTo(program), false);
+
     /// <summary>program: the full path of the app, which then gets the folder as its argument. See FolderFrom. Look at IsOn to see whether it worked.</summary>
     public static void TurnOn(string program) => Quiet.Try(() =>
     {

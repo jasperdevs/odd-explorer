@@ -401,11 +401,13 @@ public partial class App
         window.Closed += (_, _) => _windows.Remove(window);
         window.SettingsRequested += OpenSettings;
         window.SpaceRequested += OpenSpace;
-        window.NewWindowRequested += (place, beside, at) =>
+        window.NewWindowRequested += (place, beside, at, tab) =>
         {
             var made = OpenWindow([place], at);
             if (beside is not null)
                 made.OpenBeside(beside);
+            if (tab is not null)
+                made.TakePast(tab);
         };
         window.ShowWhenFilled();
         return window;
@@ -427,6 +429,8 @@ public partial class App
     /// <summary>Asks when something would be cut off.</summary>
     private bool MayQuit()
     {
+        if (_shared.Arrivals.All.Any(arrival => !arrival.IsFinished))
+            return ThemedConfirmDialog.Confirm(_windows.LastOrDefault(), "Stop and quit?", "Another app is still giving files. What has not arrived completely is left out.", "Quit", "Go on");
         int working = _shared.Jobs.All.Count(job => !job.IsFinished);
         return working == 0 || ThemedConfirmDialog.Confirm(_windows.LastOrDefault(), "Stop and quit?", "Files are still being copied, moved, or deleted. What is done stays, and OddExplorer offers to go on with the rest next time.", "Quit", "Go on");
     }

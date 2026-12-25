@@ -41,7 +41,7 @@ internal sealed partial class Sidebar
 
     private void FollowTree()
     {
-        _tree = new FolderTree(_space.Explorer) { IsSeen = () => IsVisible };
+        _tree = new FolderTree(_space.Explorer) { IsSeen = () => IsVisible && System.Windows.Window.GetWindow(this)?.WindowState != System.Windows.WindowState.Minimized };
         _tree.Changed += TreeChanged;
         _follows = _space.Explorer.TreeFollows;
         _space.SettingsChanged += FollowSettings;

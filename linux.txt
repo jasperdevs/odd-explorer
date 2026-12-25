@@ -1,23 +1,28 @@
-20261225-151526
+20261225-151624
 key Escape
 key Ctrl+L
-type /home/runner/Files/Job
+type /home/runner/Files/Mixed
 key Enter
-wait 300
-type note6
-key Ctrl+C
-key Alt+Up
-wait 300
-type Emp
-wait 900
-key Ctrl+V
-wait 900
-shell ls -d *.txt Empty/*
-key Ctrl+Z
-wait 500
-type Emp
 wait 600
-key Ctrl+Shift+N
-wait 900
+right 500 28
+wait 400
 key Escape
-shell ls -d New* Empty/*
+right 1100 28
+wait 400
+key Escape
+right 70 600
+wait 400
+key Escape
+right 70 131
+wait 400
+key Escape
+right 600 108
+wait 400
+key Escape
+right 800 860
+wait 400
+key Escape
+right 480 70
+wait 400
+key Escape
+key Escape

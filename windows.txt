@@ -1,17 +1,12 @@
-20261225-144709
-click 860 550
-wait 3000
+20261225-144812
+click 1213 187
+wait 1500
+key Escape
 key Escape
 wait 500
+click 1093 172
+wait 1500
 key Ctrl+F
-type inside
-wait 2000
-key Down
-key Ctrl+Enter
-wait 1500
-shell set-content Job/sub/deep.txt 'the Goldfinch sings'
-wait 1500
-key Win+Shift+F
-wait 800
+key Ctrl+A
 type goldfinch
 wait 1500

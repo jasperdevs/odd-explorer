@@ -39,7 +39,7 @@
     <!-- Text in pictures: Vision on a Mac, Tesseract on Linux if it is there. -->
     <SharedCode Include="$(Shared)Services\OcrService.cs;$(Shared)Services\PerformanceTrace.cs;$(Shared)Services\ProcessRunner.cs;$(Shared)Helpers\BitmapPerf.cs" />
     <Renamed Include="$(SharedDesktop)Services\TextReaders.cs" />
-    <Renamed Include="$(Shared)Services\AppDiagnostics.cs;$(Shared)Services\UpdateService.cs;$(Shared)Services\ReleaseNotes.cs;$(Shared)UI\WhatsNewWindow.cs" />
+    <Renamed Include="$(Shared)Services\UpdateService.cs;$(Shared)Services\ReleaseNotes.cs;$(Shared)UI\WhatsNewWindow.cs" />
     <Compile Include="@(SharedCode)" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
     <AppCode Include="$(App)**\*.cs" Exclude="$(App)**\*.Windows.cs;$(App)bin\**;$(App)obj\**;$(App)GlobalUsings.cs" />
     <Compile Include="@(AppCode)" Link="App\%(RecursiveDir)%(Filename)%(Extension)" />

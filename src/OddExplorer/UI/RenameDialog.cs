@@ -66,11 +66,11 @@ internal sealed class RenameDialog : Window
         };
     }
 
-    private void Rename()
+    private async void Rename()
     {
         try
         {
-            Renamed = FileActions.Rename(_path, _name.Text);
+            Renamed = await FileActions.RenameAsync(_path, _name.Text);
             Close();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)

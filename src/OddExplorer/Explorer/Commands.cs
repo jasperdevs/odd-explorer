@@ -15,6 +15,9 @@ internal interface ICommandsHost
     bool Ask(string title, string message, string answer, bool danger);
     void Follow(Job job);
     void ShowRenameMany(IReadOnlyList<Item> items);
+
+    /// <summary>Files that are cut look pale everywhere, on both sides and in all tabs.</summary>
+    void ShowCut(IReadOnlyCollection<string> paths);
 }
 
 /// <summary>
@@ -52,7 +55,7 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         if (Chosen is not { Length: > 0 } paths || cut && !CanChange)
             return;
         FileClipboard.Current.Put(paths, cut);
-        Pane.Items.ShowCut(cut ? paths : []);
+        host.ShowCut(cut ? paths : []);
         host.Say(paths.Length == 1 ? Words.T(cut ? "{0} is moved when you paste it" : "Copied {0}", Path.GetFileName(paths[0])) : Words.T(cut ? "{0} are moved when you paste them" : "Copied {0} files", Words.Number(paths.Length)));
     });
 
@@ -72,16 +75,28 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
         bool isSame = files.Paths.All(path => Finder.Same(Path.GetDirectoryName(path) ?? "", folder));
         if (cut && isSame)
         {
-            Pane.Items.ShowCut([]);
+            host.ShowCut([]);
             return;
         }
 
         var job = cut ? Jobs.Move(files.Paths, folder, Options) : isSame ? Jobs.Duplicate(files.Paths) : Jobs.Copy(files.Paths, folder, Options);
         Watch(job, Pane, folder);
+        var window = Pane.Dispatcher;
         if (cut)
         {
-            FileClipboard.Current.Moved();
-            Pane.Items.ShowCut([]);
+            // Only when all of them went: what was skipped or did not work can be pasted again.
+            job.Completion.ContinueWith(_ =>
+            {
+                if (files.Paths.Any(path => File.Exists(path) || Directory.Exists(path)))
+                    return;
+                window.BeginInvoke(() => Try(() =>
+                {
+                    if (FileClipboard.Current.Get() is not { } now || !now.Paths.SequenceEqual(files.Paths))
+                        return; // something else was copied meanwhile
+                    FileClipboard.Current.Moved();
+                    host.ShowCut([]);
+                }));
+            }, TaskScheduler.Default);
         }
     });
 
@@ -140,20 +155,26 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     public void RenameTo(Item item, string name) => Try(() =>
     {
         string folder = item.Folder;
-        if (Names.Check(folder, name, ignoreExisting: false, itself: item.Name) is { } problem)
+        var (pane, items) = (Pane, Pane.Items);
+        // Looked at beside the window: the folder can be on the network.
+        Task.Run(() => Names.Check(folder, name, ignoreExisting: false, itself: item.Name)).ContinueWith(found => pane.Dispatcher.BeginInvoke(() => Try(() =>
         {
-            host.Say(WhyNot(problem, name));
-            return;
-        }
+            if (found is { IsCompletedSuccessfully: true, Result: { } problem })
+            {
+                // What was typed stays there, to be made right.
+                items.StartRename(item, name);
+                host.Say(WhyNot(problem, name));
+                return;
+            }
 
-        var pane = Pane;
-        var job = Jobs.Rename(item.Path, name);
-        host.Follow(job);
-        When(job, () =>
-        {
-            if (job.Problems.Count == 0 && pane.Folder is not null)
-                pane.SelectWhenThere([name]);
-        });
+            var job = Jobs.Rename(item.Path, name);
+            host.Follow(job);
+            When(job, () =>
+            {
+                if (job.Problems.Count == 0 && pane.Folder is not null)
+                    pane.SelectWhenThere([name]);
+            });
+        })), TaskScheduler.Default);
     });
 
     public static string WhyNot(NameProblem problem, string name) => problem switch
@@ -171,15 +192,16 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     {
         if (Folder is not { } folder)
             return;
-        string name = Names.Free(folder, Words.T("New folder"), isFolder: true);
+        // When the name is taken, the queue finds the next one, and Results has it.
         var pane = Pane;
         string[] inside = withChosen ? Chosen : [];
-        var job = Jobs.NewFolder(folder, name);
+        var job = Jobs.NewFolder(folder, Words.T("New folder"));
         host.Follow(job);
         When(job, () =>
         {
-            if (job.Problems.Count > 0)
+            if (job.Problems.Count > 0 || job.Results.Count == 0)
                 return;
+            string name = Path.GetFileName(job.Results[0]);
             if (inside.Length > 0)
                 host.Follow(Jobs.Move(inside, Path.Combine(folder, name), Options));
             pane.SelectWhenThere([name], rename: true);
@@ -190,11 +212,10 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     {
         if (Folder is not { } folder)
             return;
-        string name = Names.Free(folder, Words.T("New text file") + ".txt", isFolder: false);
         var pane = Pane;
-        var job = Jobs.NewFile(folder, name);
+        var job = Jobs.NewFile(folder, Words.T("New text file") + ".txt");
         host.Follow(job);
-        When(job, () => { if (job.Problems.Count == 0) pane.SelectWhenThere([name], rename: true); });
+        When(job, () => { if (job.Problems.Count == 0 && job.Results.Count > 0) pane.SelectWhenThere([Path.GetFileName(job.Results[0])], rename: true); });
     });
 
     public void CopyPath() => Try(() =>
@@ -264,16 +285,11 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     {
         if (OperatingSystem.IsWindows())
             return string.Equals(Path.GetPathRoot(one), Path.GetPathRoot(other), StringComparison.OrdinalIgnoreCase);
-        // The longest mount point both are under. Asked often while dragging, so the list is a little old.
-        if (Environment.TickCount64 - s_drivesAt > 3000)
-            (s_drives, s_drivesAt) = ([.. KnownPlaces.Current.Drives().Select(drive => drive.Path)], Environment.TickCount64);
+        // The longest mount point both are under. Asked often while dragging, so it is the list that the sidebar has.
         return Mount(one) == Mount(other);
 
-        static string Mount(string path) => s_drives.Where(drive => Finder.Same(path, drive) || drive == "/" || IsInside(path, drive)).MaxBy(drive => drive.Length) ?? "/";
+        static string Mount(string path) => Location.Drives.Select(drive => drive.Path).Where(drive => Finder.Same(path, drive) || drive == "/" || IsInside(path, drive)).MaxBy(drive => drive.Length) ?? "/";
     }
-
-    private static string[] s_drives = [];
-    private static long s_drivesAt = long.MinValue / 2;
 
     public void Drop(Pane pane, string folder, IReadOnlyList<string> files, DropWish wish) => Try(() =>
     {
@@ -292,9 +308,14 @@ internal sealed class Commands(ICommandsHost host, Workspace space)
     private void Watch(Job job, Pane pane, string? folder)
     {
         host.Follow(job);
+        var before = pane.Chosen.ToList();
+        string? place = pane.Folder;
         When(job, () =>
         {
             string? there = folder ?? pane.Folder;
+            // Who chose something else meanwhile, or waited long, goes on with that: the next key must not hit other files.
+            if (pane.Folder == place && pane.Chosen.Count > 0 && !pane.Chosen.SequenceEqual(before))
+                return;
             if (there is null || pane.Folder is not { } now || !Finder.Same(now, there))
                 return;
             var names = job.Results.Where(path => Finder.Same(Path.GetDirectoryName(path) ?? "", there)).Select(path => Path.GetFileName(path)!).ToList();

@@ -428,7 +428,8 @@ internal static class Searcher
                 _usedBits = usage?.Bits;
                 _boost = usage?.Boost;
                 _appExt = new byte[ix.Ext.Count];
-                for (int id = 0; id < _appExt.Length; id++) _appExt[id] = ix.Ext.KindOf(id) == FileKind.App ? (byte)1 : (byte)0;
+                // The entries of the menus with programs. Not every .exe: an installer in Downloads must not be what Enter starts.
+                for (int id = 0; id < _appExt.Length; id++) _appExt[id] = ix.Ext.Name(id) is "lnk" or "desktop" or "app" ? (byte)1 : (byte)0;
             }
             return true;
         }

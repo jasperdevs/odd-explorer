@@ -94,7 +94,12 @@ internal sealed partial class SearchWindow : CaptureToolbarWindow
         _finder.StatusChanged += StatusChanged;
         _sayAgain.Tick += (_, _) => { _sayAgain.Stop(); ShowStatus(); };
         PreviewKeyDown += KeyPressed;
-        SizeChanged += (_, _) => ShowOrHidePreview();
+        SizeChanged += (_, _) =>
+        {
+            ShowOrHidePreview();
+            // In a narrow window the kinds need the whole line, and what is on the right gets the next.
+            DockPanel.SetDock(_choices, ActualWidth < 800 * UiScale.Current ? Dock.Bottom : Dock.Right);
+        };
         Deactivated += (_, _) => LeaveIfUnused();
         WindowPlacement.PlaceWhileOpening(this, Place);
         ApplyScale(UiScale.Current);

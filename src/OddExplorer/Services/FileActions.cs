@@ -16,7 +16,7 @@ internal static partial class FileActions
     public static void Open(string path)
     {
         MustExist(path);
-        if (OpensFolder is { } open && Directory.Exists(path) && !IsProgram(path))
+        if (OpensFolder is { } open && Directory.Exists(path) && !IsOneFile(path))
         {
             open(path);
             return;
@@ -25,8 +25,8 @@ internal static partial class FileActions
         using var _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path) ?? "" });
     }
 
-    /// <summary>The programs of a Mac are folders.</summary>
-    private static bool IsProgram(string path) => OperatingSystem.IsMacOS() && Path.GetExtension(path) is ".app" or ".bundle" or ".pkg";
+    /// <summary>Programs and some documents of a Mac are folders on the disk, and one file for everybody.</summary>
+    private static bool IsOneFile(string path) => OperatingSystem.IsMacOS() && Files.Folder.Get(path) is { } entry && (entry.Flags & Files.EntryFlags.Package) != 0;
 
     public static void ShowInFolder(string path)
     {
@@ -60,6 +60,27 @@ internal static partial class FileActions
         Discard(path);
         if (File.Exists(path) || Directory.Exists(path))
             throw new IOException(Words.T("{0} was not deleted.", Path.GetFileName(path)));
+    }
+
+    /// <summary>The same for another name. Gives back what went wrong.</summary>
+    public static Func<string, string, Task<string?>>? Renames { get; set; }
+
+    /// <returns>The new path.</returns>
+    public static async Task<string> RenameAsync(string path, string name)
+    {
+        if (Renames is not { } renames)
+            return Rename(path, name);
+        MustExist(path);
+        name = name.Trim();
+        string target = Path.Combine(Path.GetDirectoryName(path)!, name);
+        if (target == path)
+            return path;
+        if (WhyNotAName(name) is { } wrong)
+            throw new IOException(wrong);
+        bool sameFile = !OperatingSystem.IsLinux() && string.Equals(target, path, StringComparison.OrdinalIgnoreCase);
+        if (!sameFile && (File.Exists(target) || Directory.Exists(target)))
+            throw new IOException(Words.T("There is already something called {0} in this folder.", name));
+        return await renames(path, name) is { } problem ? throw new IOException(problem) : target;
     }
 
     /// <summary>Gives a file or folder another name in the same folder.</summary>

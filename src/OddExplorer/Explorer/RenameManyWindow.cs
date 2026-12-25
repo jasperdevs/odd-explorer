@@ -32,7 +32,7 @@ internal sealed class RenameManyWindow : Window
         (_items, _rename) = (items, rename);
         Title = Words.T("Rename {0} files", Words.Number(items.Count));
         Width = 860;
-        Height = 600;
+        Height = 640;
         MinWidth = 640;
         MinHeight = 420;
         ShowInTaskbar = false;
@@ -47,7 +47,7 @@ internal sealed class RenameManyWindow : Window
         var rules = new StackPanel { Width = 264, Margin = new Thickness(0, 0, 24, 0) };
         Add("Find", _find);
         Add("Replace with", _replace);
-        Check(_capitalsCount, "Capitals count");
+        Check(_capitalsCount, "Match case");
         Check(_regex, "Regular expression");
         Add("Text in front", _before);
         Add("Text at the end", _after);
@@ -69,6 +69,8 @@ internal sealed class RenameManyWindow : Window
         numbers.Children.Add(Named("Start at", _start));
         numbers.Children.Add(digits);
         rules.Children.Add(numbers);
+        numbers.Visibility = Visibility.Collapsed;
+        _number.Click += (_, _) => numbers.Visibility = _number.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         Check(_drop, "Leave the old name out");
         Check(_date, "Put the date in front");
 

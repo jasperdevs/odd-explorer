@@ -32,6 +32,15 @@ public class SearchTests
     }
 
     [Fact]
+    public void An_installer_does_not_come_before_the_document()
+    {
+        var ix = new FakeIndex();
+        ix.Add("Downloads/invoice-setup.exe", 30_000_000);
+        ix.Add("Downloads/invoice.txt", 100);
+        Assert.Equal("Downloads/invoice.txt", ix.Find("invoice")[0]);
+    }
+
+    [Fact]
     public void Words_match_in_any_order_anywhere_in_the_name()
     {
         FakeIndex ix = Sample();

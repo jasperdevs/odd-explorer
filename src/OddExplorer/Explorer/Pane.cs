@@ -67,6 +67,7 @@ internal sealed class Pane : Grid, IDisposable
 
     /// <summary>The list that has the keyboard. In columns that is one of several.</summary>
     public ItemsView Items => _columns?.Active ?? _items;
+    public IEnumerable<ItemsView> Lists => _columns is null ? [_items] : [_items, .. _columns.All.Select(column => column.Items)];
 
     /// <summary>Where new files go. null on pages that are no folder.</summary>
     public string? Folder => Place.Kind == PageKind.Folder ? _columns is { ActiveFolder.Length: > 0 } columns ? columns.ActiveFolder : Place.Path : null;
@@ -224,6 +225,7 @@ internal sealed class Pane : Grid, IDisposable
             return;
         _columns = new ColumnsView(Space, Prepare);
         _columns.SelectionChanged += () => SelectionChanged?.Invoke();
+        _columns.Read += SelectWaiting;
         _columns.FolderChanged += folder =>
         {
             _visits[_at].Place = Location.Folder(folder);
@@ -542,10 +544,13 @@ internal sealed class Pane : Grid, IDisposable
             return;
         }
 
-        foreach (var folder in folders)
+        const int most = 15; // nobody wants to open 500 by accident
+        foreach (var folder in folders.Take(most))
             ElsewhereRequested?.Invoke(Location.Folder(folder.Path));
-        foreach (var file in items.Where(item => !item.Opens).Take(15)) // nobody wants to open 500 by accident
+        foreach (var file in items.Where(item => !item.Opens).Take(most))
             OpenFile(file);
+        if (folders.Count > most || items.Count - folders.Count > most)
+            Failed?.Invoke(Words.T("Only the first {0} were opened", Words.Number(most)));
     }
 
     private void OpenFile(Item file) => Task.Run(() =>

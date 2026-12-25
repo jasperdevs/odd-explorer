@@ -19,6 +19,7 @@ internal sealed class TabStrip : Grid
     private IReadOnlyList<string> _titles = [];
     private int _current, _held = -1, _springsTo = -1;
     private double _heldAt;
+    private int _first; // the leftmost one that is shown, when there are more than fit
 
     public TabStrip()
     {
@@ -29,7 +30,8 @@ internal sealed class TabStrip : Grid
         _add.VerticalAlignment = VerticalAlignment.Bottom;
         WindowChrome.SetIsHitTestVisibleInChrome(_add, true);
         Children.Add(_row);
-        SizeChanged += (_, _) => Build();
+        SizeChanged += (_, _) => { ShowCurrent(); Build(); };
+        MouseWheel += (_, e) => { _first += e.Delta > 0 ? -1 : 1; Build(); };
         _spring.Tick += (_, _) => { _spring.Stop(); if (_springsTo >= 0) Chosen?.Invoke(_springsTo); };
     }
 
@@ -42,7 +44,14 @@ internal sealed class TabStrip : Grid
     public void Show(IReadOnlyList<string> titles, int current)
     {
         (_titles, _current) = (titles, current);
+        ShowCurrent();
         Build();
+    }
+
+    private void ShowCurrent()
+    {
+        int fit = ActualWidth <= 0 ? _titles.Count : Math.Max(1, (int)((ActualWidth - 44) / Narrowest));
+        _first = Math.Clamp(_first, Math.Max(0, _current - fit + 1), Math.Max(0, _current));
     }
 
     private void Build()
@@ -51,7 +60,9 @@ internal sealed class TabStrip : Grid
             _row.Children.Remove(_add);
         _row.Children.Clear();
         double width = ActualWidth <= 0 ? Widest : Math.Clamp((ActualWidth - 44) / Math.Max(1, _titles.Count), Narrowest, Widest);
-        for (int i = 0; i < _titles.Count; i++)
+        int fit = ActualWidth <= 0 ? _titles.Count : Math.Max(1, (int)((ActualWidth - 44) / width + 0.001));
+        _first = Math.Clamp(_first, 0, Math.Max(0, _titles.Count - fit));
+        for (int i = _first; i < Math.Min(_titles.Count, _first + fit); i++)
             _row.Children.Add(Make(i, width));
         _row.Children.Add(_add);
     }
@@ -68,11 +79,9 @@ internal sealed class TabStrip : Grid
         ((TextBlock)close.Content).FontSize = 9;
         close.Visibility = isCurrent && width > 80 ? Visibility.Visible : Visibility.Collapsed;
         DockPanel.SetDock(close, Dock.Right);
-        var tab = new Border { Width = width, Height = 32, CornerRadius = new CornerRadius(6, 6, 0, 0), Child = new DockPanel { Children = { close, name } }, Background = System.Windows.Media.Brushes.Transparent, ToolTip = _titles[index] };
+        var tab = new Spoken(SpokenKind.Tab, _titles[index], () => isCurrent, () => Chosen?.Invoke(index)) { Width = width, Height = 32, CornerRadius = new CornerRadius(6, 6, 0, 0), Child = new DockPanel { Children = { close, name } }, Background = System.Windows.Media.Brushes.Transparent, ToolTip = _titles[index] };
         if (isCurrent)
             tab.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
-        AutomationProperties.SetName(tab, _titles[index]);
-        AutomationProperties.SetHelpText(tab, isCurrent ? Words.T("Open now") : "");
         WindowChrome.SetIsHitTestVisibleInChrome(tab, true);
         tab.MouseEnter += (_, _) =>
         {
@@ -123,7 +132,7 @@ internal sealed class TabStrip : Grid
         double x = e.GetPosition(_row).X;
         if (Math.Abs(x - _heldAt) < 8 || _row.Children.Count < 2)
             return;
-        int to = Math.Clamp((int)(x / ((FrameworkElement)_row.Children[0]).Width), 0, _titles.Count - 1);
+        int to = Math.Clamp(_first + (int)(x / ((FrameworkElement)_row.Children[0]).Width), 0, _titles.Count - 1);
         if (to == _held)
             return;
         int from = _held;

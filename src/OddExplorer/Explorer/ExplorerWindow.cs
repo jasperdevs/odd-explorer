@@ -298,6 +298,7 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         _sidebar.Trashed += files => Follow(Space.Jobs.Delete(files));
         _sidebar.FavoriteChanged += SetFavorite;
         _sidebar.Said += sentence => Say(sentence);
+        _sidebar.DrivesRead += PlaceChanged;
         _address.Requested += place => { Active.Go(place); Active.FocusItems(); };
         _address.ElsewhereRequested += place => AddTab(place, inBack: true);
         _address.FileRequested += path => Active.Go(Location.Folder(Path.GetDirectoryName(path)!), [Path.GetFileName(path)]);
@@ -445,11 +446,21 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         PlaceChanged();
     }
 
+    private static bool s_hasRemembered;
+
     private void Remember()
     {
         var settings = Space.Explorer;
-        settings.Tabs = [.. _tabs.Select(tab => tab.Saved)];
-        settings.CurrentTab = _tabs.IndexOf(_tab);
+        // The window that is closed last is the one that comes back. But a new one in which nothing was opened does not take the
+        // place of the tabs that somebody had in another window before.
+        bool isUnused = _tabs is [{ Saved: { Left: "home:", Right: null } }];
+        if (!isUnused || !s_hasRemembered)
+        {
+            settings.Tabs = [.. _tabs.Select(tab => tab.Saved)];
+            settings.CurrentTab = _tabs.IndexOf(_tab);
+            s_hasRemembered = true;
+        }
+
         settings.IsMaximized = WindowState == WindowState.Maximized;
         if (WindowState == WindowState.Normal && ActualWidth > 0)
             (settings.Width, settings.Height) = (ActualWidth, ActualHeight);
@@ -772,6 +783,13 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
         _quick.Show();
     }
 
+    public void ShowCut(IReadOnlyCollection<string> paths)
+    {
+        foreach (var pane in _tabs.SelectMany(tab => tab.Panes))
+            foreach (var items in pane.Lists)
+                items.ShowCut(paths);
+    }
+
     public void ShowRenameMany(IReadOnlyList<Item> items) => new RenameManyWindow(items, names => Follow(Space.Jobs.RenameMany(names))) { Owner = this }.ShowDialog();
 
     // Favorites and the trash
@@ -792,34 +810,12 @@ internal sealed partial class ExplorerWindow : Window, ICommandsHost
     /// <summary>To where they were. When something else is there by now, they get another name beside it.</summary>
     public void RestoreTrashed(Pane pane, IReadOnlyList<Item> items)
     {
-        var trash = Space.Trash;
         var chosen = items.Select(item => item.Trashed).OfType<TrashedItem>().ToList();
-        Task.Run(() =>
-        {
-            int done = 0;
-            string? wrong = null;
-            foreach (var item in chosen)
-            {
-                try
-                {
-                    string to = item.From ?? throw new IOException(Words.T("Nobody knows where it was."));
-                    string folder = Path.GetDirectoryName(to)!;
-                    Directory.CreateDirectory(folder);
-                    trash.Restore(item, Path.Combine(folder, Names.Free(folder, Path.GetFileName(to), item.Entry.IsFolder)));
-                    done++;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    wrong = ex.Message;
-                }
-            }
-
-            Dispatcher.BeginInvoke(() =>
-            {
-                Say(wrong ?? Words.Count(done, "Put back", "Put {0} files back"));
-                pane.Refresh();
-            });
-        });
+        if (chosen.Count == 0)
+            return;
+        var job = Space.Jobs.Restore(chosen);
+        Follow(job);
+        job.Completion.ContinueWith(_ => Dispatcher.BeginInvoke(pane.Refresh), TaskScheduler.Default);
     }
 
     public void EmptyTrash(Pane pane)

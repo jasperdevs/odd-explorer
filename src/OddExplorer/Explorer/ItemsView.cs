@@ -578,7 +578,8 @@ internal sealed partial class ItemsView : Grid
     public bool IsRenaming => _renaming is not null;
     internal TextBox? RenameBox => _renaming;
 
-    public void StartRename(Item item)
+    /// <param name="typed">What was typed before and is not possible as a name.</param>
+    public void StartRename(Item item, string? typed = null)
     {
         EndRename(false);
         int row = RowOf(item);
@@ -586,7 +587,7 @@ internal sealed partial class ItemsView : Grid
             return;
         ScrollTo(row, center: false);
         _renamed = item;
-        var box = _renaming = new TextBox { Text = item.Name, FontSize = Sizes.Text, Padding = new Thickness(4, 0, 4, 0), MinHeight = 0, VerticalContentAlignment = VerticalAlignment.Center, TextAlignment = _view.View == ViewKind.Grid ? TextAlignment.Center : TextAlignment.Left };
+        var box = _renaming = new TextBox { Text = typed ?? item.Name, FontSize = Sizes.Text, Padding = new Thickness(4, 0, 4, 0), MinHeight = 0, VerticalContentAlignment = VerticalAlignment.Center, TextAlignment = _view.View == ViewKind.Grid ? TextAlignment.Center : TextAlignment.Left };
         System.Windows.Controls.Panel.SetZIndex(box, 20);
         AutomationProperties.SetName(box, Words.T("New name"));
         LocalizationService.SetIsLeftToRight(box, true);
@@ -619,8 +620,8 @@ internal sealed partial class ItemsView : Grid
         PlaceRename();
         box.UpdateLayout();
         box.Focus();
-        int dot = item.IsFolder ? -1 : NameEnd(item.Name);
-        box.Select(0, dot > 0 ? dot : item.Name.Length);
+        int dot = item.IsFolder || typed is not null ? -1 : NameEnd(item.Name);
+        box.Select(0, dot > 0 ? dot : box.Text.Length);
     }
 
     /// <summary>Where the name ends and the kind begins: "archive.tar.gz" is an "archive".</summary>
@@ -657,7 +658,8 @@ internal sealed partial class ItemsView : Grid
     {
         if (_renaming is not { } box || _renamed is not { } item)
             return;
-        string name = box.Text.Trim();
+        // A space at the end is a slip. But a name that has one already is not changed by looking at it.
+        string name = box.Text == item.Name ? item.Name : box.Text.Trim();
         (_renaming, _renamed) = (null, null);
         _canvas.Children.Remove(box);
         if (keep && name.Length > 0 && name != item.Name)

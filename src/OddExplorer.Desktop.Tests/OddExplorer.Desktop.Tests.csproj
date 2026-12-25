@@ -27,7 +27,7 @@
 
   <ItemGroup>
     <Compile Include="$(OddSnapSource)OddSnap.Desktop.Tests\QuietDesktop.cs" Link="Shared\QuietDesktop.cs" />
-    <Compile Include="..\OddExplorer.Tests\MadeUpFiles.cs;..\OddExplorer.Tests\MadeUpComputer.cs;..\OddExplorer.Tests\Rooms.cs;..\OddExplorer.Tests\FileActionTests.cs;..\OddExplorer.Tests\ExplorerTests.cs;..\OddExplorer.Tests\PreviewTests.cs;..\OddExplorer.Tests\WindowTests.cs;..\OddExplorer.Tests\PictureTests.cs;..\OddExplorer.Tests\WordsTests.cs;..\OddExplorer.Tests\AwkwardFileTests.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\OddExplorer.Tests\MadeUpFiles.cs;..\OddExplorer.Tests\MadeUpComputer.cs;..\OddExplorer.Tests\Rooms.cs;..\OddExplorer.Tests\FileActionTests.cs;..\OddExplorer.Tests\ExplorerTests.cs;..\OddExplorer.Tests\PreviewTests.cs;..\OddExplorer.Tests\ReviewTests.cs;..\OddExplorer.Tests\WindowTests.cs;..\OddExplorer.Tests\PictureTests.cs;..\OddExplorer.Tests\WordsTests.cs;..\OddExplorer.Tests\AwkwardFileTests.cs" Link="Shared\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- A tiny video, made for the tests of the player. -->

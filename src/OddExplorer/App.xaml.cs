@@ -17,6 +17,7 @@ public partial class App : Application
             velopack.OnBeforeUninstallFastCallback(_ =>
             {
                 try { Installation.Forget(); } catch { }
+                try { AppStoragePaths.RemoveAll(); } catch { }
             });
         velopack.Run();
 

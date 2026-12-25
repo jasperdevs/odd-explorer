@@ -63,7 +63,7 @@ public partial class SettingsWindow
                 Settings.InterfaceLanguage, code => { Settings.InterfaceLanguage = code; LocalizationService.ApplyCurrentCulture(code); }));
         Card(page, "\uE740", "Size", "Makes the windows of OddExplorer bigger or smaller.",
             Choice(new[] { 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4 }.Select(scale => (scale, $"{scale * 100:0}%")), Settings.UiScale, scale => { Settings.UiScale = scale; UiScale.Set(scale); }));
-        Card(page, "\uE7AD", "Movement", "Turns off movement and fades when it is off.", Switch(!Settings.DisableAnimations, on => { Settings.DisableAnimations = !on; Motion.Disabled = !on; }));
+        Card(page, "\uE7AD", "Animations", "Windows and lists move and fade.", Switch(!Settings.DisableAnimations, on => { Settings.DisableAnimations = !on; Motion.Disabled = !on; }));
     }
 
     // Folders
@@ -370,7 +370,7 @@ public partial class SettingsWindow
         try
         {
             About(_versionCard).Text = Words.T("Downloading the update. OddExplorer then closes and opens again.");
-            await Updater.InstallAsync(percent => Dispatcher.BeginInvoke(() => _downloaded.Value = percent), () => LeaveRequested?.Invoke(), download.Token);
+            await Updater.InstallAsync(percent => Dispatcher.BeginInvoke(() => _downloaded.Value = percent), () => MayLeave?.Invoke() != false, () => LeaveRequested?.Invoke(), download.Token);
         }
         catch (OperationCanceledException) when (_isClosed || download.IsCancellationRequested)
         {

@@ -42,7 +42,14 @@ internal abstract partial class ItemCell : Grid
         Children.Add(_back);
         Children.Add(_tint);
         Children.Add(_focus);
-        MouseEnter += (_, _) => { _isOver = true; PaintBack(); };
+        MouseEnter += (_, _) =>
+        {
+            _isOver = true;
+            PaintBack();
+            // A name that is cut off can be read whole. Measuring it exactly is not worth it: a letter is about half as wide as it is high.
+            if (Item is { Note: null } item)
+                ToolTip = item.ShownName.Length * NameText.FontSize * 0.5 > NameText.ActualWidth ? item.ShownName : null;
+        };
         MouseLeave += (_, _) => { _isOver = false; PaintBack(); };
     }
 

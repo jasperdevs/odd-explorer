@@ -13,12 +13,18 @@ internal sealed record Location(PageKind Kind, string Path = "", string Query = 
     public static readonly Location Home = new(PageKind.Home), Trash = new(PageKind.Trash);
     public static Location Folder(string path) => new(PageKind.Folder, path);
 
+    /// <summary>
+    /// As the sidebar read them last. A title is asked for all the time, and asking the system about a network drive that does not
+    /// answer takes seconds.
+    /// </summary>
+    public static IReadOnlyList<Drive> Drives { get; set; } = [];
+
     public string Title => Kind switch
     {
         PageKind.Home => Words.T("Home"),
         PageKind.Trash => TrashName,
         PageKind.Search => Query.Length > 0 ? $"“{Query}”" : Words.T("Search"),
-        _ => System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(Path)) is { Length: > 0 } name ? name : KnownPlaces.Current.Drives().FirstOrDefault(drive => Finder.Same(drive.Path, Path))?.Name ?? Path
+        _ => System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(Path)) is { Length: > 0 } name ? name : Drives.FirstOrDefault(drive => Finder.Same(drive.Path, Path))?.Name ?? Path
     };
 
     public static string TrashName => Words.T(OperatingSystem.IsWindows() ? "Recycle Bin" : "Trash");

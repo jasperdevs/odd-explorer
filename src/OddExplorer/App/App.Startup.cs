@@ -55,8 +55,12 @@ public partial class App
         Theme.Changed += ApplyFluentControlTheme;
         SingleInstance.Listen((what, words) => Dispatcher.BeginInvoke(() => Do(what, words)));
 
+        // The first time nothing is read, and nothing starts with the computer, before the setup said so and could be told otherwise.
+        bool quiet = arguments.Contains("--background");
+        bool setsUp = !_settings.Settings.HasSetUp && !quiet && request == AppRequest.Open && query is null;
         _finder = new Finder(_settings.Settings);
-        _finder.Start();
+        if (!setsUp)
+            _finder.Start();
         _shared = new Workspace(_settings, _finder);
         _shared.Jobs.Changed += () => Dispatcher.BeginInvoke(ShowQuestion);
         FileActions.Deletes = async paths =>
@@ -65,13 +69,21 @@ public partial class App
             await job.Completion;
             return job.Problems.FirstOrDefault(problem => !problem.IsNote) is { } problem ? JobsPanel.Why(problem) : null;
         };
-        FileActions.OpensFolder = path => OpenFolder(path);
-        FileActions.ShowsFile = path => OpenFolder(path);
+        FileActions.Renames = async (path, name) =>
+        {
+            var job = _shared.Jobs.Rename(path, name);
+            await job.Completion;
+            return job.Problems.FirstOrDefault(problem => !problem.IsNote) is { } problem ? JobsPanel.Why(problem) : null;
+        };
+        // They can be asked for from beside the window.
+        FileActions.OpensFolder = path => Dispatcher.BeginInvoke(() => OpenFolder(path));
+        FileActions.ShowsFile = path => Dispatcher.BeginInvoke(() => OpenFolder(path, shows: true));
 
         try
         {
             Installation.AddToMenu();
-            Installation.SetStartsWithSystem(_settings.Settings.StartWithSystem);
+            if (!setsUp)
+                Installation.SetStartsWithSystem(_settings.Settings.StartWithSystem);
         }
         catch (Exception ex)
         {
@@ -92,8 +104,7 @@ public partial class App
         ListenToSystem();
 
         // Started by the system it waits quietly for its shortcut.
-        bool quiet = arguments.Contains("--background");
-        if (!_settings.Settings.HasSetUp && !quiet && request == AppRequest.Open && query is null)
+        if (setsUp)
             OpenSetup();
         else if (!quiet)
             Do(request, query);
@@ -117,14 +128,27 @@ public partial class App
     {
         var setup = new SetupWizard(_settings);
         setup.HotkeyChanged += UseHotkey;
+        setup.FilesChosen += StartReading;
         setup.Closed += (_, _) =>
         {
+            StartReading();
             FollowSettings();
             if (setup.GotToTheEnd)
                 OpenFolder(null);
         };
         setup.Show();
         setup.Activate();
+    }
+
+    private bool _reads;
+
+    private void StartReading()
+    {
+        if (_reads)
+            return;
+        _reads = true;
+        _finder.Apply();
+        _finder.Start();
     }
 
     private void OpenSettings()
@@ -136,7 +160,8 @@ public partial class App
             _settingsWindow.Changed += FollowSettings;
             _settingsWindow.HotkeyChanged += UseHotkey;
             _settingsWindow.NewsRequested += () => _ = ShowNewsAsync(byHand: true);
-            _settingsWindow.LeaveRequested += Quit;
+            _settingsWindow.MayLeave = MayQuit;
+            _settingsWindow.LeaveRequested += Leave;
             _settingsWindow.ShowHotkeyProblem(_hotkeyIsTaken);
             _settingsWindow.Show();
         }
@@ -193,7 +218,8 @@ public partial class App
         {
             string version = UpdateService.GetCurrentVersionLabel().TrimStart('v');
             string? seen = _settings.Settings.LastNewsSeen;
-            if (!byHand && (Installation.IsDevelopmentCopy || !WhatsNewWindow.IsDue(_settings.Settings, version, _settings.IsNew || seen is null, gameIsOpen: false)))
+            // It comes from GitHub, which is not asked when somebody does not want updates looked for.
+            if (!byHand && (Installation.IsDevelopmentCopy || !_settings.Settings.AutoCheckForUpdates || !WhatsNewWindow.IsDue(_settings.Settings, version, _settings.IsNew || seen is null, gameIsOpen: false)))
             {
                 if (_settings.Settings.LastNewsSeen != seen)
                     _settings.Save();
@@ -253,7 +279,8 @@ public partial class App
     }
 
     /// <summary>A folder from another program comes as a tab into the window that was used last. A file is shown in its folder.</summary>
-    private void OpenFolder(string? path)
+    /// <param name="shows">A folder is shown in the one around it as well, instead of being opened.</param>
+    private async void OpenFolder(string? path, bool shows = false)
     {
         if (_isClosing)
             return;
@@ -264,8 +291,11 @@ public partial class App
             return;
         }
 
-        string? file = path is not null && !Directory.Exists(path) && File.Exists(path) ? Path.GetFileName(path) : null;
-        var place = path is null ? null : Location.Folder(file is null ? path : Path.GetDirectoryName(path)!);
+        // A drive on the network can take seconds to answer.
+        string? file = path is not null && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path)) is { Length: > 0 } && await Task.Run(() => shows || !Directory.Exists(path) && File.Exists(path)) ? Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) : null;
+        if (_isClosing)
+            return;
+        var place = path is null ? null : Location.Folder(file is null ? path : Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path))!);
         var window = _windows.LastOrDefault();
         if (window is null)
             window = OpenWindow(place is null ? null : [place]);
@@ -300,11 +330,19 @@ public partial class App
 
     private void Quit()
     {
-        if (_isClosing)
-            return;
+        if (!_isClosing && MayQuit())
+            Leave();
+    }
+
+    /// <summary>Asks when something would be cut off.</summary>
+    private bool MayQuit()
+    {
         int working = _shared.Jobs.All.Count(job => !job.IsFinished);
-        if (working > 0 && !ThemedConfirmDialog.Confirm(_windows.LastOrDefault(), "Stop and quit?", "Files are still being copied, moved or deleted. What is done stays, and OddExplorer offers to go on with the rest next time.", "Quit", "Go on"))
-            return;
+        return working == 0 || ThemedConfirmDialog.Confirm(_windows.LastOrDefault(), "Stop and quit?", "Files are still being copied, moved or deleted. What is done stays, and OddExplorer offers to go on with the rest next time.", "Quit", "Go on");
+    }
+
+    private void Leave()
+    {
         _isClosing = true;
         Shutdown();
     }

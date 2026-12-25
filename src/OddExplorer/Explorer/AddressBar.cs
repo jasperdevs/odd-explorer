@@ -372,10 +372,14 @@ internal static class DropTarget
         part.Drop += (_, e) =>
         {
             Leave();
-            if (folder() is not { } target || ItemsView.FilesIn(e) is not { } files || Commands.WishFor(target, files, ItemsView.WishOfKeys()) is not { } wish)
+            if (folder() is not { } target || ItemsView.FilesIn(e) is not { } files || ItemsView.Possible(e, Commands.WishFor(target, files, ItemsView.WishOfKeys())) is not { } wish)
+            {
+                e.Effects = System.Windows.DragDropEffects.None;
                 return;
+            }
+
             e.Handled = true;
-            ItemsView.SetEffect(e, wish);
+            e.Effects = Drops.Answered(wish, e.AllowedEffects);
             dropped(files, wish);
         };
 
@@ -389,10 +393,9 @@ internal static class DropTarget
                 hovered?.Invoke(true);
             }
 
-            if (folder() is { } target && ItemsView.FilesIn(e) is { } files && Commands.WishFor(target, files, ItemsView.WishOfKeys()) is { } wish)
-                ItemsView.SetEffect(e, wish);
-            else
-                e.Effects = System.Windows.DragDropEffects.None;
+            e.Effects = folder() is { } target && ItemsView.FilesIn(e) is { } files
+                ? Drops.Shown(ItemsView.Possible(e, Commands.WishFor(target, files, ItemsView.WishOfKeys())), e.AllowedEffects)
+                : System.Windows.DragDropEffects.None;
         }
 
         void Leave()

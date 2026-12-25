@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using OddExplorer.UI;
 using OddSnap.UI;
 
 namespace OddExplorer.Explorer;
@@ -31,6 +32,9 @@ internal sealed class ColumnsView : ScrollViewer
     public event Action<string>? FolderChanged;
     public event Action? SelectionChanged;
 
+    /// <summary>The files of a column are there, or others.</summary>
+    public event Action<ItemsView>? Read;
+
     public IReadOnlyList<Column> All => _all;
     public ItemsView? Active => _active?.Items;
     public string ActiveFolder => _active?.Model.Path ?? "";
@@ -61,11 +65,19 @@ internal sealed class ColumnsView : ScrollViewer
     {
         var model = new FolderModel(_space.Explorer);
         var items = new ItemsView { ShowsExtensions = _space.Explorer.ShowExtensions };
-        var frame = new Border { Width = ColumnWidth, BorderThickness = new Thickness(0, 0, 1, 0), Child = items, Height = ViewportHeight > 0 ? ViewportHeight : double.NaN };
+        var message = new TextBlock { FontSize = Sizes.SmallText, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16), IsHitTestVisible = false };
+        message.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        var frame = new Border { Width = ColumnWidth, BorderThickness = new Thickness(0, 0, 1, 0), Child = new Grid { Children = { items, message } }, Height = ViewportHeight > 0 ? ViewportHeight : double.NaN };
         frame.SetResourceReference(Border.BorderBrushProperty, "DividerStrokeColorDefaultBrush");
         var column = new Column(model, items, frame);
         var view = _space.Memory.For(folder) with { View = ViewKind.Columns, Group = GroupKey.None };
-        model.Changed += isNew => items.Show(model.Shown, model.View, isNew);
+        model.Changed += isNew =>
+        {
+            items.Show(model.Shown, model.View, isNew);
+            message.Text = model.State == FolderState.Problem ? Pane.WhyNot(model.Problem ?? Files.FolderProblem.Other)
+                : model.State != FolderState.Loading && items.Count == 0 ? Services.Words.T("This folder is empty") : "";
+            Read?.Invoke(items);
+        };
         items.GotKeyboardFocus += (_, _) => Activate(column);
         items.SelectionChanged += () => Selected(column);
         _prepare(items);

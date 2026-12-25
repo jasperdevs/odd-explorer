@@ -239,10 +239,14 @@ internal sealed partial class ItemsView
         {
             var target = _dropAt;
             DropTarget(null);
-            if (FilesIn(e) is not { } files || Wish(target, files) is not { } wish)
+            if (FilesIn(e) is not { } files || Possible(e, Wish(target, files)) is not { } wish)
+            {
+                e.Effects = DragDropEffects.None;
                 return;
+            }
+
             e.Handled = true;
-            SetEffect(e, wish);
+            e.Effects = Drops.Answered(wish, e.AllowedEffects);
             Dropped?.Invoke(target, files, wish);
         };
         _springs.Tick += (_, _) =>
@@ -267,10 +271,7 @@ internal sealed partial class ItemsView
         int row = RowAt(e.GetPosition(_canvas));
         var over = row >= 0 && _shown.Items[row] is { IsFolder: true } folder && !files.Contains(folder.Path) ? folder : null;
         DropTarget(over);
-        if (Wish(over, files) is { } wish)
-            SetEffect(e, wish);
-        else
-            e.Effects = DragDropEffects.None;
+        e.Effects = Drops.Shown(Possible(e, Wish(over, files)), e.AllowedEffects);
     }
 
     private DropWish? Wish(Item? target, IReadOnlyList<string> files) => WhatWouldHappen?.Invoke(target, files, WishOfKeys());
@@ -287,12 +288,7 @@ internal sealed partial class ItemsView
         return alt || control && shift ? DropWish.Link : control ? DropWish.Copy : shift ? DropWish.Move : null;
     }
 
-    internal static void SetEffect(DragEventArgs e, DropWish wish)
-    {
-        var effect = wish switch { DropWish.Move => DragDropEffects.Move, DropWish.Link => DragDropEffects.Link, _ => DragDropEffects.Copy };
-        // Some programs only let their files be copied.
-        e.Effects = (e.AllowedEffects & effect) != 0 ? effect : e.AllowedEffects & DragDropEffects.Copy;
-    }
+    internal static DropWish? Possible(DragEventArgs e, DropWish? wish) => wish is { } sure ? Drops.Possible(sure, e.AllowedEffects, ours: Dragged is not null) : null;
 
     internal static IReadOnlyList<string>? FilesIn(DragEventArgs e) => Dragged ?? (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) && e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] { Length: > 0 } files ? files : null);
 

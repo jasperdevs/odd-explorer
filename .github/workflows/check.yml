@@ -9,10 +9,6 @@ on:
   workflow_dispatch:
   workflow_call:
 
-concurrency:
-  group: check-${{ github.ref }}-${{ github.workflow }}
-  cancel-in-progress: false
-
 # On these machines, which belong to nobody, tests may use the real trash, clipboard, registry and menus.
 env:
   ODDEXPLORER_TEST_DESKTOP: 1
@@ -29,6 +25,8 @@ jobs:
           - { os: ubuntu-22.04, name: Linux }
           - { os: macos-15, name: macOS }
     runs-on: ${{ matrix.os }}
+    # A newer push takes the place of an older one, for each system by itself: machines with macOS can take hours to come.
+    concurrency: { group: "check-${{ github.workflow }}-${{ github.ref }}-${{ github.job }}-${{ matrix.os }}", cancel-in-progress: true }
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -56,6 +54,8 @@ jobs:
   windows:
     name: Windows
     runs-on: windows-latest
+    # A newer push takes the place of an older one, for each system by itself: machines with macOS can take hours to come.
+    concurrency: { group: "check-${{ github.workflow }}-${{ github.ref }}-${{ github.job }}-one", cancel-in-progress: true }
     timeout-minutes: 30
     env:
       ODDEXPLORER_TEST_PICTURES: ${{ github.workspace }}/pictures
@@ -90,6 +90,8 @@ jobs:
           - { os: ubuntu-22.04, name: Linux }
           - { os: macos-15, name: macOS }
     runs-on: ${{ matrix.os }}
+    # A newer push takes the place of an older one, for each system by itself: machines with macOS can take hours to come.
+    concurrency: { group: "check-${{ github.workflow }}-${{ github.ref }}-${{ github.job }}-${{ matrix.os }}", cancel-in-progress: true }
     timeout-minutes: 30
     env:
       ODDEXPLORER_TEST_PICTURES: ${{ github.workspace }}/pictures

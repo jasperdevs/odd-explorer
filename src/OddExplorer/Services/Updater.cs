@@ -28,8 +28,9 @@ internal static class Updater
     private static UpdateManager Manager() => new(new SimpleWebSource(UpdateService.LatestFilesUrl), new UpdateOptions { ExplicitChannel = UpdateService.GetRuntimeChannel() });
 
     /// <summary>Downloads it and starts the new version. A slow download is fine; one that stands still for a minute is given up.</summary>
-    /// <returns>False when there is nothing newer. Otherwise the app is about to close.</returns>
-    public static async Task<bool> InstallAsync(Action<int> progress, Action leave, CancellationToken cancel)
+    /// <param name="mayLeave">Asks when files are still being copied. It comes before the updater starts, which would wait for the end of the app for hours.</param>
+    /// <returns>False when there is nothing newer, or when it has to wait. Otherwise the app is about to close.</returns>
+    public static async Task<bool> InstallAsync(Action<int> progress, Func<bool> mayLeave, Action leave, CancellationToken cancel)
     {
         var manager = Manager();
         var update = await manager.CheckForUpdatesAsync().WaitAsync(Patience, cancel).ConfigureAwait(true);
@@ -50,6 +51,8 @@ internal static class Updater
             progress(percent);
         }, stalled.Token).ConfigureAwait(true);
         stalled.Token.ThrowIfCancellationRequested();
+        if (!mayLeave())
+            return false;
         manager.WaitExitThenApplyUpdates(update, silent: true, restart: true);
         leave();
         return true;

@@ -37,6 +37,7 @@ public partial class SettingsWindow : Window
     internal event Action? Changed;
     internal event Action? HotkeyChanged;
     internal event Action? NewsRequested;
+    internal Func<bool>? MayLeave { get; set; }
     internal event Action? LeaveRequested;
 
     internal SettingsWindow(SettingsService service, Finder finder, Explorer.Workspace? space = null)

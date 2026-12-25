@@ -52,7 +52,7 @@
     <SharedCode Include="$(Shared)Services\WindowsShortcutHook.cs;$(Shared)Services\HttpContentReader.cs;$(Shared)Native\Kernel32.cs;$(Shared)Native\RecycleBin.cs" />
     <!-- Text in pictures, read by Windows itself. -->
     <SharedCode Include="$(Shared)Services\OcrService*.cs;$(Shared)Services\PerformanceTrace.cs;$(Shared)Helpers\BitmapPerf.cs" />
-    <Renamed Include="$(Shared)Services\AppDiagnostics.cs;$(Shared)Services\UpdateService.cs;$(Shared)Services\ReleaseNotes.cs;$(Shared)UI\WhatsNewWindow.cs;$(Shared)App\App.Look.Windows.cs" />
+    <Renamed Include="$(Shared)Services\UpdateService.cs;$(Shared)Services\ReleaseNotes.cs;$(Shared)UI\WhatsNewWindow.cs;$(Shared)App\App.Look.Windows.cs" />
     <Compile Include="@(SharedCode)" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 

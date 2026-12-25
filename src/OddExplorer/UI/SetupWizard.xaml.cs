@@ -18,6 +18,9 @@ public partial class SetupWizard : Window
 
     internal event Action? HotkeyChanged;
 
+    /// <summary>The page about the files is behind them: now they may be read.</summary>
+    internal event Action? FilesChosen;
+
     /// <summary>Whether to open the first window now: someone who came to the end wants to try it.</summary>
     internal bool GotToTheEnd { get; private set; }
 
@@ -126,6 +129,8 @@ public partial class SetupWizard : Window
         if (_page < _pages.Length - 1)
         {
             GoTo(_page + 1);
+            if (_page == _pages.Length - 1)
+                FilesChosen?.Invoke();
             return;
         }
 

@@ -16,11 +16,27 @@ internal sealed partial class ExplorerWindow
         // While someone types, letters and arrows belong to the box.
         bool types = Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase;
         if (action is null && !types && !Active.Items.IsRenaming)
-            action = ForFiles(key, Keyboard.Modifiers) ?? (OperatingSystem.IsWindows() ? Windows(key, Keyboard.Modifiers) : OperatingSystem.IsMacOS() ? Mac(key, Keyboard.Modifiers) : Linux(key, Keyboard.Modifiers));
+            action = IsForSomethingElse(key) ? null : ForFiles(key, Keyboard.Modifiers) ?? (OperatingSystem.IsWindows() ? Windows(key, Keyboard.Modifiers) : OperatingSystem.IsMacOS() ? Mac(key, Keyboard.Modifiers) : Linux(key, Keyboard.Modifiers));
         if (action is null)
             return;
         e.Handled = true;
         action();
+    }
+
+    /// <summary>
+    /// On a button, a tab or a line of the sidebar, Enter presses that, and Delete and F2 do not mean files that were chosen
+    /// before somewhere else.
+    /// </summary>
+    private bool IsForSomethingElse(Key key) =>
+        (key is Key.Enter or Key.Delete or Key.F2 or Key.Apps or Key.F10 || key == Key.Back && OperatingSystem.IsMacOS())
+        && Keyboard.FocusedElement is System.Windows.DependencyObject focused and not System.Windows.Window
+        && !IsIn(focused, Active) && !(Other is { } other && IsIn(focused, other));
+
+    private static bool IsIn(System.Windows.DependencyObject? part, System.Windows.DependencyObject whole)
+    {
+        while (part is not null && part != whole)
+            part = System.Windows.Media.VisualTreeHelper.GetParent(part);
+        return part is not null;
     }
 
     /// <summary>For tests: what a key would do, by the rules of this system.</summary>

@@ -27,6 +27,19 @@ internal static class AppStoragePaths
     public static string SettingsPath => Path.Combine(DataDirectory, "settings.json");
     public static string LogDirectory => Path.Combine(DataDirectory, "logs");
 
+    /// <summary>
+    /// When OddExplorer is uninstalled: the list of somebody's files, the settings and the logs. All of it is ours and nothing in
+    /// it was made by a person. The program itself is somewhere else.
+    /// </summary>
+    public static void RemoveAll()
+    {
+        if (Override is not null || IsPortable)
+            return;
+        foreach (string folder in new[] { Path.GetDirectoryName(IndexDirectory)!, DataDirectory }.Distinct())
+            if (Path.GetFileName(folder) == DataFolderName && Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
+    }
+
     private static (bool, string, string) Resolve()
     {
         try

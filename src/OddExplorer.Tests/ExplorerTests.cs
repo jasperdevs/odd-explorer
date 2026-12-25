@@ -122,7 +122,7 @@ public class ExplorerTests
     {
         Choose(window, "Invoices overview.csv");
         window.Commands.RenameTo(window.Active.Chosen[0], "Invoice 2026-02 Lindner.txt");
-        Assert.Contains("already", window.Said);
+        AppThread.Until(() => window.Said.Contains("already", StringComparison.Ordinal), "It does not say why.");
         window.Commands.RenameTo(window.Active.Chosen[0], "All of them.csv");
         AppThread.Until(() => window.Active.Chosen is [{ Name: "All of them.csv" }], "The new name is not there.");
         Idle(files);

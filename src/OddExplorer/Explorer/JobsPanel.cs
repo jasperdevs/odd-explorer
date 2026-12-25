@@ -20,7 +20,7 @@ internal sealed class JobsPanel : Border
     private readonly FileJobs _jobs;
     private readonly StackPanel _lines = new();
     private readonly Dictionary<Guid, Line> _shown = [];
-    private readonly HashSet<Guid> _dismissed = [];
+    private static readonly HashSet<Guid> _dismissed = []; // in every window
     private readonly System.Windows.Threading.DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly Dictionary<Guid, long> _firstSeen = [];
 
@@ -54,13 +54,25 @@ internal sealed class JobsPanel : Border
         foreach (var job in _jobs.Interrupted)
         {
             string to = job.ToFolder is { Length: > 0 } folder ? Location.Folder(folder).Title : "";
-            var title = new TextBlock { Text = Words.T(job.Kind == JobKind.Move ? "Moving to {0} was cut off" : job.Kind == JobKind.Copy ? "Copying to {0} was cut off" : "Something was cut off", to), FontSize = Sizes.Text, TextWrapping = TextWrapping.Wrap };
-            var about = new TextBlock { Text = Words.T("OddExplorer was closed in the middle, {0}. All files are still there.", Words.FullDate(job.StartedUtc)), FontSize = Sizes.SmallText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) };
+            var title = new TextBlock { Text = Words.T(job.Kind switch
+            {
+                JobKind.Move => "Moving to {0} was cut off",
+                JobKind.Copy => "Copying to {0} was cut off",
+                JobKind.Delete => "Deleting was cut off",
+                JobKind.DeleteForever => "Deleting forever was cut off",
+                JobKind.Rename => "Renaming was cut off",
+                JobKind.Restore => "Putting files back was cut off",
+                _ => "Something was cut off"
+            }, to), FontSize = Sizes.Text, TextWrapping = TextWrapping.Wrap };
+            var about = new TextBlock { Text = Words.T(job.Kind == JobKind.DeleteForever ? "OddExplorer was closed in the middle, {0}. Some files are gone already, the others are still there." : "OddExplorer was closed in the middle, {0}. All files are still there.", Words.FullDate(job.StartedUtc)), FontSize = Sizes.SmallText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) };
             title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
             about.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
             _interrupted.Children.Add(title);
             _interrupted.Children.Add(about);
-            _interrupted.Children.Add(WindowParts.Row(8, WindowParts.Answer("Go on", () => { job.Continue(); ShowInterrupted(); }, does: true), WindowParts.Answer("Undo it", () => { job.Undo(); ShowInterrupted(); }), WindowParts.Answer("Leave it", () => { job.Forget(); ShowInterrupted(); })));
+            // What was deleted forever does not come back.
+            var undo = WindowParts.Answer("Undo it", () => { job.Undo(); ShowInterrupted(); });
+            undo.Visibility = job.Kind == JobKind.DeleteForever ? Visibility.Collapsed : Visibility.Visible;
+            _interrupted.Children.Add(WindowParts.Row(8, WindowParts.Answer(job.Kind == JobKind.DeleteForever ? "Delete the rest" : "Go on", () => { job.Continue(); ShowInterrupted(); }, does: true), undo, WindowParts.Answer("Leave it", () => { job.Forget(); ShowInterrupted(); })));
         }
 
         if (_interrupted.Parent is null)
@@ -136,6 +148,7 @@ internal sealed class JobsPanel : Border
             JobKind.Rename => Words.T(count == 1 ? "Renaming" : "Renaming {0} files", Words.Number(count)),
             JobKind.Undo => Words.T("Undoing"),
             JobKind.Redo => Words.T("Doing it again"),
+            JobKind.Restore => Words.T(count == 1 ? "Putting it back" : "Putting {0} files back", Words.Number(count)),
             _ => Words.T("Making it")
         };
     }
@@ -154,6 +167,7 @@ internal sealed class JobsPanel : Border
             JobKind.Rename => count == 1 ? Words.T("Renamed to {0}", one) : Words.T("Renamed {0} files", Words.Number(count)),
             JobKind.Undo => Words.T("Undone"),
             JobKind.Redo => Words.T("Done again"),
+            JobKind.Restore => count == 1 ? Words.T("Put {0} back", one) : Words.T("Put {0} files back", Words.Number(count)),
             _ => ""
         };
     }
@@ -180,6 +194,8 @@ internal sealed class JobsPanel : Border
         ProblemKind.NeedsRights => Words.T("The system wants more rights for this"),
         ProblemKind.LostParts => Words.T("It was copied, but that drive can't keep everything that belongs to it"),
         ProblemKind.Special => Words.T("It is not a normal file"),
+        ProblemKind.NotInTrash => Words.T(OperatingSystem.IsWindows() ? "It is not in the Recycle Bin anymore" : "It is not in the Trash anymore"),
+        ProblemKind.PlaceUnknown => Words.T("Nobody knows where it was"),
         ProblemKind.OnlineOnly => Words.T("It is only online"),
         _ => problem.Detail is { Length: > 0 } detail ? detail : Words.T("It did not work")
     };

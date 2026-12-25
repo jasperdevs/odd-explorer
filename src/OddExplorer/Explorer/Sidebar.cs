@@ -42,6 +42,9 @@ internal sealed class Sidebar : Border
     public event Action<IReadOnlyList<string>>? Trashed;
     public event Action<string, bool>? FavoriteChanged;
     public event Action<string>? Said;
+
+    /// <summary>The names of the drives are known now, or they are others.</summary>
+    public event Action? DrivesRead;
     internal IEnumerable<string> Shown => _all.Select(line => line.Place.Kind == PageKind.Folder ? line.Place.Path : line.Place.Title);
 
     /// <summary>The favorites. Until someone changes them they are the folders that every system has.</summary>
@@ -57,7 +60,9 @@ internal sealed class Sidebar : Border
                 if (turn != _turn || !found.IsCompletedSuccessfully)
                     return;
                 var (favorites, standard, drives, cloud, network) = found.Result;
+                Location.Drives = drives;
                 Build(favorites, standard, drives, cloud, network);
+                DrivesRead?.Invoke();
             }), TaskScheduler.Default);
     }
 
@@ -69,12 +74,19 @@ internal sealed class Sidebar : Border
         var favoritesTitle = Title("Favorites");
         // A folder that is let go here becomes one. It is not moved.
         favoritesTitle.AllowDrop = true;
-        favoritesTitle.DragOver += (_, e) => { e.Handled = true; e.Effects = ItemsView.FilesIn(e) is { } files && files.Any(Directory.Exists) ? System.Windows.DragDropEffects.Link : System.Windows.DragDropEffects.None; };
+        favoritesTitle.DragOver += (_, e) => { e.Handled = true; e.Effects = Drops.Shown(ItemsView.FilesIn(e) is null ? null : DropWish.Link, e.AllowedEffects); };
         favoritesTitle.Drop += (_, e) =>
         {
             e.Handled = true;
-            foreach (string folder in (ItemsView.FilesIn(e) ?? []).Where(Directory.Exists))
-                FavoriteChanged?.Invoke(folder, true);
+            e.Effects = Drops.Answered(DropWish.Link, e.AllowedEffects);
+            if (ItemsView.FilesIn(e) is not { } files)
+                return;
+            // Looked at beside the window: they can be on a drive that sleeps.
+            Task.Run(() => files.Where(Directory.Exists).ToList()).ContinueWith(folders => Dispatcher.BeginInvoke(() =>
+            {
+                foreach (string folder in folders.Result)
+                    FavoriteChanged?.Invoke(folder, true);
+            }), TaskScheduler.Default);
         };
         foreach (string path in favorites)
         {
@@ -157,8 +169,8 @@ internal sealed class Sidebar : Border
         text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         LocalizationService.SetSkipContentLocalization(text, true);
         var row = new DockPanel { Margin = new Thickness(8, 0, 0, 0), Children = { icon } };
-        var line = new Border { Child = row, Height = 30, CornerRadius = new CornerRadius(4), Background = System.Windows.Media.Brushes.Transparent, Margin = new Thickness(0, 1, 0, 1), Focusable = true, FocusVisualStyle = (Style?)TryFindResource("DefaultControlFocusVisualStyle") };
         string said = name;
+        var line = new Spoken(SpokenKind.Line, name, () => IsCurrent(place), () => Requested?.Invoke(place)) { Child = row, Height = 30, CornerRadius = new CornerRadius(4), Background = System.Windows.Media.Brushes.Transparent, Margin = new Thickness(0, 1, 0, 1), Focusable = true, FocusVisualStyle = (Style?)TryFindResource("DefaultControlFocusVisualStyle") };
         if (drive is { IsReady: true, Total: > 0 })
         {
             // How full it is, as a thin line under the name.
@@ -210,6 +222,11 @@ internal sealed class Sidebar : Border
                 e.Handled = true;
                 Requested?.Invoke(place);
             }
+            else if (e.Key == Key.Apps || (e.Key == Key.System ? e.SystemKey : e.Key) == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift)
+            {
+                e.Handled = true;
+                OpenMenu(System.Windows.Controls.Primitives.PlacementMode.Bottom);
+            }
             else if (e.Key is Key.Down or Key.Up)
             {
                 e.Handled = true;
@@ -221,14 +238,20 @@ internal sealed class Sidebar : Border
         line.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;
+            OpenMenu(System.Windows.Controls.Primitives.PlacementMode.MousePoint);
+        };
+
+        void OpenMenu(System.Windows.Controls.Primitives.PlacementMode at)
+        {
             var shown = ItemMenu.New();
             shown.Items.Add(ItemMenu.Entry("Open", () => Requested?.Invoke(place)));
             shown.Items.Add(ItemMenu.Entry("Open in a new tab", () => ElsewhereRequested?.Invoke(place)));
             menu?.Invoke(shown);
             shown.PlacementTarget = line;
-            shown.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            shown.Placement = at;
             shown.IsOpen = true;
-        };
+        }
+
         if (place.Kind == PageKind.Folder)
         {
             DropTarget.Make(line, () => place.Path, (files, wish) => Dropped?.Invoke(place.Path, files, wish), over =>
@@ -242,13 +265,18 @@ internal sealed class Sidebar : Border
         else if (place.Kind == PageKind.Trash)
         {
             line.AllowDrop = true;
-            line.DragOver += (_, e) => { e.Handled = true; e.Effects = ItemsView.FilesIn(e) is null ? System.Windows.DragDropEffects.None : System.Windows.DragDropEffects.Move; };
+            line.DragOver += (_, e) => { e.Handled = true; e.Effects = CanTrash(e) ? Drops.Shown(DropWish.Move, e.AllowedEffects) : System.Windows.DragDropEffects.None; };
             line.Drop += (_, e) =>
             {
                 e.Handled = true;
-                if (ItemsView.FilesIn(e) is { } files)
-                    Trashed?.Invoke(files);
+                bool can = CanTrash(e);
+                e.Effects = can ? Drops.Answered(DropWish.Move, e.AllowedEffects) : System.Windows.DragDropEffects.None;
+                if (can)
+                    Trashed?.Invoke(ItemsView.FilesIn(e)!);
             };
+
+            // A program that only lets its files be copied does not want them deleted.
+            static bool CanTrash(System.Windows.DragEventArgs e) => ItemsView.FilesIn(e) is not null && ItemsView.Possible(e, DropWish.Move) == DropWish.Move;
         }
 
         _all.Add((place, line));

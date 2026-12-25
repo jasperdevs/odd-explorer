@@ -91,6 +91,9 @@ internal sealed unsafe class Recorder(IScreen screen)
             }
 
             var box = new Box(left / 4, top, (right + 3) / 4 - left / 4, bottom - top + 1);
+            // Up to here the right side is up to 64 pixels too far away. A letter has to be told from the line that blinks.
+            while (box.Width is > 1 and <= 68 && box.Height <= 40 && IsSame(now, box.Right - 1, box))
+                box = box with { Width = box.Width - 1 };
             if (!IsFull)
             {
                 byte[] pixels = GC.AllocateUninitializedArray<byte>(box.Width * box.Height * 4);
@@ -110,6 +113,14 @@ internal sealed unsafe class Recorder(IScreen screen)
         }
     }
 
-    /// <summary>The line that blinks where someone types is no news. The box is up to 64 pixels too wide.</summary>
-    public static bool IsTiny(Box box) => box.Width <= 68 && box.Height <= 40;
+    private bool IsSame(byte* now, int x, Box box)
+    {
+        for (int y = box.Y; y < box.Bottom; y++)
+            if (*(int*)(now + ((long)y * Width + x) * 4) != BitConverter.ToInt32(_last, (y * Width + x) * 4))
+                return false;
+        return true;
+    }
+
+    /// <summary>The line that blinks where someone types is no news.</summary>
+    public static bool IsTiny(Box box) => box.Width <= 4 && box.Height <= 40;
 }

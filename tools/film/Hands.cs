@@ -10,7 +10,8 @@ internal readonly record struct Box(int X, int Y, int Width, int Height)
     public int Bottom => Y + Height;
 }
 
-internal sealed record AppWindow(nint Id, string Title, Box Box, double Scale);
+/// <param name="Shadow">How far the window goes on around what is seen of it.</param>
+internal sealed record AppWindow(nint Id, string Title, Box Box, double Scale, int Shadow = 0);
 
 /// <summary>A mouse and a keyboard as the system sees them, and the windows of the app.</summary>
 internal abstract class Hands
@@ -154,7 +155,7 @@ internal sealed unsafe class LinuxHands : Hands
                 if (shadow is not [_, _, _, _])
                     shadow = [0, 0, 0, 0];
                 if (found.All(one => one.Id != nint.Parse(id)))
-                    found.Add(new AppWindow(nint.Parse(id), title, new Box(int.Parse(facts["X"]) + shadow[0], int.Parse(facts["Y"]) + shadow[2], int.Parse(width) - shadow[0] - shadow[1], int.Parse(facts["HEIGHT"]) - shadow[2] - shadow[3]), 1));
+                    found.Add(new AppWindow(nint.Parse(id), title, new Box(int.Parse(facts["X"]) + shadow[0], int.Parse(facts["Y"]) + shadow[2], int.Parse(width) - shadow[0] - shadow[1], int.Parse(facts["HEIGHT"]) - shadow[2] - shadow[3]), 1, shadow[1]));
             }
         }
 

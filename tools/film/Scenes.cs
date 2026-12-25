@@ -21,7 +21,7 @@ internal sealed class Scenes(string program, string files, string result, Record
             ("07-search", Search), ("08-quick-preview", QuickPreview), ("09-new-folder", NewFolder), ("10-copy", Copy), ("11-delete-undo", DeleteUndo), ("12-another-program", AnotherProgram),
             ("13-menus", Menus), ("14-tabs", Tabs), ("15-two-sides", TwoSides), ("16-resize", Resize), ("17-settings", Settings), ("18-dark-light", DarkLight), ("19-quick-clicks", QuickClicks),
             ("20-slow-click", SlowClick), ("21-wheel-and-bar", WheelAndBar), ("22-back-menu", BackMenu), ("23-tree", Tree), ("24-filter", Filter), ("25-groups", Groups),
-            ("26-boxes", Boxes), ("27-tab-torn-off", TornOff), ("28-columns-by-keys", ColumnsByKeys)
+            ("26-boxes", Boxes), ("27-tab-torn-off", TornOff), ("28-columns-by-keys", ColumnsByKeys), ("29-held-over-a-folder", HeldOverFolder)
         ];
         hands.SetDark(!OnWindows); // one system dark, the other light: both are looked at
         foreach (var (name, play) in all)
@@ -119,9 +119,14 @@ internal sealed class Scenes(string program, string files, string result, Record
             catch (IOException) when (i < 20) { Thread.Sleep(200); }
         }
 
-        if (isNew)
-            return;
         Directory.CreateDirectory(_data);
+        if (isNew)
+        {
+            // Still the first start, but it says in its log where the time went.
+            File.WriteAllText(Path.Combine(_data, "settings.json"), JsonSerializer.Serialize(new { WriteDiagnosticLogs = true }));
+            return;
+        }
+
         // The large folder is not in the search: reading it would be filmed together with everything else.
         File.WriteAllText(Path.Combine(_data, "settings.json"), JsonSerializer.Serialize(new
         {
@@ -277,6 +282,8 @@ internal sealed class Scenes(string program, string files, string result, Record
         hands.Jump(4, film.Height - 4);
         film.Begin();
         Thread.Sleep(300);
+        if (OnWindows)
+            Yardstick();
         Mark("start");
         Start();
         Find("OddExplorer");
@@ -294,6 +301,23 @@ internal sealed class Scenes(string program, string files, string result, Record
         Find("- OddExplorer");
         Mark("after it");
         Calm();
+    }
+
+    /// <summary>
+    /// An empty window that has nothing to do with the app, started for the first time on this computer. What this needs, too, is not the fault of the app.
+    /// </summary>
+    private void Yardstick()
+    {
+        Mark("an empty window of Windows PowerShell, to compare");
+        int before = film.Shots.Count;
+        var clock = Stopwatch.StartNew();
+        using var other = Process.Start(new ProcessStartInfo("powershell", ["-NoProfile", "-Command", "Add-Type -AssemblyName PresentationFramework; [void](New-Object System.Windows.Window -Property @{ Width = 600; Height = 400; Title = 'Yardstick'; WindowStartupLocation = 'CenterScreen' }).ShowDialog()"]) { UseShellExecute = false, CreateNoWindow = true })!;
+        while (film.Shots.Count == before && clock.Elapsed.TotalSeconds < 60)
+            Thread.Sleep(10);
+        Calm(5000, 1000);
+        other.Kill();
+        other.WaitForExit();
+        Calm(5000, 1000);
     }
 
     private void Opening()
@@ -790,7 +814,7 @@ internal sealed class Scenes(string program, string files, string result, Record
         Calm(5000, 800);
         Click("the first tab again", TabsAt + 60, 24);
         Go(-9, 145);
-        Calm();
+        Calm(3000, 1500); // on Linux it is gone by now
         Mark("the handle of the scroll bar, down");
         hands.Button(1, true);
         hands.Move(X(-9), Y(500), 900);
@@ -982,6 +1006,38 @@ internal sealed class Scenes(string program, string files, string result, Record
         Calm(5000, 800);
     }
 
+    private void HeldOverFolder()
+    {
+        Open("Mixed");
+        Go(InFiles, FirstRow + 2 * Row);
+        Mark("a folder held over another, half a second");
+        hands.Button(1, true);
+        Thread.Sleep(60);
+        hands.Move(X(InFiles + 200), Y(FirstRow + 8 * Row), 400);
+        Thread.Sleep(450);
+        Mark("Escape, and the button still down");
+        hands.Key("Escape");
+        Calm(4000, 1500);
+        if (Seen("Mixed - OddExplorer") is null)
+            _wrong = "The folder opened after Escape";
+        Mark("let go");
+        hands.Button(1, false);
+        Calm();
+        if (Directory.GetDirectories(Path.Combine(files, "Mixed", "Folder 08")).Length > 0)
+            _wrong = "The folder was moved in spite of Escape";
+        Go(InFiles, FirstRow + 2 * Row);
+        Mark("held until it opens");
+        hands.Button(1, true);
+        Thread.Sleep(60);
+        hands.Move(X(InFiles + 200), Y(FirstRow + 8 * Row), 400);
+        Calm(4000, 1500);
+        Mark("Escape there");
+        hands.Key("Escape");
+        Calm();
+        hands.Button(1, false);
+        Calm();
+    }
+
     /// <summary>As the app starts for the scenes, with one more setting.</summary>
     private Dictionary<string, object> With(string setting, object value)
     {
@@ -1025,7 +1081,9 @@ internal sealed class Scenes(string program, string files, string result, Record
 
         void Corner(string step, double x, double y, int milliseconds)
         {
-            hands.Move(_window.Box.Right - (OnWindows ? 2 : 3), _window.Box.Bottom - (OnWindows ? 2 : 3));
+            // Where there is a shadow, the edge is taken hold of in it, as everywhere on GNOME.
+            int inwards = _window.Shadow > 0 ? -4 : OnWindows ? 2 : 3;
+            hands.Move(_window.Box.Right - inwards, _window.Box.Bottom - inwards);
             Thread.Sleep(300);
             Mark(step);
             hands.Button(1, true);

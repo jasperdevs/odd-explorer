@@ -1,22 +1,14 @@
-20261225-151032
-key Ctrl+L
-type /home/runner/Files/Looks
-key Enter
-wait 600
-drag 1299 809 420 330
-wait 900
-key Ctrl+Comma
-wait 900
-key Escape
-wait 400
-drag 1299 809 700 500
-wait 600
-double 500 118
-wait 1200
-key F9
-wait 800
-key F9
+20261225-151143
 key Alt+P
-key Home
-key Down
-wait 900
+key Ctrl+Tab
+wait 400
+drag 1299 500 800 500
+wait 700
+drag 1303 500 800 500
+wait 700
+drag 600 811 600 450
+wait 700
+drag 600 814 600 450
+wait 700
+double 900 105
+wait 1200

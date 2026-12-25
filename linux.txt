@@ -1,5 +1,8 @@
-20261225-190118
+20261225-190200
 click 395 302
+click 1057 520
+wheel 800 500 30
+wait 900
 click 1057 482
 click 1057 533
 click 1057 309
@@ -18,6 +21,4 @@ key Ctrl+A
 type dark
 wait 900
 key Escape
-click 395 262
-click 1057 411
-wait 900
+wait 500

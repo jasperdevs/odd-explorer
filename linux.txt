@@ -1,7 +1,17 @@
-20261225-150419
-shell ps -p 5646 -o pid,rss,args | cut -c1-200
-key Ctrl+T
+20261225-150540
 key Ctrl+L
-type /home/runner/Files/Job
+type /home/runner/Files
 key Enter
 wait 600
+key End
+key Ctrl+C
+key Ctrl+L
+type /home/runner/Files/Target
+key Enter
+wait 500
+key Ctrl+V
+wait 300
+shell kill -9 5646; sleep 1; ls -la Target
+start
+wait 2500
+shell ls -la Target

@@ -1,25 +1,31 @@
-20261225-192204
-click 1252 652
-key Ctrl+V
+20261225-192252
+key Ctrl+L
+type ~/Files/Many
+key Enter
+wait 700
+key End
+wait 500
+key Home
+wait 500
+type f399
+wait 700
+key Ctrl+A
+wait 700
+click 1265 197
 wait 1000
-click 436 546
-click 854 569
-wait 1200
-shell cat Target/note?.txt; ls Target | wc -l
-key Ctrl+Z
-wait 1200
-shell cat Target/note?.txt; ls Target | wc -l
-key Ctrl+Shift+Z
-wait 1200
-shell cat Target/note?.txt; ls Target | wc -l
-key Ctrl+Z
-wait 900
-key Ctrl+V
-wait 900
-click 742 569
-wait 900
-click 629 569
-wait 900
-click 710 552
-wait 1200
-shell cat Target/note?.txt; ls Target
+click 1265 197
+wait 1000
+wheel 700 500 -100
+wait 200
+wheel 700 500 -100
+wait 700
+drag 1292 300 1292 600
+wait 700
+click 470 400
+wait 500
+shell touch "Many/AAA new.txt"; rm Many/f1.txt; mv Many/f2.txt Many/zz-renamed.txt
+wait 1500
+shell for i in $(seq 1 2000); do echo x > Many/extra$i.txt; done
+wait 2000
+key F5
+wait 1500
